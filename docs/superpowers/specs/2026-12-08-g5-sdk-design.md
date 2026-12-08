@@ -45,7 +45,7 @@ app/                  DPVR Link。GPL-3.0-or-later（リポジトリ直下 LICEN
 jitpack.yml           JDK 17 指定。JitPack は :g5-sdk の maven-publish だけを公開
 ```
 - ルート README に「g5-sdk/ は Apache-2.0、それ以外は GPL-3.0-or-later」を明記。`g5-sdk/` 内のソース先頭に SPDX 行（`// SPDX-License-Identifier: Apache-2.0`）。
-- SDK の依存は AndroidX core / coroutines / OkHttp まで。ffmpeg-kit・RootEncoder・WebRTC・Media3・Compose は入れない。
+- SDK の依存は coroutines だけ（OkHttp は不要だったので外した）。ffmpeg-kit・RootEncoder・WebRTC・Media3・Compose は入れない。
 
 ### 5.2 パッケージ（判断: 設計者）
 - SDK: `io.github.wettyserial.g5`（`dev.dpvr` は他者のドメインに見えるため、公開ライブラリでは使わない）。

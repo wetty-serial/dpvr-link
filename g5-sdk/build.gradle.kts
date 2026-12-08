@@ -30,14 +30,13 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.okhttp)
+    // 公開 API が StateFlow / SharedFlow を返すため利用側のコンパイルにも要る
+    api(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.okhttp.mockwebserver)
 }
 
-// JitPack: implementation("com.github.wetty-serial.dpvr-link:g5-sdk:<tag>")
+// JitPack: implementation("com.github.wetty-serial:dpvr-link:v0.1.1")
 afterEvaluate {
     publishing {
         publications {
@@ -45,7 +44,7 @@ afterEvaluate {
                 from(components["release"])
                 groupId = "com.github.wetty-serial"
                 artifactId = "g5-sdk"
-                version = (findProperty("version") as String?)?.takeIf { it != "unspecified" } ?: "0.1.0"
+                version = (findProperty("version") as String?)?.takeIf { it != "unspecified" } ?: "0.1.1"
                 pom {
                     name.set("G5 SDK")
                     description.set("Unofficial Android SDK for DPVR G5 smart glasses (BLE / Wi-Fi Direct / RTSP)")

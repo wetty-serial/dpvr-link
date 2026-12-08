@@ -1,6 +1,6 @@
 ---
 name: g5-sdk-app
-description: G5 SDK（io.github.wettyserial.g5, JitPack の com.github.wetty-serial.dpvr-link:g5-sdk）を使って DPVR G5 スマートグラス用の自分のアプリを作る手順。新しい Android アプリから G5 に接続・撮影・ファイル取得・ライブ受信したいとき、DPVR Link 以外のアプリを作るときに使う。
+description: G5 SDK（io.github.wettyserial.g5, JitPack の com.github.wetty-serial:dpvr-link）を使って DPVR G5 スマートグラス用の自分のアプリを作る手順。新しい Android アプリから G5 に接続・撮影・ファイル取得・ライブ受信したいとき、DPVR Link 以外のアプリを作るときに使う。
 ---
 
 # G5 SDK で自分用アプリを作る
@@ -12,7 +12,7 @@ SDK の中身を直すときは g5-dev / g5-protocol スキル。プロトコル
 // settings.gradle.kts
 dependencyResolutionManagement { repositories { google(); mavenCentral(); maven { url = uri("https://jitpack.io") } } }
 // app/build.gradle.kts（minSdk 33 以上）
-dependencies { implementation("com.github.wetty-serial.dpvr-link:g5-sdk:<tag>") }   // 同じリポジトリ内なら project(":g5-sdk")
+dependencies { implementation("com.github.wetty-serial:dpvr-link:v0.1.1") }   // 同じリポジトリ内なら project(":g5-sdk")
 ```
 - 権限の宣言は SDK の Manifest が持つ。**実行時の要求はアプリが行う**: `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`, `NEARBY_WIFI_DEVICES`（Wi-Fi 転送・ライブ）。
 - `res/xml/network_security_config.xml` でグラスへの平文 HTTP を許可する（`192.168.49.207` と `192.168.1.254`）。無いと一覧・取得・ライブが失敗する。見本は `app/src/main/res/xml/network_security_config.xml`。

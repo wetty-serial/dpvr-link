@@ -7,7 +7,7 @@ release は `./gradlew :app:assembleRelease`（R8 有効、debug と同じ証明
 ## モジュール
 | モジュール | ライセンス | 役割 |
 |---|---|---|
-| `g5-sdk/`（`io.github.wettyserial.g5`） | Apache-2.0 | グラスとのやりとり全部。入口 `G5.get(context)`。依存は coroutines と OkHttp だけ |
+| `g5-sdk/`（`io.github.wettyserial.g5`） | Apache-2.0 | グラスとのやりとり全部。入口 `G5.get(context)`。依存は coroutines だけ |
 | `app/`（`dev.dpvr.g5`） | GPL-3.0-or-later | DPVR Link。SDK の公開 API だけを使うサンプルアプリ。SDK との配線は `DpvrApp.kt` |
 
 ## SDK の層（g5-sdk）

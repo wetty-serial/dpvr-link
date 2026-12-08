@@ -82,7 +82,7 @@ DPVR Link（`app/`）はこの SDK だけを使って作ったサンプル。
 
 ```kotlin
 // settings.gradle.kts: repositories { maven { url = uri("https://jitpack.io") } }
-implementation("com.github.wetty-serial.dpvr-link:g5-sdk:<tag>")   // minSdk 33
+implementation("com.github.wetty-serial:dpvr-link:v0.1.1")   // minSdk 33
 
 val g5 = G5.get(context)
 g5.pairing.onPaired = { g5.connect() }
