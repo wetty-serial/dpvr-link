@@ -11,6 +11,7 @@ import android.util.Log
 import io.github.wettyserial.g5.proto.Frame
 import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.proto.G5Frame
+import io.github.wettyserial.g5.proto.G5ForbiddenCommand
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,8 +123,13 @@ object G5BleTransport {
         }
     }
 
-    fun send(frame: ByteArray) = enqueue { g ->
-        val c = g.getService(SVC)?.getCharacteristic(WR) ?: run { log("ERR no aa13"); done(); return@enqueue }
+    fun send(frame: ByteArray) {
+        if (G5ForbiddenCommand.isForbiddenFrame(frame)) { log("BLOCKED cmd=0x%02X".format(frame[4].toInt() and 0xFF)); return }
+        enqueue { g -> write(g, frame) }
+    }
+
+    private fun write(g: BluetoothGatt, frame: ByteArray) {
+        val c = g.getService(SVC)?.getCharacteristic(WR) ?: run { log("ERR no aa13"); done(); return }
         log("TX ${G5Frame.hex(frame)}")
         // API 33 の writeCharacteristic は BluetoothStatusCodes を返す
         val st = runCatching { g.writeCharacteristic(c, frame, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) }

@@ -1,5 +1,6 @@
 package io.github.wettyserial.g5.proto
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,8 +12,22 @@ import java.io.File
  */
 class G5CommandsSafetyTest {
 
-    // 0x60（再起動）は 2026-12-07、0x02（グラス録画の長さ）は 2026-12-08 に利用者の明示許可を得て除外
-    private val forbidden = setOf(0x01, 0x04, 0x14, 0x61, 0x62, 0x63, 0x65, 0x70, 0x72)
+    // 禁止リストの正本は G5ForbiddenCommand。0x60（再起動）と 0x02（録画長）は利用者の明示許可で除外済み
+    private val forbidden = G5ForbiddenCommand.entries.map { it.cmd }.toSet()
+
+    @Test
+    fun forbiddenListMatches() {
+        assertEquals(setOf(0x01, 0x04, 0x14, 0x61, 0x62, 0x63, 0x65, 0x70, 0x72), forbidden)
+    }
+
+    @Test
+    fun transportRejectsForbidden() {
+        for (cmd in forbidden) {
+            assertTrue(G5ForbiddenCommand.isForbiddenFrame(G5Frame.encode(cmd, byteArrayOf(0))))
+        }
+        assertFalse(G5ForbiddenCommand.isForbiddenFrame(G5Commands.battery()))
+        assertFalse(G5ForbiddenCommand.isForbiddenFrame(G5Commands.reboot()))
+    }
 
     @Test
     fun noForbiddenCommandConstant() {
