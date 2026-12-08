@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.LogRing
+import io.github.wettyserial.g5.ble.LogRing
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import kotlinx.coroutines.launch
 import dev.dpvr.g5.ui.theme.Spacing

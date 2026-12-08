@@ -13,10 +13,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.TAG
-import dev.dpvr.g5.proto.G5Commands
-import dev.dpvr.g5.proto.G5Frame
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.TAG
+import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.proto.G5Frame
 
 /**
  * 実機入力の事前実験（設計書 §5.4）。`op inputprobe` から N 秒間だけ有効になり、

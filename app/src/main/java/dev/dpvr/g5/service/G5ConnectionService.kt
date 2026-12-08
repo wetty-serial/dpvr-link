@@ -18,12 +18,12 @@ import android.os.Looper
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.AiRuntime
 import dev.dpvr.g5.ai.GlassImageBus
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.G5Pairing
-import dev.dpvr.g5.ble.hasBluetoothConnect
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5Pairing
+import io.github.wettyserial.g5.ble.hasBluetoothConnect
 import dev.dpvr.g5.core.AppActionSink
-import dev.dpvr.g5.core.ConnectionState
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.ActionDispatcher
 import dev.dpvr.g5.input.ActionNames
@@ -117,7 +117,7 @@ class G5ConnectionService : Service() {
         // 画面の ViewModel が無くてもウェイクワード 0x97 と INVOKE_AI が動く（設定変更で作り直し）。
         AiRuntime.start(this)
         // 前回の Wi-Fi セッションが 0x44 を送れずに残っていたら、BLE が戻った時点で畳む（発熱・電池減対策）
-        dev.dpvr.g5.wifi.G5WifiClient.attach(this)
+        io.github.wettyserial.g5.wifi.G5WifiClient.attach(this)
         // 入力の正規化 → 割当 → 動作。撮影/録画/録音は AppActionSink が CaptureController へ渡す
         val d = ActionDispatcher(InputMapping, AppActionSink)
         // ライブ切替/配信切替は画面を開いていなくても効くよう LiveController を直接叩く
@@ -178,7 +178,7 @@ class G5ConnectionService : Service() {
             recordMicActive = false
             refreshForegroundTypes()
         }
-        if (sync == null) sync = dev.dpvr.g5.proto.G5FileSync(G5BleTransport::log) { type, data ->
+        if (sync == null) sync = io.github.wettyserial.g5.proto.G5FileSync(G5BleTransport::log) { type, data ->
             val ext = if (data.size > 2 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) "jpg" else "bin"
             val dir = getExternalFilesDir(null) ?: filesDir
             val f = java.io.File(dir, "aa15-t$type-${System.currentTimeMillis()}.$ext")
@@ -203,7 +203,7 @@ class G5ConnectionService : Service() {
     }
 
     private var btRegistered = false
-    private var sync: dev.dpvr.g5.proto.G5FileSync? = null
+    private var sync: io.github.wettyserial.g5.proto.G5FileSync? = null
 
     private var reconnectAttempt = 0
     private var reconnectTask: Runnable? = null

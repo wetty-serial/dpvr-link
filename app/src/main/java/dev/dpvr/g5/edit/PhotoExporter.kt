@@ -14,7 +14,7 @@ import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
 import androidx.exifinterface.media.ExifInterface
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.wifi.MediaLibrary
 import java.io.File
 import java.io.FileOutputStream

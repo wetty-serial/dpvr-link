@@ -34,7 +34,8 @@ class RealImageEnhanceTest {
     private fun load(name: String, maxEdge: Int = 1024): Sample {
         val file = File(captures, name)
         assumeTrue("sample missing (captures/ is gitignored): ${file.path}", file.isFile)
-        val rgb = JvmImageLoader.readScaled(file, maxEdge)
+        // JDK の JPEG ネイティブ（libjpeg）が無いビルド機ではスキップする
+        val rgb = runCatching { JvmImageLoader.readScaled(file, maxEdge) }.getOrNull()
         assumeTrue("cannot decode: ${file.path}", rgb != null)
         return Sample(name, rgb!!.width, rgb.height, rgb.pixels)
     }

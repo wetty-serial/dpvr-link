@@ -39,7 +39,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.edit.stabilize.StabilizationTrack
 import dev.dpvr.g5.edit.stabilize.StabilizeMatrixEffect
 import dev.dpvr.g5.edit.stabilize.TrajectorySmoother

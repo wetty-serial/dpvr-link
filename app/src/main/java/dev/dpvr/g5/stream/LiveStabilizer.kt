@@ -3,7 +3,7 @@ package dev.dpvr.g5.stream
 import android.content.Context
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.wifi.MediaExport
 import java.io.File

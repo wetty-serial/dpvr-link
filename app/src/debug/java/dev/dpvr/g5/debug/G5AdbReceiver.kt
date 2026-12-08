@@ -3,9 +3,9 @@ package dev.dpvr.g5.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.G5Pairing
-import dev.dpvr.g5.proto.G5Commands
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5Pairing
+import io.github.wettyserial.g5.proto.G5Commands
 
 /**
  * adb 検証口（debug ビルド専用。release には含まれない）:
@@ -39,11 +39,11 @@ class G5AdbReceiver : BroadcastReceiver() {
                 }
             }
             // 操作系: Wi-Fi Direct でファイル一覧+全 DL / ライブ開始 / 終了(0x44 30 01 + 切断)
-            "files" -> dev.dpvr.g5.wifi.G5WifiClient.start(c, dev.dpvr.g5.wifi.G5WifiClient.Mode.FILES)
+            "files" -> io.github.wettyserial.g5.wifi.G5WifiClient.start(c, io.github.wettyserial.g5.wifi.G5WifiClient.Mode.FILES)
             // ライブ: 0x67 0x31 → P2P → cmd=3001&par=1 → RTSP を --ei sec 秒受けて .h264 と JPEG を保存 → 切断
             "live" -> {
                 val sec = i.getIntExtra("sec", 15).coerceIn(1, 300)
-                val w = dev.dpvr.g5.wifi.G5WifiClient
+                val w = io.github.wettyserial.g5.wifi.G5WifiClient
                 // --es pre "cmd=2014&par=..." : 3001（配信開始）の前に送る HTTP（許可済みの設定試験用）
                 val pre = i.getStringExtra("pre")?.split(';')?.filter { it.startsWith("cmd=") }.orEmpty()
                 w.onReady = { _ ->
@@ -53,13 +53,13 @@ class G5AdbReceiver : BroadcastReceiver() {
                     }
                     w.get("${w.BASE}?custom=1&cmd=3001&par=1")
                     val dir = java.io.File(c.applicationContext.getExternalFilesDir(null), "live").apply { mkdirs() }
-                    try { dev.dpvr.g5.media.G5RtspClient(w.RTSP_URL, dir).run(sec) }
+                    try { io.github.wettyserial.g5.rtsp.G5RtspClient(w.RTSP_URL, dir).run(sec) }
                     catch (e: Exception) { G5BleTransport.log("RTSP ERR ${e.javaClass.simpleName}: ${e.message}") }
                     w.onReady = null; w.stop()
                 }
-                w.start(c, dev.dpvr.g5.wifi.G5WifiClient.Mode.LIVE)
+                w.start(c, io.github.wettyserial.g5.wifi.G5WifiClient.Mode.LIVE)
             }
-            "wifistop" -> dev.dpvr.g5.wifi.G5WifiClient.stop()
+            "wifistop" -> io.github.wettyserial.g5.wifi.G5WifiClient.stop()
             // 画面と同じ経路（LiveController）でライブ録画を --ei sec 秒。filesDir/media/LIVE_*.mp4
             "liverec" -> {
                 val sec = i.getIntExtra("sec", 20).coerceIn(1, 300)
@@ -104,7 +104,7 @@ class G5AdbReceiver : BroadcastReceiver() {
                 if (cmd == null || cmd in setOf(3007, 3010, 3011, 3013, 4004, 5001)) {
                     G5BleTransport.log("ADB http refused q=$q")
                 } else {
-                    val w = dev.dpvr.g5.wifi.G5WifiClient
+                    val w = io.github.wettyserial.g5.wifi.G5WifiClient
                     kotlin.concurrent.thread(name = "g5-adb-http") {
                         val body = w.get("${w.BASE}?custom=1&$q")
                         // logcat の 1 行上限を超えないよう 600 文字ずつ出す（3014 の全項目を読むため）

@@ -2,7 +2,7 @@ package dev.dpvr.g5.edit
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * 写真編集の AGSL シェーダ（設計 §4.2.4）。

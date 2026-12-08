@@ -1,6 +1,6 @@
 package dev.dpvr.g5.ui.settings
 
-import dev.dpvr.g5.core.ConnectionState
+import io.github.wettyserial.g5.state.ConnectionState
 
 /**
  * 機器画面「カメラ停止」の判定。BLE が READY のときだけ押せる。録画中・配信中は確認ダイアログを挟む

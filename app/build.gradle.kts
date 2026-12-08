@@ -90,6 +90,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":g5-sdk"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)

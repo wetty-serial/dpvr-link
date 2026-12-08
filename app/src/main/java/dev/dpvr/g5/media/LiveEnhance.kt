@@ -2,7 +2,7 @@ package dev.dpvr.g5.media
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ライブ映像の鮮明化（シャープ＋コントラスト＋彩度）。G5 のライブは 640x480・約 410kbps 固定で

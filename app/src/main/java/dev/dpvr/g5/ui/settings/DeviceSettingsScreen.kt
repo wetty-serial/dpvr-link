@@ -44,14 +44,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.G5Pairing
-import dev.dpvr.g5.core.ConnectionState
-import dev.dpvr.g5.proto.G5Commands
-import dev.dpvr.g5.core.Capabilities
-import dev.dpvr.g5.core.DeviceSeries
-import dev.dpvr.g5.core.GlassRepository
-import dev.dpvr.g5.core.WifiTransportMode
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5Pairing
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.state.Capabilities
+import io.github.wettyserial.g5.state.DeviceSeries
+import io.github.wettyserial.g5.state.GlassRepository
+import io.github.wettyserial.g5.state.WifiTransportMode
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.findActivity
 import dev.dpvr.g5.ui.home.BLE_PERMISSIONS
@@ -61,7 +61,7 @@ import dev.dpvr.g5.stream.LiveController
 import dev.dpvr.g5.stream.LiveRecorder
 import dev.dpvr.g5.stream.LiveStreamer
 import dev.dpvr.g5.ui.theme.Spacing
-import dev.dpvr.g5.wifi.G5WifiClient
+import io.github.wettyserial.g5.wifi.G5WifiClient
 import kotlinx.coroutines.launch
 
 /** 機器: 関連付け状態・機種情報・能力一覧・関連付け/解除。 */

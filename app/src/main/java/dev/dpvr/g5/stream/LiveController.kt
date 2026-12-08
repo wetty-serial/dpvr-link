@@ -1,5 +1,7 @@
 package dev.dpvr.g5.stream
 
+import dev.dpvr.g5.wifi.text
+
 import kotlinx.coroutines.flow.drop
 import android.app.Activity
 import android.app.Application
@@ -7,15 +9,15 @@ import android.content.Context
 import android.os.Bundle
 import android.view.Surface
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.LiveRotation
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.StreamProfile
-import dev.dpvr.g5.media.G5RtspClient
+import io.github.wettyserial.g5.rtsp.G5RtspClient
 import dev.dpvr.g5.media.LiveEnhance
 import dev.dpvr.g5.media.GlassAudioMonitor
-import dev.dpvr.g5.wifi.G5WifiClient
+import io.github.wettyserial.g5.wifi.G5WifiClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -180,7 +182,7 @@ class LiveController private constructor(private val context: Context) {
         wifiJob = scope.launch {
             G5WifiClient.transfer.drop(1).collect { t ->
                 if (t is G5WifiClient.TransferState.Failed && rtsp === client && !client.isRunning) {
-                    failPreview(t.reason)
+                    failPreview(t.error.text(context))
                 }
             }
         }

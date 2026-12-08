@@ -1,8 +1,11 @@
 package dev.dpvr.g5.core
 
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.GlassRepository
+
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.input.InputEvents
-import dev.dpvr.g5.proto.G5Commands
+import io.github.wettyserial.g5.proto.G5Commands
 
 /**
  * 撮影・録画・録音の送信口。接続状態 (READY) と能力・Wi-Fi 転送中の排他を見てから transport へ渡す。

@@ -1,6 +1,6 @@
 package dev.dpvr.g5.ui.settings
 
-import dev.dpvr.g5.core.ConnectionState
+import io.github.wettyserial.g5.state.ConnectionState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -69,9 +69,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.dpvr.g5.R
-import dev.dpvr.g5.core.ConnectionState
-import dev.dpvr.g5.core.DeviceSeries
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.DeviceSeries
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.ui.ai.AiScreen
 import dev.dpvr.g5.ui.edit.EditRoutes
 import dev.dpvr.g5.ui.edit.PhotoEditScreen

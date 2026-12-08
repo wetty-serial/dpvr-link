@@ -9,7 +9,7 @@ import com.pedro.rtmp.rtmp.RtmpClient
 import com.pedro.rtsp.rtsp.RtspClient
 import com.pedro.srt.srt.SrtClient
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.StreamProfile
 import dev.dpvr.g5.core.StreamProtocol
 import kotlinx.coroutines.flow.MutableStateFlow

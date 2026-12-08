@@ -2,7 +2,7 @@ package dev.dpvr.g5.edit
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ライブ映像の暗所補正（設計書 §4.4）。表示中の TextureView だけに掛ける軽量 1 パスの AGSL。

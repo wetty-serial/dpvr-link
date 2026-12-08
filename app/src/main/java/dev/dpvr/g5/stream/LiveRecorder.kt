@@ -7,7 +7,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.SystemClock
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.LiveRotation
 import dev.dpvr.g5.wifi.MediaLibrary
 import kotlinx.coroutines.flow.MutableStateFlow

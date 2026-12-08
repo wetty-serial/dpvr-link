@@ -88,8 +88,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import coil3.ImageLoader
 import dev.dpvr.g5.R
-import dev.dpvr.g5.core.ConnectionState
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.edit.VideoExportPhase
 import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
@@ -97,11 +97,12 @@ import dev.dpvr.g5.edit.VideoExportStatus
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.MediaThumbnail
 import dev.dpvr.g5.ui.rememberMediaImageLoader
-import dev.dpvr.g5.wifi.G5WifiClient
-import dev.dpvr.g5.wifi.GlassFile
+import io.github.wettyserial.g5.wifi.G5WifiClient
+import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
 import dev.dpvr.g5.wifi.MediaLibrary
-import dev.dpvr.g5.wifi.progressFraction
+import dev.dpvr.g5.wifi.text
+import io.github.wettyserial.g5.wifi.progressFraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -509,7 +510,7 @@ private fun TransferProgress(
                         color = MaterialTheme.colorScheme.error,
                     )
                     Text(
-                        text = transfer.reason,
+                        text = transfer.error.text(LocalContext.current),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

@@ -5,9 +5,9 @@ import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.G5Pairing
-import dev.dpvr.g5.ble.hasBluetoothConnect
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5Pairing
+import io.github.wettyserial.g5.ble.hasBluetoothConnect
 
 /** 起動完了と G5 の ACL 接続(OS の自動再接続)を常駐サービスの起動契機にする。CDM の存在監視の予備。 */
 // Bluetooth API を呼ぶ前に BLUETOOTH_CONNECT を確認する（初回起動・権限剥奪で落とさない）。

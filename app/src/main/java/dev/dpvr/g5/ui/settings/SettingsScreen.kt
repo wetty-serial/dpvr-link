@@ -34,11 +34,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5Pairing
+import io.github.wettyserial.g5.ble.G5Pairing
 import dev.dpvr.g5.core.AiMode
-import dev.dpvr.g5.core.ConnectionState
+import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.core.GlassAction
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.InputEvent
 import dev.dpvr.g5.input.effectiveAction

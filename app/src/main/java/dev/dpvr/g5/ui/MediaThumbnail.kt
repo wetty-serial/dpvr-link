@@ -27,7 +27,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.video.VideoFrameDecoder
 import dev.dpvr.g5.ui.theme.Spacing
-import dev.dpvr.g5.wifi.GlassFile
+import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
 
 /**

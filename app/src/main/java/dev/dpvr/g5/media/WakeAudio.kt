@@ -1,7 +1,7 @@
 package dev.dpvr.g5.media
 
 import dev.dpvr.g5.ai.AiRuntime
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ウェイクワードの生 Opus 列（aa14: 0x97 → 0x46… → 0x99）を WAV にして [AiRuntime] へ渡す。

@@ -3,7 +3,7 @@ package dev.dpvr.g5.wifi
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.SettingsRepository
 import java.io.File
 import java.util.concurrent.Executors

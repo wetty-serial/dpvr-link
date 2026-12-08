@@ -1,6 +1,6 @@
 package dev.dpvr.g5.core
 
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.input.ActionNames
 import dev.dpvr.g5.input.ActionSink
 import java.util.concurrent.ConcurrentHashMap

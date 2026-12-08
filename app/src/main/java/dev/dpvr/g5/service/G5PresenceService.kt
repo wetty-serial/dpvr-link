@@ -2,8 +2,8 @@ package dev.dpvr.g5.service
 
 import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.ble.hasBluetoothConnect
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.hasBluetoothConnect
 
 /** CDM の存在監視。G5 が見えた(BR/EDR 接続)ら常駐サービスを起こす。 */
 class G5PresenceService : CompanionDeviceService() {

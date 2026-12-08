@@ -1,16 +1,19 @@
 package dev.dpvr.g5.wifi
 
+import io.github.wettyserial.g5.wifi.G5WifiClient
+import io.github.wettyserial.g5.wifi.GlassFile
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ble.G5BleTransport
-import dev.dpvr.g5.core.ConnectionState
-import dev.dpvr.g5.core.GlassRepository
+import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
-import dev.dpvr.g5.core.WearState
+import io.github.wettyserial.g5.state.WearState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -153,7 +156,7 @@ object AutoSync {
         if (end is G5WifiClient.TransferState.Done) {
             prefs.edit().putInt(KEY_SYNCED_COUNT, remote).putString(KEY_SYNCED_KINDS, kindsKey).apply()
         }
-        if (end is G5WifiClient.TransferState.Failed) notify(c, c.getString(R.string.auto_sync_failed, end.reason))
+        if (end is G5WifiClient.TransferState.Failed) notify(c, c.getString(R.string.auto_sync_failed, end.error.text(c)))
     }
 
     private fun notify(c: Context, text: String) {

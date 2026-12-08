@@ -15,9 +15,9 @@ import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import dev.dpvr.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.LiveRotation
-import dev.dpvr.g5.media.AvcCsd
+import io.github.wettyserial.g5.rtsp.AvcCsd
 import dev.dpvr.g5.media.LiveEnhance
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

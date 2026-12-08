@@ -4,7 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
-import dev.dpvr.g5.ble.TAG
+import io.github.wettyserial.g5.ble.TAG
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator

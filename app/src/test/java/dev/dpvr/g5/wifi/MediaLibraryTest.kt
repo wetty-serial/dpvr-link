@@ -1,5 +1,7 @@
 package dev.dpvr.g5.wifi
 
+import io.github.wettyserial.g5.wifi.GlassFile
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

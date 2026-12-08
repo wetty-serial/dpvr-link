@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "dpvr-link"
-include(":app")
+include(":g5-sdk", ":app")
