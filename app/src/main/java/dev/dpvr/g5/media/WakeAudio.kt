@@ -1,7 +1,12 @@
 package dev.dpvr.g5.media
 
+import io.github.wettyserial.g5.G5Notification
+
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import dev.dpvr.g5.ai.AiRuntime
-import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ウェイクワードの生 Opus 列（aa14: 0x97 → 0x46… → 0x99）を WAV にして [AiRuntime] へ渡す。
@@ -21,21 +26,21 @@ object WakeAudio {
     private var decoder: OpusDecoder? = null
     private var attached = false
 
-    private val listener: (Int, ByteArray) -> Unit = { cmd, data -> onFrame(cmd, data) }
+    private val listener: (G5Notification) -> Unit = { n -> onFrame(n.cmd, n.data) }
 
     fun attach() {
         synchronized(lock) {
             if (attached) return
             attached = true
         }
-        G5BleTransport.addFrameListener(listener)
+        g5.addNotificationListener(listener)
     }
 
     fun detach() {
         synchronized(lock) {
             if (attached) {
                 attached = false
-                G5BleTransport.removeFrameListener(listener)
+                g5.removeNotificationListener(listener)
             }
             decoder?.discard()
             decoder = null
@@ -48,7 +53,7 @@ object WakeAudio {
                 synchronized(lock) {
                     decoder?.discard()
                     decoder = OpusDecoder().takeIf { it.open() }
-                    if (decoder == null) G5BleTransport.log("WAKE opus decoder unavailable")
+                    if (decoder == null) G5Log.i("WAKE opus decoder unavailable")
                 }
                 AiRuntime.wakeStarted()
             }
@@ -63,10 +68,10 @@ object WakeAudio {
                     w
                 }
                 if (wav != null && wav.size > Wav.HEADER_BYTES) {
-                    G5BleTransport.log("WAKE wav bytes=${wav.size}")
+                    G5Log.i("WAKE wav bytes=${wav.size}")
                     AiRuntime.wakeAudio(wav)
                 } else {
-                    G5BleTransport.log("WAKE no audio")
+                    G5Log.i("WAKE no audio")
                     AiRuntime.wakeDiscarded()
                 }
             }
@@ -75,11 +80,11 @@ object WakeAudio {
                     decoder?.discard()
                     decoder = null
                 }
-                G5BleTransport.log("WAKE discard")
+                G5Log.i("WAKE discard")
                 AiRuntime.wakeDiscarded()
             }
             CMD_STOP_SPEAK -> {
-                G5BleTransport.log("WAKE stop playback")
+                G5Log.i("WAKE stop playback")
                 AiRuntime.stopPlayback()
             }
         }

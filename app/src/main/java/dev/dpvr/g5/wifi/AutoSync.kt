@@ -1,5 +1,9 @@
 package dev.dpvr.g5.wifi
 
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 
@@ -9,9 +13,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
 import io.github.wettyserial.g5.state.ConnectionState
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
 import io.github.wettyserial.g5.state.WearState
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +53,7 @@ object AutoSync {
     @Volatile private var lastRunAt = 0L
     private var started = false
 
-    private fun log(s: String) = G5BleTransport.log("AUTO $s")
+    private fun log(s: String) = G5Log.i("AUTO $s")
 
     /** 常駐サービスの scope で 1 回だけ呼ぶ。 */
     fun start(ctx: Context, scope: CoroutineScope) {
@@ -64,7 +66,7 @@ object AutoSync {
         // 充電開始（未接続 → 充電中で接続、も含む）
         scope.launch {
             var prev: Boolean? = null
-            combine(GlassRepository.connection, GlassRepository.battery) { conn, b ->
+            combine(g5.connection, g5.battery) { conn, b ->
                 if (conn == ConnectionState.READY) b?.charging else null
             }.distinctUntilChanged().collect { charging ->
                 if (charging == true && prev != true) {
@@ -79,7 +81,7 @@ object AutoSync {
         // 未装着が続いた
         scope.launch {
             var timer: Job? = null
-            GlassRepository.wear.collect { w ->
+            g5.wear.collect { w ->
                 timer?.cancel()
                 timer = if (w == WearState.NOT_WORN) {
                     launch {
@@ -92,13 +94,13 @@ object AutoSync {
 
         // 装着状態の問い合わせ（ON かつ接続中・装着検出ありの間だけ）
         scope.launch {
-            combine(enabled, GlassRepository.connection, GlassRepository.capabilities) { on, conn, caps ->
+            combine(enabled, g5.connection, g5.capabilities) { on, conn, caps ->
                 on && conn == ConnectionState.READY && caps.hasWearDetect
             }.distinctUntilChanged().collectLatest { poll ->
                 if (!poll) return@collectLatest
                 // 次の値（OFF・切断）で取り消される
                 while (true) {
-                    GlassRepository.pollOnce()
+                    g5.pollOnce()
                     delay(POLL_MS)
                 }
             }
@@ -114,14 +116,14 @@ object AutoSync {
 
     private suspend fun trigger(c: Context, reason: String) {
         val s = SettingsRepository.get(c).settings.value
-        val battery = GlassRepository.battery.value
+        val battery = g5.battery.value
         val charging = battery?.charging == true
         val kinds = buildSet {
             if (s.autoSyncPhotos) { add(GlassFile.Kind.PHOTO); add(GlassFile.Kind.AUDIO) }
             if (s.autoSyncVideos && charging) add(GlassFile.Kind.VIDEO)
         }
         if (kinds.isEmpty()) return
-        if (GlassRepository.connection.value != ConnectionState.READY) return
+        if (g5.connection.value != ConnectionState.READY) return
         val now = System.currentTimeMillis()
         if (now - lastRunAt < COOLDOWN_MS) { log("skip $reason: cooldown"); return }
         if (battery != null && battery.percent < MIN_BATTERY) {
@@ -132,9 +134,9 @@ object AutoSync {
         }
         // グラスの件数（0x40）が 0、または前回の自動同期を終えたときと同じなら Wi-Fi を立てない。
         // 手元の件数とは比べない（グラス再起動で番号が振り直され、名前で比べないと判断できない）
-        GlassRepository.pollOnce()
+        g5.pollOnce()
         delay(2_500)
-        val remote = GlassRepository.fileCount.value
+        val remote = g5.fileCount.value
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val synced = prefs.getInt(KEY_SYNCED_COUNT, -1)
         val kindsKey = kinds.joinToString(",") { it.name }

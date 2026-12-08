@@ -1,4 +1,4 @@
-package dev.dpvr.g5.service
+package io.github.wettyserial.g5.ble
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

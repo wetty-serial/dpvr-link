@@ -1,8 +1,9 @@
 package dev.dpvr.g5.edit
 
+import io.github.wettyserial.g5.G5Log
+
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * 写真編集の AGSL シェーダ（設計 §4.2.4）。
@@ -232,7 +233,7 @@ half4 main(float2 coord) {
             }
             if (denoise == null) tone else RenderEffect.createChainEffect(tone, denoise)
         }.onFailure {
-            G5BleTransport.log("PHOTO shader failed: ${it.javaClass.simpleName}: ${it.message}")
+            G5Log.i("PHOTO shader failed: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrNull()
     }
 

@@ -1,12 +1,13 @@
 package dev.dpvr.g5.media
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import io.github.wettyserial.g5.ble.G5BleTransport
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -37,7 +38,7 @@ object G5AudioCapture {
     /** seconds 秒録って files/mic-*.wav に保存。RMS をログに出す */
     fun record(ctx: Context, seconds: Int) {
         if (!running.compareAndSet(false, true)) {
-            G5BleTransport.log("MIC busy")
+            G5Log.i("MIC busy")
             return
         }
         thread(name = "g5-mic") {
@@ -48,12 +49,12 @@ object G5AudioCapture {
             try {
                 val dev = scoDevice(am)
                 if (dev == null) {
-                    G5BleTransport.log("MIC no SCO device")
+                    G5Log.i("MIC no SCO device")
                     return@thread
                 }
                 val ok = runCatching { am?.setCommunicationDevice(dev) == true }.getOrDefault(false)
                 if (ok && am != null) runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
-                G5BleTransport.log("MIC sco=${dev.productName} set=$ok")
+                G5Log.i("MIC sco=${dev.productName} set=$ok")
                 // SCO リンクが張れるまで待つ（setCommunicationDevice 直後はまだ内蔵マイク）
                 var waited = 0
                 while (running.get() && waited < SCO_WAIT_MS &&
@@ -64,11 +65,11 @@ object G5AudioCapture {
                 }
                 val scoIn = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
                     ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-                G5BleTransport.log("MIC comm=${am?.communicationDevice?.type} waited=${waited}ms in=${scoIn?.productName}")
+                G5Log.i("MIC comm=${am?.communicationDevice?.type} waited=${waited}ms in=${scoIn?.productName}")
 
                 val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuf <= 0) {
-                    G5BleTransport.log("MIC bad min buffer $minBuf")
+                    G5Log.i("MIC bad min buffer $minBuf")
                     return@thread
                 }
                 val created = runCatching {
@@ -79,11 +80,11 @@ object G5AudioCapture {
                         AudioFormat.ENCODING_PCM_16BIT,
                         maxOf(minBuf, RATE),
                     )
-                }.onFailure { G5BleTransport.log("MIC no permission ${it.javaClass.simpleName}") }.getOrNull()
+                }.onFailure { G5Log.i("MIC no permission ${it.javaClass.simpleName}") }.getOrNull()
                     ?: return@thread
                 rec = created
                 if (created.state != AudioRecord.STATE_INITIALIZED) {
-                    G5BleTransport.log("MIC init failed state=${created.state}")
+                    G5Log.i("MIC init failed state=${created.state}")
                     return@thread
                 }
                 runCatching { created.setPreferredDevice(scoIn) }
@@ -98,18 +99,18 @@ object G5AudioCapture {
                 var sumSq = 0.0
                 var peak = 0
                 created.startRecording()
-                G5BleTransport.log("MIC start state=${created.recordingState} routed=${created.routedDevice?.productName}")
+                G5Log.i("MIC start state=${created.recordingState} routed=${created.routedDevice?.productName}")
                 val end = System.currentTimeMillis() + seconds * 1000L
                 while (running.get() && System.currentTimeMillis() < end) {
                     val n = try {
                         created.read(buf, 0, buf.size)
                     } catch (e: Exception) {
-                        G5BleTransport.log("MIC read ERR ${e.javaClass.simpleName}")
+                        G5Log.i("MIC read ERR ${e.javaClass.simpleName}")
                         break
                     }
                     if (n < 0) {
                         // BT SCO 切断（ERROR_DEAD_OBJECT 等）で無限に回り続けないよう抜ける
-                        G5BleTransport.log("MIC read $n: stop")
+                        G5Log.i("MIC read $n: stop")
                         break
                     }
                     if (n == 0) continue
@@ -126,9 +127,9 @@ object G5AudioCapture {
                 }
                 runCatching { writeWavHeader(f, total) }
                 val rms = if (total > 0) sqrt(sumSq / total) else 0.0
-                G5BleTransport.log("MIC done samples=$total rms=${"%.1f".format(rms)} peak=$peak file=${out.absolutePath}")
+                G5Log.i("MIC done samples=$total rms=${"%.1f".format(rms)} peak=$peak file=${out.absolutePath}")
             } catch (e: Exception) {
-                G5BleTransport.log("MIC error ${e.javaClass.simpleName}: ${e.message}")
+                G5Log.i("MIC error ${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 runCatching { if (rec?.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec?.stop() }
                 runCatching { rec?.release() }
@@ -146,7 +147,7 @@ object G5AudioCapture {
      */
     fun captureVadAsync(ctx: Context, onResult: (ByteArray?) -> Unit) {
         if (!running.compareAndSet(false, true)) {
-            G5BleTransport.log("MIC busy")
+            G5Log.i("MIC busy")
             onResult(null)
             return
         }
@@ -171,13 +172,13 @@ object G5AudioCapture {
                     }
                     scoIn = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
                         ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-                    G5BleTransport.log("MIC vad sco=${sco.productName} set=$ok waited=${waited}ms")
+                    G5Log.i("MIC vad sco=${sco.productName} set=$ok waited=${waited}ms")
                 } else {
-                    G5BleTransport.log("MIC vad no SCO device: fallback to phone mic")
+                    G5Log.i("MIC vad no SCO device: fallback to phone mic")
                 }
                 val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuf <= 0) {
-                    G5BleTransport.log("MIC vad bad min buffer $minBuf")
+                    G5Log.i("MIC vad bad min buffer $minBuf")
                 } else {
                     val source = if (scoIn != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
                     val created = AudioRecord(
@@ -189,7 +190,7 @@ object G5AudioCapture {
                     )
                     rec = created
                     if (created.state != AudioRecord.STATE_INITIALIZED) {
-                        G5BleTransport.log("MIC vad init failed state=${created.state}")
+                        G5Log.i("MIC vad init failed state=${created.state}")
                     } else {
                         if (scoIn != null) {
                             runCatching { created.setPreferredDevice(scoIn) }
@@ -199,17 +200,17 @@ object G5AudioCapture {
                         val pcm = ByteArrayOutputStream()
                         val buf = ShortArray(RATE / 50) // 20ms
                         created.startRecording()
-                        G5BleTransport.log("MIC vad start routed=${created.routedDevice?.productName} state=${created.recordingState}")
+                        G5Log.i("MIC vad start routed=${created.routedDevice?.productName} state=${created.recordingState}")
                         while (running.get()) {
                             val n = try {
                                 created.read(buf, 0, buf.size)
                             } catch (e: Exception) {
-                                G5BleTransport.log("MIC vad read ERR ${e.javaClass.simpleName}")
+                                G5Log.i("MIC vad read ERR ${e.javaClass.simpleName}")
                                 break
                             }
                             if (n < 0) {
                                 // 負の戻りが続くと vad も時間も進まず CPU 100% の無限ループになる
-                                G5BleTransport.log("MIC vad read $n: stop")
+                                G5Log.i("MIC vad read $n: stop")
                                 break
                             }
                             if (n == 0) continue
@@ -219,13 +220,13 @@ object G5AudioCapture {
                         }
                         val data = pcm.toByteArray()
                         if (data.isNotEmpty()) wav = Wav.pcm16(data, RATE)
-                        G5BleTransport.log("MIC vad done samples=${data.size / 2} wav=${wav?.size ?: 0}")
+                        G5Log.i("MIC vad done samples=${data.size / 2} wav=${wav?.size ?: 0}")
                     }
                 }
             } catch (e: SecurityException) {
-                G5BleTransport.log("MIC no permission")
+                G5Log.i("MIC no permission")
             } catch (e: Exception) {
-                G5BleTransport.log("MIC vad error ${e.javaClass.simpleName}: ${e.message}")
+                G5Log.i("MIC vad error ${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 runCatching { if (rec?.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec?.stop() }
                 runCatching { rec?.release() }

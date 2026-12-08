@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.gallery
 
+import dev.dpvr.g5.g5
+
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -89,7 +91,6 @@ import androidx.work.WorkInfo
 import coil3.ImageLoader
 import dev.dpvr.g5.R
 import io.github.wettyserial.g5.state.ConnectionState
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.edit.VideoExportPhase
 import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
@@ -144,8 +145,8 @@ fun GalleryScreen(
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbarHostState.current
     val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
-    val glassCount by GlassRepository.fileCount.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
+    val glassCount by g5.fileCount.collectAsStateWithLifecycle()
     val export by VideoExportStatus.state.collectAsStateWithLifecycle()
     val workInfos by remember { VideoExportScheduler.workInfos(context) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -174,8 +175,8 @@ fun GalleryScreen(
     // 編集画面から戻ったときに一覧を取り直す（保存した *_edit_* を反映: 設計 §3.2）
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     DisposableEffect(Unit) {
-        GlassRepository.startPolling()
-        onDispose { GlassRepository.stopPolling() }
+        g5.startPolling()
+        onDispose { g5.stopPolling() }
     }
 
     val filtered = remember(media, filter) { media.filter { filter.matches(it.kind) } }

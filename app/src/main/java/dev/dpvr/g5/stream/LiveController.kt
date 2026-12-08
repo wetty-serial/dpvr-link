@@ -1,5 +1,9 @@
 package dev.dpvr.g5.stream
 
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import dev.dpvr.g5.wifi.text
 
 import kotlinx.coroutines.flow.drop
@@ -9,8 +13,6 @@ import android.content.Context
 import android.os.Bundle
 import android.view.Surface
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.LiveRotation
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.StreamProfile
@@ -58,7 +60,7 @@ class LiveController private constructor(private val context: Context) {
     private val monitor = GlassAudioMonitor()
     /** 復帰処理やワーカーで想定外例外が出てもプロセスを落とさない（Android の既定では未捕捉 = クラッシュ）。 */
     private val exceptionHandler = CoroutineExceptionHandler { _, t ->
-        G5BleTransport.log("LIVE scope ERR ${t.javaClass.simpleName}: ${t.message}")
+        G5Log.i("LIVE scope ERR ${t.javaClass.simpleName}: ${t.message}")
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     /** ブロッキングする開始・停止を 1 本に直列化する（順序を保つため並列度 1）。 */
@@ -124,7 +126,7 @@ class LiveController private constructor(private val context: Context) {
                 val profile = currentProfile ?: return@collect
                 val st = streamer.state.value
                 if (st is LiveStreamer.State.Live || st is LiveStreamer.State.Connecting) {
-                    G5BleTransport.log("LIVE rotation changed: restart stream")
+                    G5Log.i("LIVE rotation changed: restart stream")
                     val client = rtsp ?: return@collect
                     val playing = _preview.value as? G5RtspClient.State.Playing ?: return@collect
                     onEngine { startStreamOnEngine(profile, client, playing) }
@@ -162,7 +164,7 @@ class LiveController private constructor(private val context: Context) {
                     throw e
                 } catch (t: Throwable) {
                     // 受信側の異常（デコード失敗・復帰失敗など）でプロセスを落とさない
-                    G5BleTransport.log("LIVE state ERR ${t.javaClass.simpleName}: ${t.message}")
+                    G5Log.i("LIVE state ERR ${t.javaClass.simpleName}: ${t.message}")
                 }
             }
         }
@@ -172,7 +174,7 @@ class LiveController private constructor(private val context: Context) {
                     // グラスに RTSP サーバを立てさせる（既存の実機確認済みの順序）
                     G5WifiClient.get("${G5WifiClient.BASE}?custom=1&cmd=3001&par=1")
                     client.start()
-                }.onFailure { G5BleTransport.log("LIVE ready ERR ${it.javaClass.simpleName}: ${it.message}") }
+                }.onFailure { G5Log.i("LIVE ready ERR ${it.javaClass.simpleName}: ${it.message}") }
             }
         }
         wifiStarted = true
@@ -272,7 +274,7 @@ class LiveController private constructor(private val context: Context) {
                     val wait = recovery.nextDelay() ?: break
                     delay(wait)
                     if (rtsp !== client) return@launch
-                    G5BleTransport.log("LIVE RTSP 復帰 #${recovery.attempts}")
+                    G5Log.i("LIVE RTSP 復帰 #${recovery.attempts}")
                     // cmd=3001 はブロッキング HTTP、client.start() は前スレッドの join を含む
                     withContext(Dispatchers.IO) {
                         G5WifiClient.get("${G5WifiClient.BASE}?custom=1&cmd=3001&par=1")
@@ -292,7 +294,7 @@ class LiveController private constructor(private val context: Context) {
                 throw e
             } catch (t: Throwable) {
                 // P2P 切断・HTTP 失敗などで復帰処理が落ちても、プロセスを落とさず Failed に落とす
-                G5BleTransport.log("LIVE 復帰 ERR ${t.javaClass.simpleName}: ${t.message}")
+                G5Log.i("LIVE 復帰 ERR ${t.javaClass.simpleName}: ${t.message}")
             }
             if (rtsp === client) failPreview(reason)
         }
@@ -470,7 +472,7 @@ class LiveController private constructor(private val context: Context) {
     private fun onEngine(block: () -> Unit) {
         ioScope.launch {
             runCatching(block).onFailure {
-                G5BleTransport.log("LIVE engine ERR ${it.javaClass.simpleName}: ${it.message}")
+                G5Log.i("LIVE engine ERR ${it.javaClass.simpleName}: ${it.message}")
             }
         }
     }
@@ -521,7 +523,7 @@ class LiveController private constructor(private val context: Context) {
     /** 保存値・機種設定からライブ映像の回転（時計回り）を決める。録画と配信で同じ値を使う。 */
     private fun liveRotation(): Int =
         settings.settings.value.liveRotation
-            ?: LiveRotation.fromPortrait(GlassRepository.capabilities.value.isPortraitShot)
+            ?: LiveRotation.fromPortrait(g5.capabilities.value.isPortraitShot)
 
     /**
      * [engine] 上でのみ呼ぶ。今の回転・鮮明化の設定で動くトランスコーダを用意する（同じ設定なら使い回す）。
@@ -612,7 +614,7 @@ class LiveController private constructor(private val context: Context) {
         if (!wifiStarted) return
         wifiStarted = false
         runCatching { G5WifiClient.stop() }
-            .onFailure { G5BleTransport.log("LIVE wifi stop ERR ${it.javaClass.simpleName}: ${it.message}") }
+            .onFailure { G5Log.i("LIVE wifi stop ERR ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     /**
@@ -639,7 +641,7 @@ class LiveController private constructor(private val context: Context) {
                     if (activityStarted.get() > 0) return@postDelayed
                     if (recordingOrStreaming()) return@postDelayed
                     if (rtsp == null && !wifiStarted) return@postDelayed
-                    G5BleTransport.log("LIVE app backgrounded: stop preview")
+                    G5Log.i("LIVE app backgrounded: stop preview")
                     stopPreview()
                 }, BACKGROUND_GRACE_MS)
             }

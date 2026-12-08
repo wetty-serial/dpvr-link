@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.settings
 
+import dev.dpvr.g5.g5
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
@@ -44,13 +46,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.ble.G5Pairing
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.state.Capabilities
 import io.github.wettyserial.g5.state.DeviceSeries
-import io.github.wettyserial.g5.state.GlassRepository
 import io.github.wettyserial.g5.state.WifiTransportMode
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.findActivity
@@ -71,16 +70,16 @@ import kotlinx.coroutines.launch
 @SuppressLint("MissingPermission")
 fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val caps by GlassRepository.capabilities.collectAsStateWithLifecycle()
-    var associated by remember { mutableStateOf(G5Pairing.association(context) != null) }
-    var deviceName by remember { mutableStateOf(G5Pairing.bonded(context)?.name.orEmpty()) }
+    val caps by g5.capabilities.collectAsStateWithLifecycle()
+    var associated by remember { mutableStateOf(g5.pairing.association() != null) }
+    var deviceName by remember { mutableStateOf(g5.pairing.bondedDevice()?.name.orEmpty()) }
     var showUnbind by rememberSaveable { mutableStateOf(false) }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val live = remember { LiveController.get(context) }
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
-    val capture by GlassRepository.capture.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
+    val capture by g5.capture.collectAsStateWithLifecycle()
     val liveRecording by live.recording.collectAsStateWithLifecycle()
     val liveStream by live.stream.collectAsStateWithLifecycle()
     var showCameraStop by rememberSaveable { mutableStateOf(false) }
@@ -136,7 +135,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
             live.stopRecording()
             live.stopStream()
             live.stopPreview()
-            G5BleTransport.send(G5Commands.reboot())
+            g5.commands.dangerous.reboot()
         }.isSuccess
         scope.launch {
             snackbar.showSnackbar(
@@ -155,8 +154,8 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        associated = G5Pairing.association(context) != null
-        deviceName = G5Pairing.bonded(context)?.name.orEmpty()
+        associated = g5.pairing.association() != null
+        deviceName = g5.pairing.bondedDevice()?.name.orEmpty()
     }
 
     LazyColumn(
@@ -216,7 +215,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
                 RecordLengthItem(
                     sec = caps.recordSec,
                     enabled = connection == ConnectionState.READY,
-                    onSelect = { GlassRepository.setRecordLength(it) },
+                    onSelect = { g5.commands.dangerous.recordLength(it) },
                 )
             }
             item { HorizontalDivider() }
@@ -370,7 +369,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
             onDismiss = { showPairing = false },
             onStart = {
                 showPairing = false
-                runCatching { context.findActivity()?.let { G5Pairing.associate(it) } }
+                runCatching { context.findActivity()?.let { g5.pairing.associate(it) } }
                     .onFailure { scope.launch { snackbar.showSnackbar(context.getString(R.string.failed)) } }
             },
         )

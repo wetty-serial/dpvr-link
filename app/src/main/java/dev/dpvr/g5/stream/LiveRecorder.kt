@@ -1,5 +1,7 @@
 package dev.dpvr.g5.stream
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -7,7 +9,6 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.SystemClock
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.LiveRotation
 import dev.dpvr.g5.wifi.MediaLibrary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +66,7 @@ class LiveRecorder(context: Context) {
     ) {
         stop()
         if (sps == null || pps == null || width <= 0 || height <= 0) {
-            G5BleTransport.log("REC no video info ${width}x$height")
+            G5Log.i("REC no video info ${width}x$height")
             _state.value = State.Failed(app.getString(R.string.live_reason_no_video))
             return
         }
@@ -95,9 +96,9 @@ class LiveRecorder(context: Context) {
             }
             _state.value = State.Recording(0, 0)
             startTicker()
-            G5BleTransport.log("REC start ${out.name} ${width}x$height rot=${LiveRotation.normalize(rotation)} audio=${a >= 0}")
+            G5Log.i("REC start ${out.name} ${width}x$height rot=${LiveRotation.normalize(rotation)} audio=${a >= 0}")
         } catch (e: Exception) {
-            G5BleTransport.log("REC open ERR ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("REC open ERR ${e.javaClass.simpleName}: ${e.message}")
             // addTrack 等の途中失敗で MediaMuxer を解放しないとネイティブリークになる
             runCatching { created?.release() }
             runCatching { out.delete() }
@@ -154,19 +155,19 @@ class LiveRecorder(context: Context) {
             clock.reset()
             if (m != null) {
                 runCatching { if (started) m.stop() }
-                    .onFailure { G5BleTransport.log("REC stop ERR ${it.javaClass.simpleName}") }
+                    .onFailure { G5Log.i("REC stop ERR ${it.javaClass.simpleName}") }
                 runCatching { m.release() }
             }
             if (!started || bytes <= 0) runCatching { out?.delete() }
             else out?.let { LiveStabilizer.processAsync(app, it) }
-            G5BleTransport.log("REC stop ${out?.name} bytes=$bytes started=$started")
+            G5Log.i("REC stop ${out?.name} bytes=$bytes started=$started")
             bytes = 0
             _state.value = State.Idle
         }
     }
 
     private fun fail(e: Throwable) {
-        G5BleTransport.log("REC ERR ${e.javaClass.simpleName}: ${e.message}")
+        G5Log.i("REC ERR ${e.javaClass.simpleName}: ${e.message}")
         stop()
         _state.value = State.Failed(app.getString(R.string.live_rec_failed))
     }
@@ -184,12 +185,12 @@ class LiveRecorder(context: Context) {
                 }
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
-                G5BleTransport.log("REC ticker ERR ${t.javaClass.simpleName}: ${t.message}")
+                G5Log.i("REC ticker ERR ${t.javaClass.simpleName}: ${t.message}")
             }
         }, "g5-rec").apply {
             isDaemon = true
             setUncaughtExceptionHandler { _, t ->
-                G5BleTransport.log("REC uncaught ${t.javaClass.simpleName}: ${t.message}")
+                G5Log.i("REC uncaught ${t.javaClass.simpleName}: ${t.message}")
             }
             start()
         }

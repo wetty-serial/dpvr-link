@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.hasBluetoothConnect
 import io.github.wettyserial.g5.proto.Frame
 import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.proto.G5Frame
@@ -22,15 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-const val TAG = "G5App"
 private fun u(s: String) = UUID.fromString("0000$s-0000-1000-8000-00805f9b34fb")
-
-/** 実行時権限（BLUETOOTH_CONNECT / BLUETOOTH_SCAN）を持っているか。未付与で Bluetooth API を呼ぶと落ちる。 */
-fun hasBluetoothConnect(ctx: Context): Boolean =
-    ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-
-fun hasBluetoothScan(ctx: Context): Boolean =
-    ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
 
 /**
  * G5 との GATT 接続 1 本を持つ。GATT 操作はすべて ops キューで直列化し、
@@ -42,8 +35,6 @@ object G5BleTransport {
     val SVC = u("aa12"); val WR = u("aa13"); val N_CMD = u("aa14"); val N_IMG = u("aa15")
     val BATT_SVC = u("180f"); val BATT_LVL = u("2a19"); private val CCCD = u("2902")
 
-    fun interface Listener { fun onEvent(line: String) }
-    val listeners = CopyOnWriteArrayList<Listener>()
     /** 復号済みフレーム (cmd, data) の受け口 */
     @Volatile var onFrame: ((Int, ByteArray) -> Unit)? = null
 
@@ -73,7 +64,7 @@ object G5BleTransport {
     @Volatile private var priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
     private var priorityTask: Runnable? = null
 
-    fun log(s: String) { Log.i(TAG, s); LogRing.add(s); h.post { listeners.forEach { it.onEvent(s) } } }
+    fun log(s: String) = G5Log.i(s)
 
     fun connect(ctx: Context, d: BluetoothDevice, auto: Boolean = false) {
         if (gatt != null) { log("CONNECT skip: already ${d.address}"); return }

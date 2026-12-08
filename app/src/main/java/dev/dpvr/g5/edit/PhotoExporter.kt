@@ -1,5 +1,7 @@
 package dev.dpvr.g5.edit
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -14,7 +16,6 @@ import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
 import androidx.exifinterface.media.ExifInterface
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.wifi.MediaLibrary
 import java.io.File
 import java.io.FileOutputStream
@@ -187,7 +188,7 @@ object PhotoExporter {
                 .apply { setWaitForPresent(true) }
                 .syncAndDraw()
             if (sync != HardwareRenderer.SYNC_OK) {
-                G5BleTransport.log("PHOTO export render failed: sync=$sync (${w}x$h)")
+                G5Log.i("PHOTO export render failed: sync=$sync (${w}x$h)")
                 return null
             }
 
@@ -196,7 +197,7 @@ object PhotoExporter {
             wrapped = Bitmap.wrapHardwareBuffer(buffer!!, ColorSpace.get(ColorSpace.Named.SRGB)) ?: return null
             return wrapped!!.copy(Bitmap.Config.ARGB_8888, false)
         } catch (t: Throwable) {
-            G5BleTransport.log("PHOTO export GpuFailed: ${t.javaClass.simpleName}: ${t.message}")
+            G5Log.i("PHOTO export GpuFailed: ${t.javaClass.simpleName}: ${t.message}")
             return null
         } finally {
             // P0-08: RenderThread が使っている Surface を先に閉じない。

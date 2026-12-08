@@ -1,11 +1,12 @@
 package dev.dpvr.g5.media
 
+import io.github.wettyserial.g5.G5Log
+
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
-import io.github.wettyserial.g5.ble.G5BleTransport
 import java.nio.ByteBuffer
 
 /**
@@ -46,7 +47,7 @@ class GlassAudioMonitor {
             }
             drain(c)
         } catch (e: Exception) {
-            G5BleTransport.log("MONITOR feed ERR ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("MONITOR feed ERR ${e.javaClass.simpleName}: ${e.message}")
             release()
         }
     }
@@ -81,7 +82,7 @@ class GlassAudioMonitor {
             track = createTrack(rate, channelCount)
             true
         } catch (e: Exception) {
-            G5BleTransport.log("MONITOR ERR ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("MONITOR ERR ${e.javaClass.simpleName}: ${e.message}")
             runCatching { created?.release() }
             codec = null
             release()
@@ -123,7 +124,7 @@ class GlassAudioMonitor {
         channelCount = ch.coerceAtLeast(1)
         track?.let { runCatching { it.pause() }; runCatching { it.stop() }; runCatching { it.release() } }
         track = createTrack(sampleRate, channelCount)
-        G5BleTransport.log("MONITOR out ${sampleRate}Hz ch=$channelCount")
+        G5Log.i("MONITOR out ${sampleRate}Hz ch=$channelCount")
     }
 
     private fun drain(c: MediaCodec) {
@@ -156,7 +157,7 @@ class GlassAudioMonitor {
                     }
                 }
             } catch (e: Exception) {
-                G5BleTransport.log("MONITOR drain ERR ${e.javaClass.simpleName}: ${e.message}")
+                G5Log.i("MONITOR drain ERR ${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 runCatching { c.releaseOutputBuffer(o, false) }
             }

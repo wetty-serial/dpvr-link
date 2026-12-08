@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui
 
+import dev.dpvr.g5.g5
+
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,11 +10,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.lifecycle.lifecycleScope
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5Pairing
 import dev.dpvr.g5.core.CaptureController
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.ui.home.BLE_PERMISSIONS
 import dev.dpvr.g5.ui.home.missingPermissions
 import dev.dpvr.g5.ui.theme.DpvrLinkTheme
@@ -70,9 +70,9 @@ class MainActivity : ComponentActivity() {
 
     /** 関連付け済みかつ BLE 権限ありのときだけ常駐サービスを起こす。 */
     private fun startServiceIfConfigured() {
-        val association = G5Pairing.association(this) ?: return
+        val association = g5.pairing.association() ?: return
         if (missingPermissions(BLE_PERMISSIONS).isNotEmpty()) return
-        G5Pairing.onAssociated(this, association)
+        g5.pairing.onAssociated()
     }
 
     /**
@@ -82,14 +82,14 @@ class MainActivity : ComponentActivity() {
     private fun captureFromShortcut() {
         lifecycleScope.launch {
             val ready = withTimeoutOrNull(CONNECT_WAIT_MS) {
-                GlassRepository.connection.first { it == ConnectionState.READY }
+                g5.connection.first { it == ConnectionState.READY }
             } == ConnectionState.READY
             if (!ready) {
                 ShortcutNotice.post(R.string.status_disconnected)
                 return@launch
             }
             val known = withTimeoutOrNull(CAPABILITY_WAIT_MS) {
-                GlassRepository.capabilities.first { it.series != DeviceSeries.UNKNOWN }
+                g5.capabilities.first { it.series != DeviceSeries.UNKNOWN }
             }?.hasCamera == true
             if (!known) {
                 ShortcutNotice.post(R.string.common_preparing)

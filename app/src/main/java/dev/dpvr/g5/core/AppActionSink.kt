@@ -1,6 +1,7 @@
 package dev.dpvr.g5.core
 
-import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.G5Log
+
 import dev.dpvr.g5.input.ActionNames
 import dev.dpvr.g5.input.ActionSink
 import java.util.concurrent.ConcurrentHashMap
@@ -24,7 +25,7 @@ object AppActionSink : ActionSink {
             ActionNames.TOGGLE_AUDIO_REC -> CaptureController.toggleAudioRec()
             else -> {
                 val hook = hooks[actionName]
-                if (hook != null) hook() else G5BleTransport.log("ACTION $actionName (hook 未登録)")
+                if (hook != null) hook() else G5Log.i("ACTION $actionName (hook 未登録)")
             }
         }
     }

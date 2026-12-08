@@ -1,9 +1,10 @@
 package dev.dpvr.g5.wifi
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.SettingsRepository
 import java.io.File
 import java.util.concurrent.Executors
@@ -16,7 +17,7 @@ import java.util.concurrent.Executors
 object MediaExport {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "g5-export").apply { isDaemon = true } }
 
-    private fun log(s: String) = G5BleTransport.log("EXPORT $s")
+    private fun log(s: String) = G5Log.i("EXPORT $s")
 
     /** 1 ファイルを複製する（フォルダ未設定なら何もしない）。 */
     fun copyAsync(ctx: Context, file: File) {

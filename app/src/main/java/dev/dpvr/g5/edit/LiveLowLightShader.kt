@@ -1,8 +1,9 @@
 package dev.dpvr.g5.edit
 
+import io.github.wettyserial.g5.G5Log
+
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ライブ映像の暗所補正（設計書 §4.4）。表示中の TextureView だけに掛ける軽量 1 パスの AGSL。
@@ -43,7 +44,7 @@ object LiveLowLightShader {
     fun createRenderEffectOrNull(): RenderEffect? = runCatching {
         RenderEffect.createRuntimeShaderEffect(RuntimeShader(AGSL), CONTENT)
     }.onFailure {
-        G5BleTransport.log("LOWLIGHT shader failed: ${it.javaClass.simpleName}: ${it.message}")
+        G5Log.i("LOWLIGHT shader failed: ${it.javaClass.simpleName}: ${it.message}")
     }.getOrNull()
 
     /**

@@ -12,6 +12,7 @@ object G5Commands {
     const val LIVE_SUPPORT = 0x66   // DATA なし（G5 でも無応答。能力判定に使わない）
     const val FILE_COUNT_QUERY = 0x40
     const val ACTION_SYNC_QUERY = 0x45
+    const val VOLUME = 0x69          // 音量取得（読取）/ 音量変化の通知
     const val SWITCH_QUERY = 0x48
     const val VOICE_CMD_QUERY = 0x71
 

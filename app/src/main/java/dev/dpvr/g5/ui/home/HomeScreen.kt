@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.home
 
+import dev.dpvr.g5.g5
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -77,14 +79,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5Pairing
 import io.github.wettyserial.g5.state.Battery
 import io.github.wettyserial.g5.state.Capabilities
 import dev.dpvr.g5.core.CaptureController
 import io.github.wettyserial.g5.state.CaptureState
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
-import io.github.wettyserial.g5.state.GlassRepository
 import io.github.wettyserial.g5.state.WearState
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.MediaThumbnail
@@ -176,15 +176,15 @@ internal data class HomeUiState(
 @SuppressLint("MissingPermission")
 fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
-    val battery by GlassRepository.battery.collectAsStateWithLifecycle()
-    val wear by GlassRepository.wear.collectAsStateWithLifecycle()
-    val capture by GlassRepository.capture.collectAsStateWithLifecycle()
-    val caps by GlassRepository.capabilities.collectAsStateWithLifecycle()
-    val transferActive by GlassRepository.wifiTransferActive.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
+    val battery by g5.battery.collectAsStateWithLifecycle()
+    val wear by g5.wear.collectAsStateWithLifecycle()
+    val capture by g5.capture.collectAsStateWithLifecycle()
+    val caps by g5.capabilities.collectAsStateWithLifecycle()
+    val transferActive by g5.wifiTransferActive.collectAsStateWithLifecycle()
     val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
 
-    var associated by remember { mutableStateOf(G5Pairing.association(context) != null) }
+    var associated by remember { mutableStateOf(g5.pairing.association() != null) }
     var everReady by remember { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var showPairing by rememberSaveable { mutableStateOf(false) }
@@ -199,7 +199,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     val missing = remember(resumeTick) { context.missingPermissions(SETUP_PERMISSIONS) }
     val permanentlyDenied = asked && activity != null &&
         missing.any { !activity.shouldShowRequestPermissionRationale(it) }
-    val deviceName = remember(resumeTick, connection, associated) { G5Pairing.bonded(context)?.name }
+    val deviceName = remember(resumeTick, connection, associated) { g5.pairing.bondedDevice()?.name }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             asked = true
@@ -212,7 +212,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     val preparing = stringResource(R.string.common_preparing)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        associated = G5Pairing.association(context) != null
+        associated = g5.pairing.association() != null
         resumeTick++
     }
     LaunchedEffect(connection) {
@@ -223,8 +223,8 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     }
     // 前面（STARTED）の間だけポーリングする。裏に回ったら止める
     LifecycleStartEffect(Unit) {
-        GlassRepository.startPolling()
-        onStopOrDispose { GlassRepository.stopPolling() }
+        g5.startPolling()
+        onStopOrDispose { g5.stopPolling() }
     }
 
     HomeContent(
@@ -277,7 +277,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             onDismiss = { showPairing = false },
             onStart = {
                 showPairing = false
-                context.findActivity()?.let { G5Pairing.associate(it) }
+                context.findActivity()?.let { g5.pairing.associate(it) }
             },
         )
     }
@@ -583,7 +583,7 @@ private fun CaptureButton(
 
 /**
  * 録画・録音の開始時刻（プロセス内）。タブを移動してホームを作り直しても経過時間を続ける。
- * 録画中かどうかの真実は `GlassRepository.capture` 側で、ここは開始時刻だけを持つ。
+ * 録画中かどうかの真実は `g5.capture` 側で、ここは開始時刻だけを持つ。
  */
 internal object CaptureClock {
     private val starts = ConcurrentHashMap<String, Long>()
@@ -633,9 +633,9 @@ private const val RECENT_SLOTS = 4
 /** 権限が揃っていれば常駐サービスを起こす（許可直後に未接続のままにしない）。 */
 @SuppressLint("MissingPermission")
 private fun startServiceIfReady(context: Context) {
-    val association = G5Pairing.association(context) ?: return
+    val association = g5.pairing.association() ?: return
     if (context.missingPermissions(BLE_PERMISSIONS).isNotEmpty()) return
-    G5Pairing.onAssociated(context, association)
+    g5.pairing.onAssociated()
 }
 
 @Composable

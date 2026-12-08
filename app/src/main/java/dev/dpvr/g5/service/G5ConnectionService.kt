@@ -1,13 +1,16 @@
 package dev.dpvr.g5.service
 
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5
+import io.github.wettyserial.g5.G5Log
+
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,12 +21,9 @@ import android.os.Looper
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.AiRuntime
 import dev.dpvr.g5.ai.GlassImageBus
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.ble.G5Pairing
-import io.github.wettyserial.g5.ble.hasBluetoothConnect
+import io.github.wettyserial.g5.hasBluetoothConnect
 import dev.dpvr.g5.core.AppActionSink
 import io.github.wettyserial.g5.state.ConnectionState
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.ActionDispatcher
 import dev.dpvr.g5.input.ActionNames
@@ -50,12 +50,12 @@ class G5ConnectionService : Service() {
         @Volatile private var instance: G5ConnectionService? = null
 
         fun mic(ctx: Context, sec: Int) {
-            if (!hasRecordAudio(ctx)) { G5BleTransport.log("ERR mic: RECORD_AUDIO 未付与"); return }
+            if (!hasRecordAudio(ctx)) { G5Log.i("ERR mic: RECORD_AUDIO 未付与"); return }
             try {
                 ctx.startForegroundService(
                     Intent(ctx, G5ConnectionService::class.java).setAction(ACTION_MIC).putExtra("sec", sec.coerceIn(1, 300)),
                 )
-            } catch (e: Exception) { G5BleTransport.log("ERR mic start ${e.javaClass.simpleName}: ${e.message}") }
+            } catch (e: Exception) { G5Log.i("ERR mic start ${e.javaClass.simpleName}: ${e.message}") }
         }
 
         /**
@@ -65,22 +65,22 @@ class G5ConnectionService : Service() {
          */
         fun start(ctx: Context, why: String) {
             if (!hasBluetoothConnect(ctx)) {
-                G5BleTransport.log("SERVICE skip why=$why: BLUETOOTH_CONNECT 未付与")
+                G5Log.i("SERVICE skip why=$why: BLUETOOTH_CONNECT 未付与")
                 return
             }
-            if (G5Pairing.bonded(ctx) == null && G5Pairing.association(ctx) == null) {
-                G5BleTransport.log("SERVICE skip why=$why: G5 未関連付け")
+            if (!G5.get(ctx).pairing.isPaired) {
+                G5Log.i("SERVICE skip why=$why: G5 未関連付け")
                 return
             }
-            G5BleTransport.log("SERVICE start why=$why")
+            G5Log.i("SERVICE start why=$why")
             try { ctx.startForegroundService(Intent(ctx, G5ConnectionService::class.java)) }
-            catch (e: Exception) { G5BleTransport.log("ERR service start ${e.javaClass.simpleName}: ${e.message}") }
+            catch (e: Exception) { G5Log.i("ERR service start ${e.javaClass.simpleName}: ${e.message}") }
         }
 
         /** 録音中（連鎖ターン・GPT-Live）だけ FGS の type に microphone を足す（設計 §7.5-1）。 */
         fun setMicActive(active: Boolean) {
             val service = instance ?: run {
-                G5BleTransport.log("SERVICE mic=$active skipped: service not running")
+                G5Log.i("SERVICE mic=$active skipped: service not running")
                 return
             }
             service.h.post { service.setAiMicActive(active) }
@@ -91,7 +91,7 @@ class G5ConnectionService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e ->
-            G5BleTransport.log("ERR service ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("ERR service ${e.javaClass.simpleName}: ${e.message}")
         },
     )
 
@@ -137,14 +137,26 @@ class G5ConnectionService : Service() {
         scope.launch { InputEvents.events.collect { d.dispatch(it) } }
         // 通知本文を接続状態・電池残量に追従させる（§1.1-2 / §3 U2）
         scope.launch {
-            combine(GlassRepository.connection, GlassRepository.battery) { c, b -> c to b }
-                .collect { (connection, _) ->
-                    // つながったら再接続の待ち時間を最短へ戻す
-                    if (connection == ConnectionState.READY) reconnectAttempt = 0
-                    updateNotification()
-                }
+            combine(g5.connection, g5.battery) { c, b -> c to b }
+                .collect { updateNotification() }
         }
         WakeAudio.attach()
+        // 撮影 0x22 0x31 で aa15 に届いた画像を保存し、AI へ渡す（Binder スレッドで書き込まない）
+        scope.launch {
+            G5.get(this@G5ConnectionService).images.collect { img ->
+                val data = img.bytes
+                val ext = if (data.size > 2 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) "jpg" else "bin"
+                val f = java.io.File(getExternalFilesDir(null) ?: filesDir, "aa15-t${img.type}-${System.currentTimeMillis()}.$ext")
+                launch(Dispatchers.IO) {
+                    runCatching { f.writeBytes(data) }
+                        .onSuccess {
+                            G5Log.i("SYNC saved ${f.absolutePath} bytes=${data.size}")
+                            GlassImageBus.publish(img.type, data)
+                        }
+                        .onFailure { G5Log.i("ERR SYNC save ${it.javaClass.simpleName}") }
+                }
+            }
+        }
         // 自動同期（充電開始・未装着継続）と、保存先フォルダへの未複製分の複製
         dev.dpvr.g5.wifi.AutoSync.start(this, scope)
         scope.launch {
@@ -174,39 +186,13 @@ class G5ConnectionService : Service() {
             h.postDelayed(end, (sec + 1) * 1000L)
         } else if (wantMic) {
             // RECORD_AUDIO はあるが microphone 種別を取れない（バックグラウンド起動など）: 録音しない
-            G5BleTransport.log("ERR mic skipped: FGS microphone 不可")
+            G5Log.i("ERR mic skipped: FGS microphone 不可")
             recordMicActive = false
             refreshForegroundTypes()
         }
-        if (sync == null) sync = io.github.wettyserial.g5.proto.G5FileSync(G5BleTransport::log) { type, data ->
-            val ext = if (data.size > 2 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) "jpg" else "bin"
-            val dir = getExternalFilesDir(null) ?: filesDir
-            val f = java.io.File(dir, "aa15-t$type-${System.currentTimeMillis()}.$ext")
-            // Binder スレッドで同期書込しない（BLE 受信を止めない）
-            scope.launch(Dispatchers.IO) {
-                runCatching { f.writeBytes(data) }
-                    .onSuccess {
-                        G5BleTransport.log("SYNC saved ${f.absolutePath} bytes=${data.size}")
-                        GlassImageBus.publish(type, data)
-                    }
-                    .onFailure { G5BleTransport.log("ERR SYNC save ${it.javaClass.simpleName}") }
-            }
-        }
-        G5BleTransport.onImage = { sync?.feed(it) }
-        G5BleTransport.onDisconnected = { d -> scheduleReconnect(d) }
-        if (!btRegistered) {
-            registerReceiver(btRx, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED), RECEIVER_NOT_EXPORTED)
-            btRegistered = true
-        }
-        ensureConnected()
+        G5.get(this).connect()
         return START_STICKY
     }
-
-    private var btRegistered = false
-    private var sync: io.github.wettyserial.g5.proto.G5FileSync? = null
-
-    private var reconnectAttempt = 0
-    private var reconnectTask: Runnable? = null
 
     /**
      * connectedDevice + 録音中だけ microphone を付けて startForeground し直す。
@@ -222,14 +208,14 @@ class G5ConnectionService : Service() {
             micTypeActive = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
             true
         } catch (e: Exception) {
-            G5BleTransport.log("ERR startForeground type=$type ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("ERR startForeground type=$type ${e.javaClass.simpleName}: ${e.message}")
             false
         }
         if (wantMic && startWith(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)) return true
         if (startWith(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)) return true
         foreground = false
         micTypeActive = false
-        G5BleTransport.log("ERR startForeground failed: stopSelf")
+        G5Log.i("ERR startForeground failed: stopSelf")
         stopSelf()
         return false
     }
@@ -237,7 +223,7 @@ class G5ConnectionService : Service() {
     private fun setAiMicActive(active: Boolean) {
         if (aiMicActive == active) return
         aiMicActive = active
-        G5BleTransport.log("SERVICE ai mic=$active (record=$recordMicActive)")
+        G5Log.i("SERVICE ai mic=$active (record=$recordMicActive)")
         refreshForegroundTypes()
     }
 
@@ -247,12 +233,12 @@ class G5ConnectionService : Service() {
 
     /** 常駐通知。タイトルはアプリ正式名、本文は接続状態・電池・録音状態に連動する。 */
     private fun buildNotification(): Notification {
-        val connection = GlassRepository.connection.value
+        val connection = g5.connection.value
         val separator = getString(R.string.notification_separator)
         val text = formatNotificationText(
             status = getString(statusLabel(connection)),
             battery = if (connection == ConnectionState.READY) {
-                GlassRepository.battery.value?.let { getString(R.string.notification_battery, it.percent) }
+                g5.battery.value?.let { getString(R.string.notification_battery, it.percent) }
             } else {
                 null
             },
@@ -283,46 +269,7 @@ class G5ConnectionService : Service() {
         try {
             getSystemService(NotificationManager::class.java).notify(FGS_ID, buildNotification())
         } catch (e: Exception) {
-            G5BleTransport.log("ERR notify ${e.javaClass.simpleName}: ${e.message}")
-        }
-    }
-
-    /**
-     * 切断後の再接続。2→5→15→30→60 秒のバックオフ（READY で 0 に戻る）。
-     * BT OFF・ボンド解除済みなら張り直さない。
-     */
-    private fun scheduleReconnect(d: BluetoothDevice) {
-        if (!hasBluetoothConnect(this)) return
-        val adapter = (getSystemService(BluetoothManager::class.java))?.adapter
-        if (adapter?.isEnabled != true) { G5BleTransport.log("SERVICE reconnect skipped: BT off"); return }
-        if (G5Pairing.bonded(this)?.address != d.address) { G5BleTransport.log("SERVICE reconnect skipped: not bonded"); return }
-        val delay = reconnectDelayMs(reconnectAttempt)
-        reconnectAttempt++
-        G5BleTransport.log("SERVICE reconnect in ${delay}ms")
-        val task = Runnable {
-            reconnectTask = null
-            G5BleTransport.connect(this, d, auto = true)
-        }
-        reconnectTask?.let { h.removeCallbacks(it) }
-        reconnectTask = task
-        h.postDelayed(task, delay)
-    }
-
-    private fun ensureConnected() {
-        if (G5BleTransport.connected) return
-        G5Pairing.bonded(this)?.let { G5BleTransport.connect(this, it, auto = true) } ?: G5BleTransport.log("SERVICE no bonded G5")
-    }
-
-    /** BT OFF では GATT の切断コールバックが来ないので、ここで捨てて ON で張り直す */
-    private val btRx = object : android.content.BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
-                android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF, android.bluetooth.BluetoothAdapter.STATE_OFF -> G5BleTransport.reset("bt off")
-                android.bluetooth.BluetoothAdapter.STATE_ON -> {
-                    reconnectAttempt = 0
-                    h.postDelayed({ G5BleTransport.log("BT on"); ensureConnected() }, 1500)
-                }
-            }
+            G5Log.i("ERR notify ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -339,14 +286,7 @@ class G5ConnectionService : Service() {
         AppActionSink.unregister(ActionNames.TOGGLE_STREAM)
         AppActionSink.unregister(ActionNames.TOGGLE_LIVE_RECORD)
         AppActionSink.unregister(ActionNames.INVOKE_AI)
-        G5BleTransport.onImage = null
-        G5BleTransport.onDisconnected = null
-        sync = null
-        if (btRegistered) {
-            runCatching { unregisterReceiver(btRx) }
-            btRegistered = false
-        }
-        G5BleTransport.log("SERVICE destroy"); super.onDestroy()
+        G5Log.i("SERVICE destroy"); super.onDestroy()
     }
 }
 
@@ -375,12 +315,3 @@ internal fun formatNotificationText(
     val detail = mic ?: battery
     if (detail != null) add(detail)
 }.joinToString(separator)
-
-/**
- * 切断→再接続の待ち時間（2→5→15→30→60 秒、以降は 60 秒）。弱電界で 2 秒周期の接続嵐を起こさない。
- * グラスを起こし続けると BT SoC のスリープが阻害され発熱・放電の原因になる。
- */
-internal val RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
-
-internal fun reconnectDelayMs(attempt: Int): Long =
-    RECONNECT_DELAYS_MS[attempt.coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)]

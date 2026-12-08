@@ -1,5 +1,7 @@
 package dev.dpvr.g5.stream
 
+import io.github.wettyserial.g5.G5Log
+
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -15,7 +17,6 @@ import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.LiveRotation
 import io.github.wettyserial.g5.rtsp.AvcCsd
 import dev.dpvr.g5.media.LiveEnhance
@@ -632,7 +633,7 @@ class RotatingTranscoder {
         log("released")
     }
 
-    private fun log(s: String) = G5BleTransport.log("ROT $s")
+    private fun log(s: String) = G5Log.i("ROT $s")
 
     private fun MediaFormat.csd(key: String): ByteArray? {
         val buffer = getByteBuffer(key)?.duplicate() ?: return null

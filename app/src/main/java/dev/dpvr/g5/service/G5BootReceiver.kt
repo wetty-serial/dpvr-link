@@ -1,13 +1,14 @@
 package dev.dpvr.g5.service
 
+import io.github.wettyserial.g5.G5Log
+
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.ble.G5Pairing
-import io.github.wettyserial.g5.ble.hasBluetoothConnect
+import io.github.wettyserial.g5.G5
+import io.github.wettyserial.g5.hasBluetoothConnect
 
 /** 起動完了と G5 の ACL 接続(OS の自動再接続)を常駐サービスの起動契機にする。CDM の存在監視の予備。 */
 // Bluetooth API を呼ぶ前に BLUETOOTH_CONNECT を確認する（初回起動・権限剥奪で落とさない）。
@@ -21,21 +22,21 @@ class G5BootReceiver : BroadcastReceiver() {
                 G5ConnectionService.start(c, i.action!!.substringAfterLast('.'))
             }
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                if (!hasBluetoothConnect(c)) { G5BleTransport.log("BOOTRX acl: BLUETOOTH_CONNECT 未付与"); return }
+                if (!hasBluetoothConnect(c)) { G5Log.i("BOOTRX acl: BLUETOOTH_CONNECT 未付与"); return }
                 val d = runCatching {
                     i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 }.getOrNull()
                 if (d?.name?.startsWith("DPVR") == true && canRun(c)) G5ConnectionService.start(c, "acl")
             }
-            else -> G5BleTransport.log("BOOTRX ${i.action}")
+            else -> G5Log.i("BOOTRX ${i.action}")
         }
     }
 
     /** 常駐サービスは BLUETOOTH_CONNECT とボンド（または CDM 関連付け）が無いと起動しても接続できない。 */
     private fun canRun(c: Context): Boolean {
-        if (!hasBluetoothConnect(c)) { G5BleTransport.log("BOOTRX skip: BLUETOOTH_CONNECT 未付与"); return false }
-        if (G5Pairing.bonded(c) == null && G5Pairing.association(c) == null) {
-            G5BleTransport.log("BOOTRX skip: G5 未関連付け"); return false
+        if (!hasBluetoothConnect(c)) { G5Log.i("BOOTRX skip: BLUETOOTH_CONNECT 未付与"); return false }
+        if (!G5.get(c).pairing.isPaired) {
+            G5Log.i("BOOTRX skip: G5 未関連付け"); return false
         }
         return true
     }

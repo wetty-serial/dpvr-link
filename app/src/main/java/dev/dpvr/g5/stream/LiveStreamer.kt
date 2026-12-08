@@ -1,5 +1,7 @@
 package dev.dpvr.g5.stream
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.media.MediaCodec
 import android.net.ConnectivityManager
@@ -9,7 +11,6 @@ import com.pedro.rtmp.rtmp.RtmpClient
 import com.pedro.rtsp.rtsp.RtspClient
 import com.pedro.srt.srt.SrtClient
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.StreamProfile
 import dev.dpvr.g5.core.StreamProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,12 +61,12 @@ class LiveStreamer(context: Context) {
         stop()
         val plan = planStreamStart(deferVideo, sps, pps, audioSampleRate)
         if (!plan.video && !deferVideo) {
-            G5BleTransport.log("STREAM no sps/pps")
+            G5Log.i("STREAM no sps/pps")
             _state.value = State.Failed(app.getString(R.string.live_reason_no_video))
             return
         }
         if (!hasInternet()) {
-            G5BleTransport.log("STREAM no internet network")
+            G5Log.i("STREAM no internet network")
             _state.value = State.Failed(app.getString(R.string.live_reason_no_network))
             return
         }
@@ -78,7 +79,7 @@ class LiveStreamer(context: Context) {
                 if (!active) return
                 startedAt = System.currentTimeMillis()
                 _state.value = State.Live(0, 0)
-                G5BleTransport.log("STREAM live")
+                G5Log.i("STREAM live")
             }
 
             override fun onConnectionFailed(reason: String) {
@@ -88,7 +89,7 @@ class LiveStreamer(context: Context) {
             }
 
             override fun onDisconnect() {
-                G5BleTransport.log("STREAM disconnect")
+                G5Log.i("STREAM disconnect")
                 // stop() 経由（active=false）以外の切断は失敗として扱う
                 if (active) fail(app.getString(R.string.live_reason_connection_failed))
             }
@@ -120,7 +121,7 @@ class LiveStreamer(context: Context) {
             startTicker()
         } else {
             pendingUrl = profile.endpoint()
-            G5BleTransport.log("STREAM waiting for encoder sps/pps")
+            G5Log.i("STREAM waiting for encoder sps/pps")
         }
     }
 
@@ -130,20 +131,20 @@ class LiveStreamer(context: Context) {
         val c = client ?: return
         val failure = runCatching { c.videoInfo(sps, pps) }.exceptionOrNull()
         if (failure != null) {
-            G5BleTransport.log("STREAM videoInfo ERR ${failure.javaClass.simpleName}")
+            G5Log.i("STREAM videoInfo ERR ${failure.javaClass.simpleName}")
             fail(app.getString(R.string.live_reason_no_video))
             return
         }
         val url = pendingUrl ?: return
         pendingUrl = null
-        G5BleTransport.log("STREAM video info -> connect")
+        G5Log.i("STREAM video info -> connect")
         c.connect(url)
         startTicker()
     }
 
     /** 接続前に諦める（トランスコーダの初期化失敗など）。 */
     fun fail(reason: String) {
-        G5BleTransport.log("STREAM fail $reason")
+        G5Log.i("STREAM fail $reason")
         active = false
         pendingUrl = null
         ticker?.interrupt()
@@ -173,7 +174,7 @@ class LiveStreamer(context: Context) {
             set(0, data.size, ptsUs, if (keyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
         }
         runCatching { c.sendVideo(data, info) }
-            .onFailure { G5BleTransport.log("STREAM video ERR ${it.javaClass.simpleName}") }
+            .onFailure { G5Log.i("STREAM video ERR ${it.javaClass.simpleName}") }
     }
 
     /** 生の AAC フレーム（ADTS 無し）。接続前（SPS/PPS 待ち）は送らない。 */
@@ -182,7 +183,7 @@ class LiveStreamer(context: Context) {
         val c = client ?: return
         val info = MediaCodec.BufferInfo().apply { set(0, data.size, ptsUs, 0) }
         runCatching { c.sendAudio(data, info) }
-            .onFailure { G5BleTransport.log("STREAM audio ERR ${it.javaClass.simpleName}") }
+            .onFailure { G5Log.i("STREAM audio ERR ${it.javaClass.simpleName}") }
     }
 
     private fun startTicker() {
@@ -204,12 +205,12 @@ class LiveStreamer(context: Context) {
             } catch (_: InterruptedException) {
             } catch (t: Throwable) {
                 // c.bytes() などで例外が出ても ticker スレッドを落とさない
-                G5BleTransport.log("STREAM ticker ERR ${t.javaClass.simpleName}: ${t.message}")
+                G5Log.i("STREAM ticker ERR ${t.javaClass.simpleName}: ${t.message}")
             }
         }, "g5-stream").apply {
             isDaemon = true
             setUncaughtExceptionHandler { _, t ->
-                G5BleTransport.log("STREAM uncaught ${t.javaClass.simpleName}: ${t.message}")
+                G5Log.i("STREAM uncaught ${t.javaClass.simpleName}: ${t.message}")
             }
             start()
         }

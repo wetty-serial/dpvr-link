@@ -1,9 +1,10 @@
 package dev.dpvr.g5.stream
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.wifi.MediaExport
 import java.io.File
@@ -20,7 +21,7 @@ import java.util.concurrent.Executors
 object LiveStabilizer {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "g5-stab").apply { isDaemon = true } }
 
-    private fun log(s: String) = G5BleTransport.log("STAB $s")
+    private fun log(s: String) = G5Log.i("STAB $s")
 
     fun processAsync(ctx: Context, file: File) {
         val c = ctx.applicationContext

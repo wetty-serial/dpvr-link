@@ -1,12 +1,13 @@
 package dev.dpvr.g5.ai
 
+import io.github.wettyserial.g5.G5Log
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
-import io.github.wettyserial.g5.ble.G5BleTransport
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -121,7 +122,7 @@ class LiveVoice(
         if (running) return
         // バックグラウンド起動（0x97 / INVOKE_AI）でもマイク権限を確認する（P1-04）。
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            G5BleTransport.log("LIVE no RECORD_AUDIO permission")
+            G5Log.i("LIVE no RECORD_AUDIO permission")
             _state.value = LiveVoiceState.Error("マイク権限がありません")
             return
         }
@@ -194,7 +195,7 @@ class LiveVoice(
             val offer = createOffer(connection)
             setLocalDescription(connection, offer)
             if (withTimeoutOrNull(ICE_GATHER_TIMEOUT_MS) { iceGathered.await() } == null) {
-                G5BleTransport.log("LIVE ice gathering timeout (${ICE_GATHER_TIMEOUT_MS}ms)")
+                G5Log.i("LIVE ice gathering timeout (${ICE_GATHER_TIMEOUT_MS}ms)")
             }
             // 末尾 CRLF を保つため trim しない（設計 §7.5）
             val sdp = connection.localDescription?.description
@@ -208,14 +209,14 @@ class LiveVoice(
                 throw IllegalStateException("GPT-Live セッション作成に失敗")
             }
             setRemoteDescription(connection, SessionDescription(SessionDescription.Type.ANSWER, answerSdp))
-            G5BleTransport.log("LIVE connected sdp=${sdp.length} answer=${answerSdp.length}")
+            G5Log.i("LIVE connected sdp=${sdp.length} answer=${answerSdp.length}")
             if (!finalized.get() && !started) _state.value = LiveVoiceState.Listening
         } catch (e: CancellationException) {
             // キャンセルでも SCO・ADM・PeerConnection を必ず解放する（P0-03）。
             finish()
             throw e
         } catch (e: Exception) {
-            G5BleTransport.log("LIVE start failed ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("LIVE start failed ${e.javaClass.simpleName}: ${e.message}")
             finish(LiveVoiceState.Error(e.message ?: "GPT-Live を開始できません"))
         }
     }
@@ -229,7 +230,7 @@ class LiveVoice(
         val sco = manager.availableCommunicationDevices
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
         if (sco == null) {
-            G5BleTransport.log("LIVE no SCO device: phone mic fallback")
+            G5Log.i("LIVE no SCO device: phone mic fallback")
             return
         }
         val set = runCatching { manager.setCommunicationDevice(sco) }.getOrDefault(false)
@@ -237,7 +238,7 @@ class LiveVoice(
             while (manager.communicationDevice?.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) delay(100)
             true
         }
-        G5BleTransport.log("LIVE sco=${sco.productName} set=$set waited=${waited == true}")
+        G5Log.i("LIVE sco=${sco.productName} set=$set waited=${waited == true}")
     }
 
     private fun initializeOnce() {
@@ -287,13 +288,13 @@ class LiveVoice(
             }
             is LiveVoiceEvent.Delegation -> delegate(event.id)
             is LiveVoiceEvent.Closed -> {
-                G5BleTransport.log("LIVE closed reason=${event.reason} usage=${event.usageSeconds}")
+                G5Log.i("LIVE closed reason=${event.reason} usage=${event.usageSeconds}")
                 closed.complete(Unit)
                 if (!closing) finish()
             }
             is LiveVoiceEvent.Error -> {
                 // 設計 §7.5: ベンダー error はセッション終了として扱う
-                G5BleTransport.log("LIVE error ${event.code}: ${event.message}")
+                G5Log.i("LIVE error ${event.code}: ${event.message}")
                 finish(LiveVoiceState.Error(event.message))
             }
         }
@@ -324,7 +325,7 @@ class LiveVoice(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                G5BleTransport.log("LIVE delegation failed: ${e.message}")
+                G5Log.i("LIVE delegation failed: ${e.message}")
                 null
             }
             if (reply.isNullOrBlank()) {
@@ -362,14 +363,14 @@ class LiveVoice(
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) {
-                G5BleTransport.log("LIVE ice $state")
+                G5Log.i("LIVE ice $state")
                 scope.launch { finish() }
             }
         }
 
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
             if (state == PeerConnection.PeerConnectionState.FAILED) {
-                G5BleTransport.log("LIVE connection $state")
+                G5Log.i("LIVE connection $state")
                 scope.launch { finish() }
             }
         }
@@ -460,7 +461,7 @@ class LiveVoice(
         onMicActive(false)
         _muted.value = false
         _state.value = finalState
-        G5BleTransport.log("LIVE finished")
+        G5Log.i("LIVE finished")
     }
 
     /** `finish()` から単一スレッド上で 1 回だけ呼ばれる。 */

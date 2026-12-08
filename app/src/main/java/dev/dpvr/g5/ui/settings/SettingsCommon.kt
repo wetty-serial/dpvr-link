@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.settings
 
+import io.github.wettyserial.g5.G5Log
+
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ListItem
@@ -17,7 +19,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.GlassAction
 import dev.dpvr.g5.input.InputEvent
@@ -33,7 +34,7 @@ private val settingsSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 internal fun SettingsRepository.persist(label: String, block: suspend SettingsRepository.() -> Unit) {
     settingsSaveScope.launch {
         runCatching { this@persist.block() }
-            .onFailure { G5BleTransport.log("SETTINGS save failed ($label): ${it.javaClass.simpleName}") }
+            .onFailure { G5Log.i("SETTINGS save failed ($label): ${it.javaClass.simpleName}") }
     }
 }
 

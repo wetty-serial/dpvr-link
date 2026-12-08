@@ -1,8 +1,9 @@
 package dev.dpvr.g5.media
 
+import io.github.wettyserial.g5.G5Log
+
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import io.github.wettyserial.g5.ble.G5BleTransport
 
 /**
  * ライブ映像の鮮明化（シャープ＋コントラスト＋彩度）。G5 のライブは 640x480・約 410kbps 固定で
@@ -75,6 +76,6 @@ object LiveEnhance {
         shader.setFloatUniform("uStep", stepPx.coerceAtLeast(1f))
         RenderEffect.createRuntimeShaderEffect(shader, CONTENT)
     }.onFailure {
-        G5BleTransport.log("ENHANCE shader failed: ${it.javaClass.simpleName}: ${it.message}")
+        G5Log.i("ENHANCE shader failed: ${it.javaClass.simpleName}: ${it.message}")
     }.getOrNull()
 }

@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.settings
 
+import dev.dpvr.g5.g5
+
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -34,11 +36,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5Pairing
 import dev.dpvr.g5.core.AiMode
 import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.core.GlassAction
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.InputEvent
 import dev.dpvr.g5.input.effectiveAction
@@ -69,7 +69,7 @@ internal data class SettingsSummaries(
 @Composable
 fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
     val settings by remember { SettingsRepository.get(context) }.settings.collectAsStateWithLifecycle()
     var deviceName by remember { mutableStateOf(associationName(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { deviceName = associationName(context) }
@@ -153,8 +153,8 @@ internal fun assignedActionCount(actionMap: Map<String, GlassAction>): Int =
 
 /** 関連付け済みの機器名（未関連付けは空）。 */
 private fun associationName(context: Context): String =
-    G5Pairing.association(context)?.displayName?.toString()?.takeIf { it.isNotBlank() }
-        ?: G5Pairing.bonded(context)?.name.orEmpty()
+    g5.pairing.association()?.displayName?.toString()?.takeIf { it.isNotBlank() }
+        ?: g5.pairing.bondedDevice()?.name.orEmpty()
 
 @Composable
 private fun connectionLabel(state: ConnectionState): String = stringResource(

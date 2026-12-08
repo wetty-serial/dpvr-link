@@ -1,5 +1,11 @@
 package dev.dpvr.g5.input
 
+import io.github.wettyserial.g5.G5Notification
+
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -14,7 +20,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
-import io.github.wettyserial.g5.ble.G5BleTransport
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -92,7 +97,7 @@ object InputEvents {
     fun setTapCapture(on: Boolean) {
         if (tapCapture == on) return
         tapCapture = on
-        G5BleTransport.log("INPUT tapCapture=$on")
+        G5Log.i("INPUT tapCapture=$on")
         if (on) {
             ensureSession()
             ensureActive()
@@ -132,14 +137,14 @@ object InputEvents {
             session = s
         }
         if (!frameListening) {
-            G5BleTransport.addFrameListener(onFrame)
+            g5.addNotificationListener(onFrame)
             frameListening = true
         }
     }
 
     private fun release() {
         if (frameListening) {
-            G5BleTransport.removeFrameListener(onFrame)
+            g5.removeNotificationListener(onFrame)
             frameListening = false
         }
         detectors.values.forEach { it.reset() }
@@ -164,7 +169,7 @@ object InputEvents {
         })
         if (s.isActive != on) {
             s.isActive = on
-            G5BleTransport.log("INPUT session active=$on")
+            G5Log.i("INPUT session active=$on")
         }
     }
 
@@ -181,7 +186,7 @@ object InputEvents {
     private fun claim() {
         if (!tapCapture) return
         session?.setPlaybackState(CLAIM_STATE)
-        G5BleTransport.log("INPUT claim start")
+        G5Log.i("INPUT claim start")
         playClaimClip()
         registerPlaybackCallback()
     }
@@ -191,11 +196,11 @@ object InputEvents {
         if (!tapCapture) return
         val now = SystemClock.uptimeMillis()
         if (!reclaimGovernor.canReclaim(now)) {
-            G5BleTransport.log("INPUT reclaim skipped")
+            G5Log.i("INPUT reclaim skipped")
             return
         }
         reclaimGovernor.noteReclaimed(now)
-        G5BleTransport.log("INPUT reclaim")
+        G5Log.i("INPUT reclaim")
         session?.setPlaybackState(CLAIM_STATE)
         playClaimClip()
     }
@@ -207,7 +212,7 @@ object InputEvents {
         abandonFocus()
         releaseTrack()
         otherPlaying = false
-        G5BleTransport.log("INPUT claim released")
+        G5Log.i("INPUT claim released")
     }
 
     private fun playClaimClip() {
@@ -245,13 +250,13 @@ object InputEvents {
             t.play()
             claimTrack = t
             handler.postDelayed(claimEnd, CLAIM_MS + 50L)
-            G5BleTransport.log("INPUT claim clip ${CLAIM_MS}ms")
+            G5Log.i("INPUT claim clip ${CLAIM_MS}ms")
         } catch (e: Exception) {
             // 失敗した AudioTrack / フォーカスを残すと永久リークする
             runCatching { track?.stop() }
             runCatching { track?.release() }
             abandonFocus()
-            G5BleTransport.log("ERR claim ${e.javaClass.simpleName}: ${e.message}")
+            G5Log.i("ERR claim ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -303,7 +308,7 @@ object InputEvents {
         val am = audioManager ?: c.getSystemService(AudioManager::class.java).also { audioManager = it }
         runCatching { am.registerAudioPlaybackCallback(playbackCallback, handler) }
             .onSuccess { playbackCallbackOn = true }
-            .onFailure { G5BleTransport.log("ERR playback callback ${it.javaClass.simpleName}") }
+            .onFailure { G5Log.i("ERR playback callback ${it.javaClass.simpleName}") }
     }
 
     private fun unregisterPlaybackCallback() {
@@ -324,7 +329,7 @@ object InputEvents {
         }
         if (ke.repeatCount == 0) {
             val line = "TAP key=${ke.keyCode} action=$action"
-            G5BleTransport.log(line)
+            G5Log.i(line)
             _keys.tryEmit(line)
         }
         if (ke.repeatCount > 0) return true
@@ -341,7 +346,7 @@ object InputEvents {
 
     private fun emit(e: InputEvent?) {
         if (e == null) return
-        if (e.isMediaButton) G5BleTransport.log("TAP event=${e.id}")
+        if (e.isMediaButton) G5Log.i("TAP event=${e.id}")
         InputProbe.normalized(e)
         _events.tryEmit(e)
     }
@@ -362,7 +367,9 @@ object InputEvents {
     }
 
     // aa14 の通知は BLE の Binder スレッドで来る。状態（GlassInputTracker の HashMap 等）は Main に閉じ込める。
-    private val onFrame: (Int, ByteArray) -> Unit = { cmd, data ->
+    private val onFrame: (G5Notification) -> Unit = { n ->
+        val cmd = n.cmd
+        val data = n.data
         handler.post { if (frameListening) handleFrame(cmd, data) }
     }
 

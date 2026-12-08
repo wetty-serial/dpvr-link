@@ -1,10 +1,12 @@
 package dev.dpvr.g5.debug
 
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.ble.G5Pairing
 import io.github.wettyserial.g5.proto.G5Commands
 
 /**
@@ -15,27 +17,27 @@ import io.github.wettyserial.g5.proto.G5Commands
 class G5AdbReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         // am broadcast は明示 Intent でも届くため、action を検証してから動かす
-        if (i.action != ACTION) { G5BleTransport.log("ADB ignore action=${i.action}"); return }
+        if (i.action != ACTION) { G5Log.i("ADB ignore action=${i.action}"); return }
         val op = i.getStringExtra("op")
-        G5BleTransport.log("ADB op=$op")
+        G5Log.i("ADB op=$op")
         when (op) {
-            "connect" -> G5Pairing.connectOrPair(c)
-            "pair" -> G5Pairing.start(c)
-            "bond" -> G5Pairing.association(c)?.let { G5Pairing.onAssociated(c, it) } ?: G5BleTransport.log("ADB no association")
-            "status" -> { G5Commands.statusFrames().forEach { G5BleTransport.send(it) }; G5BleTransport.readBattery() }
+            "connect" -> if (g5.pairing.bondedDevice() != null) g5.connect() else g5.pairing.discoverAndBond()
+            "pair" -> g5.pairing.discoverAndBond()
+            "bond" -> if (g5.pairing.association() != null) g5.pairing.onAssociated() else G5Log.i("ADB no association")
+            "status" -> g5.commands.status()
             // 読み取り専用の問い合わせだけ許可: --ei cmd 0x45 等
             "query" -> {
                 val cmd = i.getIntExtra("cmd", -1)
-                if (cmd in G5Commands.QUERY_SAFE) G5BleTransport.send(G5Commands.query(cmd))
-                else G5BleTransport.log("ADB query refused cmd=$cmd")
+                if (cmd in G5Commands.QUERY_SAFE) g5.commands.query(cmd)
+                else G5Log.i("ADB query refused cmd=$cmd")
             }
             // 操作系: 撮影。--ei mode 0x30|0x31（利用者に予告してから使う）
             "photo" -> {
                 val mode = i.getIntExtra("mode", G5Commands.PHOTO_SAVE)
                 if (mode != G5Commands.PHOTO_SAVE && mode != G5Commands.PHOTO_SEND) {
-                    G5BleTransport.log("ADB photo refused mode=0x%02X".format(mode))
+                    G5Log.i("ADB photo refused mode=0x%02X".format(mode))
                 } else {
-                    G5BleTransport.send(G5Commands.photo(mode))
+                    g5.commands.photo(sendToPhone = mode == G5Commands.PHOTO_SEND)
                 }
             }
             // 操作系: Wi-Fi Direct でファイル一覧+全 DL / ライブ開始 / 終了(0x44 30 01 + 切断)
@@ -49,12 +51,12 @@ class G5AdbReceiver : BroadcastReceiver() {
                 w.onReady = { _ ->
                     pre.forEach { q ->
                         val body = w.get("${w.BASE}?custom=1&$q")
-                        G5BleTransport.log("ADB pre q=$q body=${body?.replace(Regex("\\s+"), " ")?.take(300)}")
+                        G5Log.i("ADB pre q=$q body=${body?.replace(Regex("\\s+"), " ")?.take(300)}")
                     }
                     w.get("${w.BASE}?custom=1&cmd=3001&par=1")
                     val dir = java.io.File(c.applicationContext.getExternalFilesDir(null), "live").apply { mkdirs() }
                     try { io.github.wettyserial.g5.rtsp.G5RtspClient(w.RTSP_URL, dir).run(sec) }
-                    catch (e: Exception) { G5BleTransport.log("RTSP ERR ${e.javaClass.simpleName}: ${e.message}") }
+                    catch (e: Exception) { G5Log.i("RTSP ERR ${e.javaClass.simpleName}: ${e.message}") }
                     w.onReady = null; w.stop()
                 }
                 w.start(c, io.github.wettyserial.g5.wifi.G5WifiClient.Mode.LIVE)
@@ -70,13 +72,13 @@ class G5AdbReceiver : BroadcastReceiver() {
                 val finish = Runnable {
                     lc.stopRecording()
                     lc.stopPreview()
-                    G5BleTransport.log("ADB liverec done")
+                    G5Log.i("ADB liverec done")
                 }
                 var waited = 0
                 val poll = object : Runnable {
                     override fun run() {
                         if (lc.recording.value is dev.dpvr.g5.stream.LiveRecorder.State.Recording) {
-                            G5BleTransport.log("ADB liverec recording, stop in ${sec}s")
+                            G5Log.i("ADB liverec recording, stop in ${sec}s")
                             h.postDelayed(finish, sec * 1000L)
                         } else if (++waited >= 120) finish.run() else h.postDelayed(this, 1000L)
                     }
@@ -84,33 +86,33 @@ class G5AdbReceiver : BroadcastReceiver() {
                 h.post(poll)
             }
             // 再起動 0x60 0x00（BT 再起動・ISP は電源断）。禁止 CMD: 利用者の明示があるときだけ使う
-            "reboot" -> G5BleTransport.send(G5Commands.reboot())
+            "reboot" -> g5.commands.dangerous.reboot()
             // グラス本体の録画を N 秒（0x23 → 0x24）: --ei sec 75
             "glassrec" -> {
                 val sec = i.getIntExtra("sec", 10).coerceIn(1, 900)
-                G5BleTransport.send(G5Commands.videoStart())
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ G5BleTransport.send(G5Commands.videoStop()) }, sec * 1000L)
+                g5.commands.video(start = true)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ g5.commands.video(start = false) }, sec * 1000L)
             }
             // 既存ファイルに手振れ補正をかける（速度確認用）: --es path /data/.../x.mp4
             "stab" -> dev.dpvr.g5.stream.LiveStabilizer.processAsync(c, java.io.File(i.getStringExtra("path").orEmpty()))
-            "timesync" -> G5BleTransport.send(G5Commands.timeSync(java.time.LocalDateTime.now()))
+            "timesync" -> g5.commands.syncTime()
             // グラス録画 1 本の長さ: --ei sec 600
-            "reclen" -> G5BleTransport.send(G5Commands.recordLength(i.getIntExtra("sec", 60)))
+            "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
             // ライブ中（P2P 接続中）にグラスの HTTP コマンドを 1 つ送る: --es q "cmd=3014"。
             // 設定変更（2014 等）は利用者の許可を得てから。3007/3010/3011/3013/5001 は拒否
             "http" -> {
                 val q = i.getStringExtra("q").orEmpty()
                 val cmd = Regex("cmd=(\\d+)").find(q)?.groupValues?.get(1)?.toIntOrNull()
                 if (cmd == null || cmd in setOf(3007, 3010, 3011, 3013, 4004, 5001)) {
-                    G5BleTransport.log("ADB http refused q=$q")
+                    G5Log.i("ADB http refused q=$q")
                 } else {
                     val w = io.github.wettyserial.g5.wifi.G5WifiClient
                     kotlin.concurrent.thread(name = "g5-adb-http") {
                         val body = w.get("${w.BASE}?custom=1&$q")
                         // logcat の 1 行上限を超えないよう 600 文字ずつ出す（3014 の全項目を読むため）
                         val flat = body?.replace(Regex("\\s+"), " ")
-                        if (flat == null) G5BleTransport.log("ADB http q=$q body=null")
-                        else flat.chunked(600).forEachIndexed { n, part -> G5BleTransport.log("ADB http q=$q #$n $part") }
+                        if (flat == null) G5Log.i("ADB http q=$q body=null")
+                        else flat.chunked(600).forEachIndexed { n, part -> G5Log.i("ADB http q=$q #$n $part") }
                     }
                 }
             }
@@ -118,8 +120,8 @@ class G5AdbReceiver : BroadcastReceiver() {
             "mic" -> dev.dpvr.g5.service.G5ConnectionService.mic(c, i.getIntExtra("sec", 5).coerceIn(1, 300))
             // 入力プローブ（設計書 §5.4）: N 秒間（既定 60）PROBE ログを出す
             "inputprobe" -> dev.dpvr.g5.input.InputEvents.startProbe(c, i.getIntExtra("sec", 60).coerceIn(1, 600))
-            "disconnect" -> G5BleTransport.disconnect()
-            else -> G5BleTransport.log("ADB unknown op")
+            "disconnect" -> g5.disconnect()
+            else -> G5Log.i("ADB unknown op")
         }
     }
 

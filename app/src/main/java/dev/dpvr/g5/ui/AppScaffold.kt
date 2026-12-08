@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui
 
+import dev.dpvr.g5.g5
+
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,7 +73,6 @@ import androidx.navigation.compose.rememberNavController
 import dev.dpvr.g5.R
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.ui.ai.AiScreen
 import dev.dpvr.g5.ui.edit.EditRoutes
 import dev.dpvr.g5.ui.edit.PhotoEditScreen
@@ -123,8 +124,8 @@ fun AppScaffold(initialRoute: String? = null, pendingAction: String? = null) {
     val nav = rememberNavController()
     val backStackEntry by nav.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
-    val caps by GlassRepository.capabilities.collectAsStateWithLifecycle()
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
+    val caps by g5.capabilities.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val fab = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }

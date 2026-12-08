@@ -1,10 +1,11 @@
 package dev.dpvr.g5.core
 
+import io.github.wettyserial.g5.G5Log
+
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
-import io.github.wettyserial.g5.ble.TAG
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -28,7 +29,7 @@ object CryptoStore {
     fun encrypt(plain: String): String = try {
         encryptOnce(plain)
     } catch (e: Exception) {
-        Log.w(TAG, "CryptoStore key reset: ${e.javaClass.simpleName}")
+        Log.w(G5Log.tag, "CryptoStore key reset: ${e.javaClass.simpleName}")
         resetKey()
         encryptOnce(plain)
     }

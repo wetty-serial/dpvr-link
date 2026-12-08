@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.live
 
+import dev.dpvr.g5.g5
+
 import android.content.pm.ActivityInfo
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
@@ -81,7 +83,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
 import io.github.wettyserial.g5.state.Capabilities
 import io.github.wettyserial.g5.state.ConnectionState
-import io.github.wettyserial.g5.state.GlassRepository
 import dev.dpvr.g5.core.LiveRotation
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.StreamProfile
@@ -110,8 +111,8 @@ private val WIDE_LAYOUT_MIN_WIDTH = 600.dp
  */
 @Composable
 fun LiveScreen(modifier: Modifier = Modifier) {
-    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
-    val caps by GlassRepository.capabilities.collectAsStateWithLifecycle()
+    val connection by g5.connection.collectAsStateWithLifecycle()
+    val caps by g5.capabilities.collectAsStateWithLifecycle()
     LiveContent(connection = connection, caps = caps, modifier = modifier)
 }
 

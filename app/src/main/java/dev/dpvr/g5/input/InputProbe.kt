@@ -1,5 +1,11 @@
 package dev.dpvr.g5.input
 
+import io.github.wettyserial.g5.G5Notification
+
+import dev.dpvr.g5.g5
+
+import io.github.wettyserial.g5.G5Log
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,10 +19,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import io.github.wettyserial.g5.ble.G5BleTransport
-import io.github.wettyserial.g5.ble.TAG
 import io.github.wettyserial.g5.proto.G5Commands
-import io.github.wettyserial.g5.proto.G5Frame
 
 /**
  * 実機入力の事前実験（設計書 §5.4）。`op inputprobe` から N 秒間だけ有効になり、
@@ -64,7 +67,7 @@ object InputProbe {
             receiverOn = true
         }
         if (!listenerOn) {
-            G5BleTransport.addFrameListener(frameListener)
+            g5.addNotificationListener(frameListener)
             listenerOn = true
         }
         // アプリが背面（ON_STOP）になったら計測を止める（1 秒ポーリングを残さない）
@@ -126,7 +129,7 @@ object InputProbe {
             receiverOn = false
         }
         if (listenerOn) {
-            G5BleTransport.removeFrameListener(frameListener)
+            g5.removeNotificationListener(frameListener)
             listenerOn = false
         }
     }
@@ -136,17 +139,17 @@ object InputProbe {
     private val poll = object : Runnable {
         override fun run() {
             if (!enabled) return
-            G5BleTransport.send(G5Commands.query(0x45))
+            g5.commands.query(0x45)
             h.postDelayed(this, POLL_MS)
         }
     }
 
     // Binder スレッドから last45 を触らないよう Main に寄せる
-    private val frameListener: (Int, ByteArray) -> Unit = { cmd, data -> h.post { onFrame(cmd, data) } }
+    private val frameListener: (G5Notification) -> Unit = { n -> h.post { onFrame(n.cmd, n.data) } }
 
     private fun onFrame(cmd: Int, data: ByteArray) {
         if (!enabled) return
-        log("FRAME cmd=0x%02X %s len=%d data=%s".format(cmd, G5Commands.name(cmd), data.size, G5Frame.hex(data)))
+        log("FRAME cmd=0x%02X %s len=%d data=%s".format(cmd, G5Commands.name(cmd), data.size, data.joinToString(" ") { "%02X".format(it) }))
         if (cmd != 0x45 || data.size < 7) return
         val prev = last45
         last45 = data.copyOf()
@@ -173,6 +176,6 @@ object InputProbe {
     }
 
     private fun log(s: String) {
-        Log.i(TAG, "PROBE $s")
+        Log.i(G5Log.tag, "PROBE $s")
     }
 }

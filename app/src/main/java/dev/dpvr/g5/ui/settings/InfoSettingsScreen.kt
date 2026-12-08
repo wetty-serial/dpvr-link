@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.settings
 
+import io.github.wettyserial.g5.G5Log
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.LogRing
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import kotlinx.coroutines.launch
 import dev.dpvr.g5.ui.theme.Spacing
@@ -37,13 +38,13 @@ import dev.dpvr.g5.ui.theme.Spacing
 @Composable
 fun InfoSettingsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val lines by LogRing.lines.collectAsStateWithLifecycle()
+    val lines by G5Log.lines.collectAsStateWithLifecycle()
     val licenses = stringArrayResource(R.array.settings_licenses)
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val copiedMessage = stringResource(R.string.settings_copied)
     // §3 U11-⑤: 入れ子スクロールをやめ、新しい 50 行だけを並べる（全件はコピーで取る）。
-    // LogRing.lines は先頭が最新なので takeLast だと最古が出てしまう。
+    // G5Log.lines は先頭が最新なので takeLast だと最古が出てしまう。
     val shown = remember(lines) { lines.take(LOG_LINES_VISIBLE) }
     val shownText = remember(shown) { shown.joinToString("\n") }
     val logText = remember(lines) { lines.joinToString("\n") }

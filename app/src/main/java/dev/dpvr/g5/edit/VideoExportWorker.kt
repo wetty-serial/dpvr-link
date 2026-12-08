@@ -1,5 +1,7 @@
 package dev.dpvr.g5.edit
 
+import io.github.wettyserial.g5.G5Log
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,7 +41,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.ble.G5BleTransport
 import dev.dpvr.g5.edit.stabilize.StabilizationTrack
 import dev.dpvr.g5.edit.stabilize.StabilizeMatrixEffect
 import dev.dpvr.g5.edit.stabilize.TrajectorySmoother
@@ -114,7 +115,7 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    G5BleTransport.log("EXPORT progress failed: ${e.javaClass.simpleName}")
+                    G5Log.i("EXPORT progress failed: ${e.javaClass.simpleName}")
                 }
             }
         }
@@ -122,7 +123,7 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
         try {
             cleanStaleTempFiles(ctx)
             runCatching { setForeground(foregroundInfo(VideoExportPhase.ANALYZING, 0)) }
-                .onFailure { G5BleTransport.log("EXPORT foreground failed: ${it.javaClass.simpleName}: ${it.message}") }
+                .onFailure { G5Log.i("EXPORT foreground failed: ${it.javaClass.simpleName}: ${it.message}") }
             VideoExportStatus.begin(request.sourceName, workId)
 
             val (durationMs, probeW, probeH) = probeMetadata(source)
