@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
  * 1 フレームが複数の通知に分かれる・1 通知に複数フレームが入る、のどちらにも耐えるようバッファで切り出す。
  * 壊れた LEN や範囲外アドレスで例外を投げない（BLE の Binder スレッドで呼ばれる）。
  */
-class G5FileSync(private val log: (String) -> Unit, private val onFile: (type: Int, data: ByteArray) -> Unit) {
+internal class G5FileSync(private val log: (String) -> Unit, private val onFile: (type: Int, data: ByteArray) -> Unit) {
     private val buf = ByteArrayOutputStream()
     private var total = 0; private var type = 0
     private var file = ByteArray(0)

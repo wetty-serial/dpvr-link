@@ -64,51 +64,51 @@ object G5Commands {
         else -> "UNKNOWN"
     }
 
-    fun battery(): ByteArray = G5Frame.encode(BATTERY, byteArrayOf(0x00))
-    fun version(): ByteArray = G5Frame.encode(VERSION)
-    fun project(): ByteArray = G5Frame.encode(PROJECT)
+    internal fun battery(): ByteArray = G5Frame.encode(BATTERY, byteArrayOf(0x00))
+    internal fun version(): ByteArray = G5Frame.encode(VERSION)
+    internal fun project(): ByteArray = G5Frame.encode(PROJECT)
     /** 0x66 は G5 でも無応答。能力判定には使わず、op status の互換のためだけに残す */
-    fun liveSupport(): ByteArray = G5Frame.encode(LIVE_SUPPORT)
+    internal fun liveSupport(): ByteArray = G5Frame.encode(LIVE_SUPPORT)
 
     /** 状態を読むだけの問い合わせ (DATA 00) */
     val QUERY_SAFE = setOf(FILE_COUNT_QUERY, ACTION_SYNC_QUERY, SWITCH_QUERY, VOICE_CMD_QUERY, 0x69)
-    fun query(cmd: Int): ByteArray { require(cmd in QUERY_SAFE); return G5Frame.encode(cmd, byteArrayOf(0x00)) }
+    internal fun query(cmd: Int): ByteArray { require(cmd in QUERY_SAFE); return G5Frame.encode(cmd, byteArrayOf(0x00)) }
 
     /** 操作系: 撮影。0x30 撮影のみ / 0x31 撮影+HD 画像を aa15 で送信（PDF 準拠） */
-    fun photo(mode: Int): ByteArray = G5Frame.encode(PHOTO, byteArrayOf(modeByte(mode)))
+    internal fun photo(mode: Int): ByteArray = G5Frame.encode(PHOTO, byteArrayOf(modeByte(mode)))
 
     /** 操作系: 録画開始/停止（DATA 00） */
-    fun videoStart(): ByteArray = G5Frame.encode(VIDEO_START, byteArrayOf(0x00))
-    fun videoStop(): ByteArray = G5Frame.encode(VIDEO_STOP, byteArrayOf(0x00))
+    internal fun videoStart(): ByteArray = G5Frame.encode(VIDEO_START, byteArrayOf(0x00))
+    internal fun videoStop(): ByteArray = G5Frame.encode(VIDEO_STOP, byteArrayOf(0x00))
 
     /** 操作系: 録音 01 開始 / 00 停止 */
-    fun audioRecStart(): ByteArray = G5Frame.encode(AUDIO_REC, byteArrayOf(0x01))
-    fun audioRecStop(): ByteArray = G5Frame.encode(AUDIO_REC, byteArrayOf(0x00))
+    internal fun audioRecStart(): ByteArray = G5Frame.encode(AUDIO_REC, byteArrayOf(0x01))
+    internal fun audioRecStop(): ByteArray = G5Frame.encode(AUDIO_REC, byteArrayOf(0x00))
 
     /** 操作系: Wi-Fi 開始(0x39)。0x30 AP / 0x31 P2P。応答 0x25 で SSID */
-    fun wifiStart(mode: Int): ByteArray = G5Frame.encode(WIFI, byteArrayOf(modeByte(mode)))
+    internal fun wifiStart(mode: Int): ByteArray = G5Frame.encode(WIFI, byteArrayOf(modeByte(mode)))
     /** 操作系: ライブ開始(0x67)。0x30 AP / 0x31 P2P。応答 0x25 で SSID */
-    fun liveStart(mode: Int): ByteArray = G5Frame.encode(LIVE, byteArrayOf(modeByte(mode)))
+    internal fun liveStart(mode: Int): ByteArray = G5Frame.encode(LIVE, byteArrayOf(modeByte(mode)))
 
-    fun wifiOpenP2p(): ByteArray = wifiStart(MODE_P2P)
-    fun liveStartP2p(): ByteArray = liveStart(MODE_P2P)
+    internal fun wifiOpenP2p(): ByteArray = wifiStart(MODE_P2P)
+    internal fun liveStartP2p(): ByteArray = liveStart(MODE_P2P)
 
     /** 操作系: DL 完了(0x44)。30 00=ファイル数リセット+ISP 断 / 30 01=ファイル数そのまま+ISP 断 / 31 n=n 件減らす */
-    fun reboot(): ByteArray = G5Frame.encode(REBOOT, byteArrayOf(0x00))
+    internal fun reboot(): ByteArray = G5Frame.encode(REBOOT, byteArrayOf(0x00))
 
     /** スマホの現在時刻をグラスへ（写真・動画のファイル日時をそろえる）。 */
-    fun timeSync(t: java.time.LocalDateTime): ByteArray = G5Frame.encode(
+    internal fun timeSync(t: java.time.LocalDateTime): ByteArray = G5Frame.encode(
         TIME_SYNC,
         byteArrayOf((t.year - 2000).toByte(), t.monthValue.toByte(), t.dayOfMonth.toByte(), t.hour.toByte(), t.minute.toByte(), t.second.toByte()),
     )
 
     /** グラス録画 1 本の長さ（秒, 1〜3600）。 */
-    fun recordLength(sec: Int): ByteArray {
+    internal fun recordLength(sec: Int): ByteArray {
         require(sec in 1..3600)
         return G5Frame.encode(RECORD_LENGTH, byteArrayOf((sec shr 8).toByte(), (sec and 0xFF).toByte()))
     }
 
-    fun downloadDone(a: Int, b: Int) = G5Frame.encode(DOWNLOAD_DONE, byteArrayOf(a.toByte(), b.toByte()))
+    internal fun downloadDone(a: Int, b: Int) = G5Frame.encode(DOWNLOAD_DONE, byteArrayOf(a.toByte(), b.toByte()))
 
     const val MODE_AP = 0x30
     const val MODE_P2P = 0x31
@@ -121,5 +121,5 @@ object G5Commands {
     }
 
     /** status オペレーションで送る順序。 */
-    fun statusFrames(): List<ByteArray> = listOf(battery(), version(), project(), liveSupport())
+    internal fun statusFrames(): List<ByteArray> = listOf(battery(), version(), project(), liveSupport())
 }

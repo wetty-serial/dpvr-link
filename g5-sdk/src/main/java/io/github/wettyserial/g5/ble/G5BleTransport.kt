@@ -31,7 +31,7 @@ private fun u(s: String) = UUID.fromString("0000$s-0000-1000-8000-00805f9b34fb")
  */
 // 権限の有無は hasBluetoothConnect()/hasBluetoothScan() で入口ごとに確認する。
 @SuppressLint("MissingPermission")
-object G5BleTransport {
+internal object G5BleTransport {
     val SVC = u("aa12"); val WR = u("aa13"); val N_CMD = u("aa14"); val N_IMG = u("aa15")
     val BATT_SVC = u("180f"); val BATT_LVL = u("2a19"); private val CCCD = u("2902")
 

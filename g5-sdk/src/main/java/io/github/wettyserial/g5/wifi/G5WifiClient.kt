@@ -750,7 +750,20 @@ object G5WifiClient {
         return c
     }
     /** グラスの HTTP は応答を返さずに閉じることがある（実機で 3 回に 1 回ほど）ので 1 回だけ取り直す。 */
-    fun get(url: String): String? = getOnce(url) ?: run {
+    /**
+     * Wi-Fi 接続中にグラスの HTTP コマンドを 1 つ送る（例 `"cmd=3014"`、`"cmd=3001&par=1"`）。応答本文か null。
+     * 書き換え・初期化・ファーム更新に当たる cmd（[FORBIDDEN_HTTP_CMDS]）は送らずに null を返す。
+     */
+    fun httpCommand(query: String): String? {
+        val cmd = Regex("cmd=(\\d+)").find(query)?.groupValues?.get(1)?.toIntOrNull()
+        if (cmd == null || cmd in FORBIDDEN_HTTP_CMDS) { log("BLOCKED http q=$query"); return null }
+        return get(base() + "?custom=1&" + query)
+    }
+
+    /** 送信不可の HTTP cmd: 3007/3010/3011/3013（設定・初期化系）、4004（全削除）、5001（ファーム書き込み）。 */
+    val FORBIDDEN_HTTP_CMDS: Set<Int> = setOf(3007, 3010, 3011, 3013, 4004, 5001)
+
+    internal fun get(url: String): String? = getOnce(url) ?: run {
         Thread.sleep(300)
         getOnce(url)
     }

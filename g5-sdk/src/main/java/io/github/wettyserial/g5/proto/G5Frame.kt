@@ -1,7 +1,7 @@
 package io.github.wettyserial.g5.proto
 
 /** 復号済み 1 フレーム。data は内容で比較する（data class 既定の参照比較ではテスト・重複判定が壊れる）。 */
-data class Frame(val cmd: Int, val data: ByteArray) {
+internal data class Frame(val cmd: Int, val data: ByteArray) {
     override fun equals(other: Any?): Boolean =
         other is Frame && cmd == other.cmd && data.contentEquals(other.data)
 
@@ -14,7 +14,7 @@ data class Frame(val cmd: Int, val data: ByteArray) {
  * CRC = (CMD + ΣDATA) & 0xFF
  * グラス→アプリの応答ヘッダは AC 55（受信側は両方を受ける）。
  */
-object G5Frame {
+internal object G5Frame {
     private const val HEAD0 = 0xAB
     private const val HEAD1 = 0x55
     private const val RESP0 = 0xAC

@@ -76,14 +76,14 @@ data class Capabilities(
     val recordSec: Int? = null,
 )
 
-fun parseVersion(data: ByteArray): VersionInfo? {
+internal fun parseVersion(data: ByteArray): VersionInfo? {
     if (data.size < 6) return null
     fun v(i: Int) = data[i].toInt() and 0xFF
     val hw = if (data.size >= 7) data[6].toInt() and 0xFF else 0
     return VersionInfo("${v(0)}.${v(1)}.${v(2)}", "${v(3)}.${v(4)}.${v(5)}", hw)
 }
 
-fun parseProject(data: ByteArray): ProjectInfo? {
+internal fun parseProject(data: ByteArray): ProjectInfo? {
     if (data.size < 8) return null
     fun field(from: Int) = String(data, from, 4, Charsets.UTF_8).trimEnd('\u0000').trim()
     return ProjectInfo(field(0), field(4))
@@ -93,7 +93,7 @@ fun parseProject(data: ByteArray): ProjectInfo? {
  * §2.2–2.3 の能力判定。
  * 0x66(LIVE_SUPPORT) は G5 でも無応答なので使わない。
  */
-fun buildCapabilities(probe: CapabilitiesProbe): Capabilities {
+internal fun buildCapabilities(probe: CapabilitiesProbe): Capabilities {
     val project = probe.project?.project.orEmpty()
     val series = when {
         project.isBlank() -> DeviceSeries.UNKNOWN

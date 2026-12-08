@@ -18,7 +18,7 @@ import android.os.Looper
 /** G5 のペアリングモードは BR/EDR inquiry にだけ出る(LE 広告なし)。クラシック探索→createBond。 */
 // Bluetooth API を呼ぶ入口ごとに hasBluetoothConnect()/hasBluetoothScan() を確認する。
 @SuppressLint("MissingPermission")
-object G5Pairing {
+internal object G5Pairing {
     const val NAME_PREFIX = "DPVR"
     private val h = Handler(Looper.getMainLooper())
     private var registered = false

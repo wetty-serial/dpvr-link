@@ -34,7 +34,7 @@ data class CaptureState(val photo: Boolean = false, val video: Boolean = false, 
  * 0x17 応答 [10 の位, 1 の位, 充電]。各桁は 0x30+n で ':'(0x3A)=10（100% は 3A 30）。
  * 1 の位は 0〜9 のみ、10 の位が 10 のときは 1 の位が 0 のときだけ許す（5A のような桁を 60% と誤読しない）。
  */
-fun parseBattery(data: ByteArray): Battery? {
+internal fun parseBattery(data: ByteArray): Battery? {
     if (data.size < 3) return null
     val tens = batteryDigit(data[0], 10) ?: return null
     val ones = batteryDigit(data[1], 9) ?: return null
@@ -45,7 +45,7 @@ fun parseBattery(data: ByteArray): Battery? {
 }
 
 /** 0x53 自発通知 [充電(01/00), 残量(数値)]。残量は 0〜100 の生値。 */
-fun parseBatteryStatus(data: ByteArray): Battery? {
+internal fun parseBatteryStatus(data: ByteArray): Battery? {
     if (data.size < 2) return null
     val percent = data[1].toInt() and 0xFF
     if (percent !in 0..100) return null
@@ -62,7 +62,7 @@ private fun batteryDigit(b: Byte, max: Int): Int? {
  * READY ごとに §2.3 の読取シーケンスを実行して Capabilities を決め、"CAPS <caps>" を G5App に 1 行出す。
  * 前面画面は startPolling()/stopPolling() を呼び、0x45/0x40 を 3 秒周期で同期する。
  */
-object GlassRepository {
+internal object GlassRepository {
     /** 待機中の定期同期。公式アプリは待機時送信ゼロのため、長めの 10 秒にする */
     private const val POLL_MS = 10_000L
     private const val CAPTURE_POLL_MS = 1_000L

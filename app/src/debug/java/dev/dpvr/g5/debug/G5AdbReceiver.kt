@@ -50,10 +50,10 @@ class G5AdbReceiver : BroadcastReceiver() {
                 val pre = i.getStringExtra("pre")?.split(';')?.filter { it.startsWith("cmd=") }.orEmpty()
                 w.onReady = { _ ->
                     pre.forEach { q ->
-                        val body = w.get("${w.BASE}?custom=1&$q")
+                        val body = w.httpCommand(q)
                         G5Log.i("ADB pre q=$q body=${body?.replace(Regex("\\s+"), " ")?.take(300)}")
                     }
-                    w.get("${w.BASE}?custom=1&cmd=3001&par=1")
+                    w.httpCommand("cmd=3001&par=1")
                     val dir = java.io.File(c.applicationContext.getExternalFilesDir(null), "live").apply { mkdirs() }
                     try { io.github.wettyserial.g5.rtsp.G5RtspClient(w.RTSP_URL, dir).run(sec) }
                     catch (e: Exception) { G5Log.i("RTSP ERR ${e.javaClass.simpleName}: ${e.message}") }
@@ -103,12 +103,12 @@ class G5AdbReceiver : BroadcastReceiver() {
             "http" -> {
                 val q = i.getStringExtra("q").orEmpty()
                 val cmd = Regex("cmd=(\\d+)").find(q)?.groupValues?.get(1)?.toIntOrNull()
-                if (cmd == null || cmd in setOf(3007, 3010, 3011, 3013, 4004, 5001)) {
+                if (cmd == null || cmd in io.github.wettyserial.g5.wifi.G5WifiClient.FORBIDDEN_HTTP_CMDS) {
                     G5Log.i("ADB http refused q=$q")
                 } else {
                     val w = io.github.wettyserial.g5.wifi.G5WifiClient
                     kotlin.concurrent.thread(name = "g5-adb-http") {
-                        val body = w.get("${w.BASE}?custom=1&$q")
+                        val body = w.httpCommand(q)
                         // logcat の 1 行上限を超えないよう 600 文字ずつ出す（3014 の全項目を読むため）
                         val flat = body?.replace(Regex("\\s+"), " ")
                         if (flat == null) G5Log.i("ADB http q=$q body=null")

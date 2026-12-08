@@ -172,7 +172,7 @@ class LiveController private constructor(private val context: Context) {
             if (mode == G5WifiClient.Mode.LIVE && rtsp === client) {
                 runCatching {
                     // グラスに RTSP サーバを立てさせる（既存の実機確認済みの順序）
-                    G5WifiClient.get("${G5WifiClient.BASE}?custom=1&cmd=3001&par=1")
+                    G5WifiClient.httpCommand("cmd=3001&par=1")
                     client.start()
                 }.onFailure { G5Log.i("LIVE ready ERR ${it.javaClass.simpleName}: ${it.message}") }
             }
@@ -277,7 +277,7 @@ class LiveController private constructor(private val context: Context) {
                     G5Log.i("LIVE RTSP 復帰 #${recovery.attempts}")
                     // cmd=3001 はブロッキング HTTP、client.start() は前スレッドの join を含む
                     withContext(Dispatchers.IO) {
-                        G5WifiClient.get("${G5WifiClient.BASE}?custom=1&cmd=3001&par=1")
+                        G5WifiClient.httpCommand("cmd=3001&par=1")
                         client.start()
                     }
                     val s = withTimeoutOrNull(RECOVER_WAIT_MS) {
