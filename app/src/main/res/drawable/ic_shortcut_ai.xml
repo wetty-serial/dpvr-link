@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- AI 呼出ショートカット: ネイビー円＋白スパークル -->
+    <path
+        android:fillColor="#255FA6"
+        android:pathData="M12,0 A12,12 0 1,1 11.99,0 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,5 L12.6,10.4 L18,12 L12.6,13.6 L11,19 L9.4,13.6 L4,12 L9.4,10.4 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.8,4.2 L18.4,6 L20.2,6.6 L18.4,7.2 L17.8,9 L17.2,7.2 L15.4,6.6 L17.2,6 Z" />
+</vector>

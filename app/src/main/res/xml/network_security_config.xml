@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPEC §9: 平文 HTTP を許すのはグラスだけにする。
+  - S 系（P2P）の GO は 192.168.49.207
+  - AP 系のグラスは 192.168.1.254
+  - Tailscale の MagicDNS 名（*.ts.net）: 経路が WireGuard で暗号化済み。Hermes は http://<機械>.<tailnet>.ts.net:9119
+  それ以外は平文を許可しない（LAN 直の Hermes は TLS の URL を使う）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.49.207</domain>
+        <domain includeSubdomains="false">192.168.1.254</domain>
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
+</network-security-config>

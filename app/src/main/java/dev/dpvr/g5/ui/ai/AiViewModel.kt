@@ -1,0 +1,84 @@
+package dev.dpvr.g5.ui.ai
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.dpvr.g5.ai.AiRuntime
+import dev.dpvr.g5.ai.ChatSessionState
+import dev.dpvr.g5.ai.HermesSession
+import dev.dpvr.g5.ai.LiveTranscriptFragment
+import dev.dpvr.g5.ai.LiveVoiceState
+import dev.dpvr.g5.ai.VoiceTurnState
+import dev.dpvr.g5.core.AiMode
+import dev.dpvr.g5.core.SettingsRepository
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * AI 画面の ViewModel。実体（[ConversationStore]・[VoiceTurn]・[LiveVoice]）は常駐サービスの
+ * [AiRuntime] が所有するので、ここは同じ StateFlow を購読して操作を委譲するだけ
+ * （画面が無くなってもウェイクワード・INVOKE_AI が動く）。
+ */
+class AiViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val repository = SettingsRepository.get(app)
+
+    val configured: StateFlow<Boolean> = AiRuntime.configured
+    val aiMode: StateFlow<AiMode> = AiRuntime.aiMode
+    val chat: StateFlow<ChatSessionState> = AiRuntime.chat
+    val voice: StateFlow<VoiceTurnState> = AiRuntime.voice
+    val live: StateFlow<LiveVoiceState> = AiRuntime.live
+    val captions: StateFlow<List<LiveTranscriptFragment>> = AiRuntime.captions
+    val muted: StateFlow<Boolean> = AiRuntime.muted
+
+    init {
+        // 常駐サービスが未起動でも画面から使えるようにする（二重起動は無害）
+        AiRuntime.start(app)
+    }
+
+    fun newSession() = AiRuntime.newSession()
+
+    fun resume(storedId: String, title: String) = AiRuntime.resume(storedId, title)
+
+    fun send(text: String) = AiRuntime.send(text)
+
+    fun attachImage() = AiRuntime.attachImage()
+
+    /** 添付画像の取消（§3 U10-④）。 */
+    fun clearPendingImage() = AiRuntime.clearPendingImage()
+
+    /** モードチップの押下で `音声入力` ⇔ `ライブ` を切替え、設定へ永続化する（§3 U10-②）。 */
+    fun toggleAiMode() {
+        val next = if (aiMode.value == AiMode.LIVE) AiMode.CHAINED else AiMode.LIVE
+        viewModelScope.launch { repository.setAiMode(next) }
+    }
+
+    /** 履歴シート用。失敗は null。 */
+    suspend fun history(): List<HermesSession>? = AiRuntime.history()
+
+    /** コピー対象の永続セッション ID。 */
+    fun storedId(): String? = AiRuntime.storedId()
+
+    fun clearError() = AiRuntime.clearError()
+
+    fun voiceToggle() = AiRuntime.voiceToggle()
+
+    fun stopPlayback() = AiRuntime.stopPlayback()
+
+    fun liveStart() = AiRuntime.liveStart()
+
+    fun liveStop() = AiRuntime.liveStop()
+
+    fun liveToggle() = AiRuntime.liveToggle()
+
+    fun liveMute(muted: Boolean) = AiRuntime.liveMute(muted)
+
+    companion object {
+        fun factory(context: Context): ViewModelProvider.Factory = viewModelFactory {
+            initializer { AiViewModel(context.applicationContext as Application) }
+        }
+    }
+}

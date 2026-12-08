@@ -1,0 +1,23 @@
+# 実機サンプル・ベンダー資料・逆コンパイル結果（公開しない）
+captures/
+official/
+firmware/
+docs/x/
+docs/*.zip
+docs/*.pdf
+*.wav
+
+# ビルド
+**/build/
+app/out/
+.gradle/
+.kotlin/
+*.apk
+local.properties
+
+# ローカルツール
+.tools/
+.dsh/
+.idea/
+*.iml
+__pycache__/

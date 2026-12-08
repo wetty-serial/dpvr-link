@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 静的ショートカット（§1.1-6 / U4）。インテントの action は MainActivity が分岐する -->
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_photo"
+        android:shortcutId="action_photo"
+        android:shortcutLongLabel="@string/shortcut_photo"
+        android:shortcutShortLabel="@string/shortcut_photo">
+        <intent
+            android:action="dev.dpvr.g5.action.PHOTO"
+            android:targetClass="dev.dpvr.g5.ui.MainActivity"
+            android:targetPackage="dev.dpvr.g5" />
+        <categories android:name="dev.dpvr.g5.category.SHORTCUT" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_ai"
+        android:shortcutId="action_ai"
+        android:shortcutLongLabel="@string/shortcut_ai"
+        android:shortcutShortLabel="@string/shortcut_ai">
+        <intent
+            android:action="dev.dpvr.g5.action.AI"
+            android:targetClass="dev.dpvr.g5.ui.MainActivity"
+            android:targetPackage="dev.dpvr.g5" />
+        <categories android:name="dev.dpvr.g5.category.SHORTCUT" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,691 @@
+package dev.dpvr.g5.ui.home
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Battery2Bar
+import androidx.compose.material.icons.filled.Battery4Bar
+import androidx.compose.material.icons.filled.Battery5Bar
+import androidx.compose.material.icons.automirrored.filled.BatteryUnknown
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dpvr.g5.R
+import dev.dpvr.g5.ble.G5Pairing
+import dev.dpvr.g5.core.Battery
+import dev.dpvr.g5.core.Capabilities
+import dev.dpvr.g5.core.CaptureController
+import dev.dpvr.g5.core.CaptureState
+import dev.dpvr.g5.core.ConnectionState
+import dev.dpvr.g5.core.DeviceSeries
+import dev.dpvr.g5.core.GlassRepository
+import dev.dpvr.g5.core.WearState
+import dev.dpvr.g5.ui.LocalSnackbarHostState
+import dev.dpvr.g5.ui.MediaThumbnail
+import dev.dpvr.g5.ui.findActivity
+import dev.dpvr.g5.ui.rememberMediaImageLoader
+import dev.dpvr.g5.wifi.G5WifiClient
+import dev.dpvr.g5.wifi.LocalMedia
+import dev.dpvr.g5.wifi.MediaLibrary
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.dpvr.g5.ui.theme.Spacing
+
+/** セットアップカードが要求する権限（§1.2-7 / U6）。RECORD_AUDIO は AI 音声利用時だけ要求する。 */
+internal val SETUP_PERMISSIONS: List<String> = listOf(
+    Manifest.permission.BLUETOOTH_SCAN,
+    Manifest.permission.BLUETOOTH_CONNECT,
+    Manifest.permission.POST_NOTIFICATIONS,
+    // Wi-Fi Direct / AP の実行に必須（未付与だと P2P が SecurityException で落ちる）
+    Manifest.permission.NEARBY_WIFI_DEVICES,
+)
+
+/** 関連付け・接続に必須の権限。POST_NOTIFICATIONS が無くても常駐は動くため含めない。 */
+internal val BLE_PERMISSIONS: List<String> = listOf(
+    Manifest.permission.BLUETOOTH_SCAN,
+    Manifest.permission.BLUETOOTH_CONNECT,
+)
+
+internal fun Context.missingPermissions(permissions: List<String>): List<String> =
+    permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+/** セットアップカードの表示条件（§1.2-7 / U6-②）: 未関連付け、または必須権限の不足。 */
+internal fun needsSetup(associated: Boolean, missingPermissions: List<String>): Boolean =
+    !associated || missingPermissions.isNotEmpty()
+
+/** 接続カードの表示状態（§1.2-8 / U7-①）。CONNECTING は初回試行と再接続を区別する。 */
+internal enum class ConnectionLabel { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED }
+
+internal fun connectionLabel(connection: ConnectionState, everReady: Boolean): ConnectionLabel = when {
+    connection == ConnectionState.READY -> ConnectionLabel.CONNECTED
+    connection == ConnectionState.CONNECTING && everReady -> ConnectionLabel.RECONNECTING
+    connection == ConnectionState.CONNECTING -> ConnectionLabel.CONNECTING
+    else -> ConnectionLabel.DISCONNECTED
+}
+
+/** 電池アイコンの帯（§1.2-8 / U7-③）。20% 以下は充電中でも警告色。 */
+internal enum class BatteryLevel { ALERT, CHARGING, LOW, MEDIUM, HIGH, FULL }
+
+internal fun batteryLevel(percent: Int, charging: Boolean): BatteryLevel = when {
+    percent <= 20 -> BatteryLevel.ALERT
+    charging -> BatteryLevel.CHARGING
+    percent <= 40 -> BatteryLevel.LOW
+    percent <= 70 -> BatteryLevel.MEDIUM
+    percent <= 90 -> BatteryLevel.HIGH
+    else -> BatteryLevel.FULL
+}
+
+/** 能力判定前（未接続）はボタンを出し、無効表示で能力を示す（§1.2-9 / U7-④）。 */
+private val Capabilities.photoAvailable: Boolean get() = hasCamera || series == DeviceSeries.UNKNOWN
+private val Capabilities.videoAvailable: Boolean get() = hasVideo || series == DeviceSeries.UNKNOWN
+private val Capabilities.audioAvailable: Boolean get() = hasAudioRecord || series == DeviceSeries.UNKNOWN
+
+/** ホームの表示状態。スクリーンショットと Preview のために Composable から状態を切り離す。 */
+internal data class HomeUiState(
+    val deviceName: String = "DPVR",
+    val connection: ConnectionState = ConnectionState.DISCONNECTED,
+    val everReady: Boolean = false,
+    val battery: Battery? = null,
+    val wear: WearState = WearState.UNKNOWN,
+    val hasWearDetect: Boolean = true,
+    val capture: CaptureState = CaptureState(),
+    val caps: Capabilities = Capabilities(),
+    val transferActive: Boolean = false,
+    val recent: List<LocalMedia> = emptyList(),
+    val permissionsMissing: Boolean = false,
+    val blePermissionsMissing: Boolean = false,
+    val permanentlyDenied: Boolean = false,
+    val associated: Boolean = true,
+)
+
+/**
+ * ホーム。セットアップカード・接続状態カード・操作パネル・最新メディア。
+ * 前面の間だけ GlassRepository のポーリングを回す。
+ */
+@Composable
+// 権限はセットアップカードから要求する。端末専用アプリなので、画面側の実行時チェックはカードの表示条件に寄せる。
+@SuppressLint("MissingPermission")
+fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
+    val battery by GlassRepository.battery.collectAsStateWithLifecycle()
+    val wear by GlassRepository.wear.collectAsStateWithLifecycle()
+    val capture by GlassRepository.capture.collectAsStateWithLifecycle()
+    val caps by GlassRepository.capabilities.collectAsStateWithLifecycle()
+    val transferActive by GlassRepository.wifiTransferActive.collectAsStateWithLifecycle()
+    val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
+
+    var associated by remember { mutableStateOf(G5Pairing.association(context) != null) }
+    var everReady by remember { mutableStateOf(false) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var showPairing by rememberSaveable { mutableStateOf(false) }
+    // ON_RESUME のたびに進め、権限・機器名・関連付けを読み直す（§1.2-8 / U7-②）
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    var recent by remember { mutableStateOf(emptyList<LocalMedia>()) }
+    val doneKey = (transfer as? G5WifiClient.TransferState.Done)?.count
+
+    val activity = context.findActivity()
+    val missing = remember(resumeTick) { context.missingPermissions(SETUP_PERMISSIONS) }
+    val permanentlyDenied = asked && activity != null &&
+        missing.any { !activity.shouldShowRequestPermissionRationale(it) }
+    val deviceName = remember(resumeTick, connection, associated) { G5Pairing.bonded(context)?.name }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            asked = true
+            resumeTick++
+            // 権限が揃ったらその場で常駐を起こす（許可したのに未接続のままにしない）
+            startServiceIfReady(context)
+        }
+    val snackbar = LocalSnackbarHostState.current
+    val photoSent = stringResource(R.string.home_capture_sent)
+    val preparing = stringResource(R.string.common_preparing)
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        associated = G5Pairing.association(context) != null
+        resumeTick++
+    }
+    LaunchedEffect(connection) {
+        if (connection == ConnectionState.READY) everReady = true
+    }
+    LaunchedEffect(doneKey, resumeTick) {
+        recent = withContext(Dispatchers.IO) { MediaLibrary.list(context).take(4) }
+    }
+    // 前面（STARTED）の間だけポーリングする。裏に回ったら止める
+    LifecycleStartEffect(Unit) {
+        GlassRepository.startPolling()
+        onStopOrDispose { GlassRepository.stopPolling() }
+    }
+
+    HomeContent(
+        state = HomeUiState(
+            deviceName = deviceName ?: "DPVR",
+            connection = connection,
+            everReady = everReady,
+            battery = battery,
+            wear = wear,
+            hasWearDetect = caps.hasWearDetect,
+            capture = capture,
+            caps = caps,
+            transferActive = transferActive,
+            recent = recent,
+            permissionsMissing = missing.isNotEmpty(),
+            blePermissionsMissing = missing.any { it in BLE_PERMISSIONS },
+            permanentlyDenied = permanentlyDenied,
+            associated = associated,
+        ),
+        onShowAll = onShowAll,
+        onPermission = {
+            if (permanentlyDenied) {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null),
+                    ),
+                )
+            } else {
+                asked = true
+                permissionLauncher.launch(missing.toTypedArray())
+            }
+        },
+        onAssociate = { showPairing = true },
+        onTakePhoto = {
+            // 能力未確定の間はグラスが黙って捨てるので「送信」を出さない
+            if (caps.series == DeviceSeries.UNKNOWN) {
+                scope.launch { snackbar.showSnackbar(preparing) }
+            } else {
+                CaptureController.takePhoto()
+                scope.launch { snackbar.showSnackbar(photoSent) }
+            }
+        },
+        onToggleVideo = { CaptureController.toggleVideo() },
+        onToggleAudio = { CaptureController.toggleAudioRec() },
+        modifier = modifier,
+    )
+    if (showPairing) {
+        PairingDialog(
+            onDismiss = { showPairing = false },
+            onStart = {
+                showPairing = false
+                context.findActivity()?.let { G5Pairing.associate(it) }
+            },
+        )
+    }
+}
+
+/** 状態を受け取るホーム本体（スクリーンショット用に状態と副作用を分離）。 */
+@Composable
+internal fun HomeContent(
+    state: HomeUiState,
+    onShowAll: () -> Unit,
+    onPermission: () -> Unit,
+    onAssociate: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onToggleVideo: () -> Unit,
+    onToggleAudio: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val loader = rememberMediaImageLoader()
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        if (!state.associated || state.permissionsMissing) {
+            item {
+                SetupCard(
+                    permissionsMissing = state.permissionsMissing,
+                    permanentlyDenied = state.permanentlyDenied,
+                    associated = state.associated,
+                    canAssociate = !state.associated && !state.blePermissionsMissing,
+                    onPermission = onPermission,
+                    onAssociate = onAssociate,
+                )
+            }
+        }
+        item {
+            ConnectionCard(
+                name = state.deviceName,
+                connection = state.connection,
+                everReady = state.everReady,
+                battery = state.battery,
+                wear = state.wear,
+                hasWearDetect = state.hasWearDetect,
+            )
+        }
+        if (state.caps.photoAvailable || state.caps.videoAvailable || state.caps.audioAvailable) {
+            item {
+                CapturePanel(
+                    capture = state.capture,
+                    caps = state.caps,
+                    connected = state.connection == ConnectionState.READY,
+                    transferActive = state.transferActive,
+                    onTakePhoto = onTakePhoto,
+                    onToggleVideo = onToggleVideo,
+                    onToggleAudio = onToggleAudio,
+                )
+            }
+        }
+        if (state.caps.hasCamera || state.caps.series == DeviceSeries.UNKNOWN) {
+            item { RecentMedia(recent = state.recent, loader = loader, onShowAll = onShowAll) }
+        }
+    }
+}
+
+/** 未関連付け・権限不足のときだけ最上部に出るインラインセットアップ（§1.2-7 / U6-②）。 */
+@Composable
+private fun SetupCard(
+    permissionsMissing: Boolean,
+    permanentlyDenied: Boolean,
+    associated: Boolean,
+    canAssociate: Boolean,
+    onPermission: () -> Unit,
+    onAssociate: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.titleSmall)
+            if (permissionsMissing) {
+                Button(onClick = onPermission) {
+                    Text(
+                        stringResource(
+                            if (permanentlyDenied) R.string.setup_app_settings else R.string.setup_permission_grant,
+                        ),
+                    )
+                }
+            }
+            if (!associated) {
+                Button(onClick = onAssociate, enabled = canAssociate) {
+                    Text(stringResource(R.string.associate))
+                }
+            }
+        }
+    }
+}
+
+/** 関連付け前の確認。5 秒長押しの手順を明記する（§1.2-7 / U6-②）。 */
+@Composable
+internal fun PairingDialog(onDismiss: () -> Unit, onStart: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.associate)) },
+        text = { Text(stringResource(R.string.setup_pairing_hint)) },
+        confirmButton = {
+            TextButton(onClick = onStart) { Text(stringResource(R.string.setup_pairing_start)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun ConnectionCard(
+    name: String,
+    connection: ConnectionState,
+    everReady: Boolean,
+    battery: Battery?,
+    wear: WearState,
+    hasWearDetect: Boolean,
+) {
+    val label = connectionLabel(connection, everReady)
+    val connected = label == ConnectionLabel.CONNECTED
+    val status = stringResource(
+        when (label) {
+            ConnectionLabel.CONNECTED -> R.string.status_connected
+            ConnectionLabel.CONNECTING -> R.string.status_connecting
+            ConnectionLabel.RECONNECTING -> R.string.status_reconnecting
+            ConnectionLabel.DISCONNECTED -> R.string.status_disconnected
+        },
+    )
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(Spacing.sm))
+                Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (label == ConnectionLabel.CONNECTING || label == ConnectionLabel.RECONNECTING) {
+                    CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
+                    Spacer(Modifier.width(Spacing.sm))
+                }
+                Chip(
+                    text = status,
+                    container = if (connected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    content = if (connected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+            ) {
+                // 未接続の電池・装着は古い値なので出さない
+                val shown = battery.takeIf { connected }
+                val level = shown?.let { batteryLevel(it.percent, it.charging) }
+                Icon(
+                    batteryIcon(level),
+                    contentDescription = null,
+                    tint = if (level == BatteryLevel.ALERT) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    shown?.let { stringResource(R.string.battery_percent, it.percent) } ?: "—",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (hasWearDetect) {
+                    Spacer(Modifier.width(Spacing.lg))
+                    Text(
+                        wearLabel(wear, connected),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun batteryIcon(level: BatteryLevel?): ImageVector = when (level) {
+    BatteryLevel.ALERT -> Icons.Filled.BatteryAlert
+    BatteryLevel.CHARGING -> Icons.Filled.BatteryChargingFull
+    BatteryLevel.LOW -> Icons.Filled.Battery2Bar
+    BatteryLevel.MEDIUM -> Icons.Filled.Battery4Bar
+    BatteryLevel.HIGH -> Icons.Filled.Battery5Bar
+    BatteryLevel.FULL -> Icons.Filled.BatteryFull
+    null -> Icons.AutoMirrored.Filled.BatteryUnknown
+}
+
+@Composable
+private fun CapturePanel(
+    capture: CaptureState,
+    caps: Capabilities,
+    connected: Boolean,
+    transferActive: Boolean,
+    onTakePhoto: () -> Unit,
+    onToggleVideo: () -> Unit,
+    onToggleAudio: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val enabled = connected && !transferActive
+    fun tap(action: () -> Unit) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        action()
+    }
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.capture_panel),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                if (transferActive) {
+                    Chip(
+                        text = stringResource(R.string.transferring),
+                        container = MaterialTheme.colorScheme.errorContainer,
+                        content = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                if (caps.photoAvailable) {
+                    CaptureButton(
+                        icon = Icons.Filled.PhotoCamera,
+                        label = stringResource(R.string.capture_photo),
+                        active = false,
+                        enabled = enabled,
+                        elapsedKey = "photo",
+                        onClick = { tap(onTakePhoto) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (caps.videoAvailable) {
+                    CaptureButton(
+                        icon = if (capture.video) Icons.Filled.Stop else Icons.Filled.Videocam,
+                        label = stringResource(if (capture.video) R.string.capture_video_stop else R.string.capture_video),
+                        active = capture.video,
+                        enabled = enabled,
+                        elapsedKey = "video",
+                        onClick = { tap(onToggleVideo) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (caps.audioAvailable) {
+                    CaptureButton(
+                        icon = if (capture.audio) Icons.Filled.Stop else Icons.Filled.Mic,
+                        label = stringResource(if (capture.audio) R.string.capture_audio_stop else R.string.capture_audio),
+                        active = capture.audio,
+                        enabled = enabled,
+                        elapsedKey = "audio",
+                        onClick = { tap(onToggleAudio) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** アイコン上＋ラベル下の縦構成。録画・録音中は errorContainer で強調（§1.4-14-⑤ / U7-④）。 */
+@Composable
+private fun CaptureButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    elapsedKey: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val elapsed = elapsedLabel(active, elapsedKey)
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 64.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.md),
+        colors = if (active) {
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        } else {
+            ButtonDefaults.filledTonalButtonColors()
+        },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            if (active) {
+                Text(elapsed, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/**
+ * 録画・録音の開始時刻（プロセス内）。タブを移動してホームを作り直しても経過時間を続ける。
+ * 録画中かどうかの真実は `GlassRepository.capture` 側で、ここは開始時刻だけを持つ。
+ */
+internal object CaptureClock {
+    private val starts = ConcurrentHashMap<String, Long>()
+
+    fun start(key: String) {
+        starts.putIfAbsent(key, SystemClock.elapsedRealtime())
+    }
+
+    fun stop(key: String) {
+        starts.remove(key)
+    }
+
+    fun elapsedMs(key: String): Long = starts[key]?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) } ?: 0L
+}
+
+/** active の間だけ 1 秒周期で mm:ss を返す。非 active は 00:00。 */
+@Composable
+private fun elapsedLabel(active: Boolean, key: String): String {
+    var seconds by remember { mutableIntStateOf((CaptureClock.elapsedMs(key) / 1000).toInt()) }
+    LaunchedEffect(active, key) {
+        if (!active) {
+            CaptureClock.stop(key)
+            seconds = 0
+            return@LaunchedEffect
+        }
+        CaptureClock.start(key)
+        while (true) {
+            seconds = (CaptureClock.elapsedMs(key) / 1000).toInt()
+            delay(1_000)
+        }
+    }
+    return "%02d:%02d".format(seconds / 60, seconds % 60)
+}
+
+/** 装着の表示。未接続・不明は「—」（古い装着状態を出さない）。 */
+@Composable
+private fun wearLabel(wear: WearState, connected: Boolean): String = when {
+    !connected -> "—"
+    wear == WearState.WORN -> stringResource(R.string.wear_worn)
+    wear == WearState.NOT_WORN -> stringResource(R.string.wear_not_worn)
+    else -> "—"
+}
+
+/** ホームの「最新」に並べる枠数（1 枚あたり 1/4 幅を保つ）。 */
+private const val RECENT_SLOTS = 4
+
+/** 権限が揃っていれば常駐サービスを起こす（許可直後に未接続のままにしない）。 */
+@SuppressLint("MissingPermission")
+private fun startServiceIfReady(context: Context) {
+    val association = G5Pairing.association(context) ?: return
+    if (context.missingPermissions(BLE_PERMISSIONS).isNotEmpty()) return
+    G5Pairing.onAssociated(context, association)
+}
+
+@Composable
+private fun RecentMedia(recent: List<LocalMedia>, loader: coil3.ImageLoader, onShowAll: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.media_latest),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onShowAll) { Text(stringResource(R.string.media_all)) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (recent.isEmpty()) {
+                Text(
+                    stringResource(R.string.media_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = Spacing.sm),
+                )
+            } else {
+                recent.forEach { media ->
+                    MediaThumbnail(
+                        media = media,
+                        loader = loader,
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(role = Role.Button, onClick = onShowAll),
+                    )
+                }
+                // 3 件以下のときに 1 枚が太らないよう、残りは空きとして 1/4 幅を保つ
+                repeat((RECENT_SLOTS - recent.size).coerceAtLeast(0)) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, container: Color, content: Color) {
+    Surface(color = container, shape = MaterialTheme.shapes.small) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        )
+    }
+}

@@ -1,0 +1,458 @@
+package dev.dpvr.g5.ai
+
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class ChatRole { USER, ASSISTANT }
+
+/** 会話 1 通。画像はグラスから添付した JPEG（ローカル表示用）。 */
+data class ChatMessage(
+    val id: Long,
+    val role: ChatRole,
+    val text: String = "",
+    val image: ByteArray? = null,
+    val streaming: Boolean = false,
+) {
+    // ByteArray を持つので equals は data class 生成のままだと参照比較になる（P2-08）。
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChatMessage) return false
+        return id == other.id &&
+            role == other.role &&
+            text == other.text &&
+            streaming == other.streaming &&
+            image.contentEquals(other.image)
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + role.hashCode()
+        result = 31 * result + text.hashCode()
+        result = 31 * result + (image?.contentHashCode() ?: 0)
+        result = 31 * result + streaming.hashCode()
+        return result
+    }
+}
+
+/** AI 画面が描く会話状態。runtimeId = WS のランタイム ID、storedId = コピーする永続 ID。 */
+data class ChatSessionState(
+    val runtimeId: String? = null,
+    val storedId: String? = null,
+    val title: String = "",
+    val messages: List<ChatMessage> = emptyList(),
+    val pendingImage: ByteArray? = null,
+    val streaming: Boolean = false,
+    val error: String? = null,
+) {
+    // pendingImage の内容比較（P2-08）。
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChatSessionState) return false
+        return runtimeId == other.runtimeId &&
+            storedId == other.storedId &&
+            title == other.title &&
+            messages == other.messages &&
+            streaming == other.streaming &&
+            error == other.error &&
+            pendingImage.contentEquals(other.pendingImage)
+    }
+
+    override fun hashCode(): Int {
+        var result = runtimeId.hashCode()
+        result = 31 * result + storedId.hashCode()
+        result = 31 * result + title.hashCode()
+        result = 31 * result + messages.hashCode()
+        result = 31 * result + (pendingImage?.contentHashCode() ?: 0)
+        result = 31 * result + streaming.hashCode()
+        result = 31 * result + error.hashCode()
+        return result
+    }
+}
+
+private fun ByteArray?.contentEquals(other: ByteArray?): Boolean = when {
+    this === other -> true
+    this == null || other == null -> false
+    else -> java.util.Arrays.equals(this, other)
+}
+
+/**
+ * 会話の単一ストア（設計 §7.3–§7.4）。WS イベントを常時購読して message.delta を逐次反映し、
+ * message.complete で 1 ターンを閉じる。REST は履歴一覧にだけ使う。
+ *
+ * @param glassImage 0x22 0x31 で撮らせた aa15 JPEG を待つ口（[GlassImageBus]）。
+ */
+class ConversationStore(
+    private val rest: HermesClient,
+    private val ws: HermesWsClient,
+    private val scope: CoroutineScope,
+    events: SharedFlow<HermesEvent> = ws.events,
+    private val glassImage: suspend () -> ByteArray?,
+) {
+    private val _state = MutableStateFlow(ChatSessionState())
+    val state: StateFlow<ChatSessionState> = _state.asStateFlow()
+
+    private val lock = Any()
+    private val nextId = AtomicLong(0)
+    private var turn: CompletableDeferred<String>? = null
+    private var turnText = StringBuilder()
+    private var assistantId: Long? = null
+    private var turnDelta: ((String) -> Unit)? = null
+    private var turnInterim: ((String) -> Unit)? = null
+
+    /** WS イベント購読。close() で必ず止める（P1-01）。 */
+    private var eventsJob: Job? = null
+
+    @Volatile private var closed = false
+
+    init {
+        eventsJob = scope.launch { events.collect(::onEvent) }
+    }
+
+    // ── セッション ──────────────────────────────────────────────────────────────────────────
+
+    /** 新規セッションをサーバーに作る。 */
+    suspend fun newSession() {
+        cancelTurn()
+        _state.value = ChatSessionState()
+        when (val result = ws.sessionCreate()) {
+            is HermesResult.Ok -> applySnapshot(result.value, title = "")
+            is HermesResult.Err -> setError(result.error.message)
+        }
+    }
+
+    /** 永続 ID（履歴の行）から会話を再開する。 */
+    suspend fun resume(storedId: String, title: String = "") {
+        if (storedId.isBlank()) return
+        cancelTurn()
+        when (val result = ws.sessionResume(storedId)) {
+            is HermesResult.Ok -> applySnapshot(result.value, title = title)
+            is HermesResult.Err -> setError(result.error.message)
+        }
+    }
+
+    /** ランタイムセッションが無ければ作る。既に画面に出ているメッセージは消さない。 */
+    suspend fun ensureRuntime(): String? {
+        _state.value.runtimeId?.let { return it }
+        return when (val result = ws.sessionCreate()) {
+            is HermesResult.Ok -> {
+                val snapshot = result.value
+                _state.update {
+                    it.copy(
+                        runtimeId = snapshot.sessionId,
+                        storedId = snapshot.storedSessionId.ifBlank { snapshot.sessionId },
+                    )
+                }
+                snapshot.sessionId
+            }
+            is HermesResult.Err -> {
+                setError(result.error.message)
+                null
+            }
+        }
+    }
+
+    // ── 送信 ────────────────────────────────────────────────────────────────────────────────
+
+    /** テキスト送信。応答は [state] のメッセージ列へ逐次入る。 */
+    suspend fun sendText(text: String) {
+        val body = text.trim()
+        if (body.isEmpty()) return
+        val image = appendUser(body)
+        runTurn(body, onDelta = null, image = image)
+    }
+
+    /** 連鎖音声ターンの本文送信（[VoiceChat] 用）。戻り値は最終本文、失敗時は null。 */
+    suspend fun submitVoice(text: String, onDelta: (String) -> Unit): String? {
+        val body = text.trim()
+        if (body.isEmpty()) return null
+        val image = appendUser(body)
+        return runTurn(body, onDelta, image = image)
+    }
+
+    /**
+     * GPT-Live の委任ターン（設計 §7.5）。`surface="voice-live"` と会話窓 [voiceContext] を付け、
+     * Hermes の中間発話は [onInterim]、逐次本文は捨てる（返答は最後に 1 回だけ読み上げる）。
+     */
+    suspend fun liveTurn(text: String, voiceContext: String, onInterim: (String) -> Unit): String? {
+        val body = text.trim()
+        if (body.isEmpty()) return null
+        val image = appendUser(body)
+        return runTurn(
+            body,
+            onDelta = null,
+            surface = "voice-live",
+            voiceContext = voiceContext,
+            onInterim = onInterim,
+            image = image,
+        )
+    }
+
+    /**
+     * 0x22 0x31 でグラスに撮らせ、aa15 JPEG を次ターンへの添付として保持する。
+     *
+     * 取消（[clearPendingImage]）を効かせるため、ここではサーバーへ送らない（P1-03）。
+     * `image.attach_bytes` は送信直前の [runTurn] でだけ送る。
+     */
+    suspend fun attachGlassImage(): Boolean {
+        ensureRuntime() ?: return false
+        val jpeg = glassImage() ?: run {
+            setError("glass image unavailable")
+            return false
+        }
+        _state.update { it.copy(pendingImage = jpeg) }
+        return true
+    }
+
+    /** 添付待ち画像を破棄する（AI 画面の添付取消）。 */
+    fun clearPendingImage() {
+        _state.update { it.copy(pendingImage = null) }
+    }
+
+    /** `GET /api/sessions`（履歴シート用）。失敗は null。 */
+    suspend fun loadHistory(): List<HermesSession>? = when (val result = rest.listSessions()) {
+        is HermesResult.Ok -> result.value.sessions
+        is HermesResult.Err -> {
+            setError(result.error.message)
+            null
+        }
+    }
+
+    /** 表示済みのエラーを消す（Snackbar を出した後）。 */
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    fun cancelTurn() {
+        var pending: CompletableDeferred<String>? = null
+        synchronized(lock) {
+            pending = turn
+            turn = null
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = null
+            turnInterim = null
+        }
+        pending?.cancel()
+        _state.update { it.copy(streaming = false) }
+    }
+
+    fun close() {
+        closed = true
+        eventsJob?.cancel()
+        eventsJob = null
+        cancelTurn()
+        ws.close()
+    }
+
+    // ── ターン ──────────────────────────────────────────────────────────────────────────────
+
+    private suspend fun runTurn(
+        text: String,
+        onDelta: ((String) -> Unit)?,
+        surface: String? = null,
+        voiceContext: String? = null,
+        onInterim: ((String) -> Unit)? = null,
+        image: ByteArray? = null,
+    ): String? {
+        val runtime = ensureRuntime() ?: return null
+        // 添付は取消を効かせるため送信直前だけ送る（P1-03）。
+        if (image != null) {
+            when (val attached = ws.imageAttachBytes(runtime, image)) {
+                is HermesResult.Err -> {
+                    failTurn(attached.error.message)
+                    return null
+                }
+                is HermesResult.Ok -> Unit
+            }
+        }
+        val pending = CompletableDeferred<String>()
+        synchronized(lock) {
+            turn?.cancel()
+            turn = pending
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = onDelta
+            turnInterim = onInterim
+        }
+        when (val submitted = ws.promptSubmit(runtime, text, surface = surface, voiceContext = voiceContext)) {
+            is HermesResult.Err -> {
+                failTurn(submitted.error.message)
+                return null
+            }
+            is HermesResult.Ok -> Unit
+        }
+        return try {
+            withTimeoutOrNull(TURN_TIMEOUT_MS) { pending.await() } ?: run {
+                synchronized(lock) {
+                    if (turn === pending) {
+                        turn = null
+                        turnText = StringBuilder()
+                        assistantId = null
+                        turnDelta = null
+                        turnInterim = null
+                    }
+                }
+                setError("turn timeout")
+                null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** ユーザー発話を積み、その発話に添付した画像（あれば）を返す。 */
+    private fun appendUser(text: String): ByteArray? {
+        var image: ByteArray? = null
+        _state.update { s ->
+            image = s.pendingImage
+            s.copy(
+                messages = s.messages + ChatMessage(nextId.incrementAndGet(), ChatRole.USER, text, image = s.pendingImage),
+                pendingImage = null,
+                error = null,
+            )
+        }
+        return image
+    }
+
+    private fun onEvent(event: HermesEvent) {
+        if (closed) return
+        val runtime = _state.value.runtimeId
+        if (runtime != null && event.sessionId != null && event.sessionId != runtime) return
+        when (event) {
+            is HermesEvent.Delta -> appendDelta(event.text)
+            is HermesEvent.Interim -> forwardInterim(event.text)
+            is HermesEvent.Complete -> completeTurn(event.text, event.status, event.error)
+            is HermesEvent.SessionError -> failTurn(event.message)
+            else -> Unit
+        }
+    }
+
+    private fun appendDelta(delta: String) {
+        if (delta.isEmpty()) return
+        var callback: ((String) -> Unit)? = null
+        synchronized(lock) {
+            if (turn == null) return
+            turnText.append(delta)
+            callback = turnDelta
+            val id = assistantId ?: nextId.incrementAndGet().also { assistantId = it }
+            val message = ChatMessage(id, ChatRole.ASSISTANT, turnText.toString(), streaming = true)
+            _state.update { s -> s.copy(messages = s.messages.replaceOrAppend(id, message), streaming = true) }
+        }
+        callback?.invoke(delta)
+    }
+
+    private fun forwardInterim(text: String) {
+        if (text.isEmpty()) return
+        val callback = synchronized(lock) { if (turn == null) null else turnInterim }
+        callback?.invoke(text)
+    }
+
+    private fun completeTurn(finalText: String, status: String?, error: String?) {
+        var pending: CompletableDeferred<String>? = null
+        var text = ""
+        var failed = false
+        synchronized(lock) {
+            pending = turn ?: return
+            text = finalText.takeIf { it.isNotBlank() } ?: turnText.toString()
+            failed = error != null || status == "error"
+            val id = assistantId
+            turn = null
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = null
+            turnInterim = null
+            _state.update { s ->
+                val messages = when {
+                    id != null -> s.messages.map { if (it.id == id) it.copy(text = text, streaming = false) else it }
+                    text.isNotBlank() -> s.messages + ChatMessage(nextId.incrementAndGet(), ChatRole.ASSISTANT, text)
+                    else -> s.messages
+                }
+                s.copy(messages = messages, streaming = false, error = if (failed) error ?: "turn failed" else null)
+            }
+        }
+        if (failed) pending?.completeExceptionally(IllegalStateException(error ?: "turn failed"))
+        else pending?.complete(text)
+    }
+
+    private fun failTurn(message: String) {
+        var pending: CompletableDeferred<String>? = null
+        synchronized(lock) {
+            pending = turn
+            turn = null
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = null
+            turnInterim = null
+        }
+        setError(message)
+        pending?.completeExceptionally(IllegalStateException(message))
+    }
+
+    private fun applySnapshot(snapshot: HermesSessionSnapshot, title: String) {
+        val messages = snapshot.messages
+            .filter { it.role == "user" || it.role == "assistant" }
+            .map { message ->
+                ChatMessage(
+                    id = nextId.incrementAndGet(),
+                    role = if (message.role == "user") ChatRole.USER else ChatRole.ASSISTANT,
+                    text = message.plainText(),
+                )
+            }
+        _state.update {
+            it.copy(
+                runtimeId = snapshot.sessionId,
+                storedId = snapshot.storedSessionId.ifBlank { snapshot.sessionId },
+                title = title,
+                messages = messages,
+                pendingImage = null,
+                streaming = false,
+            )
+        }
+    }
+
+    private fun setError(message: String) {
+        _state.update { it.copy(error = message, streaming = false) }
+    }
+
+    private fun List<ChatMessage>.replaceOrAppend(id: Long, message: ChatMessage): List<ChatMessage> =
+        if (any { it.id == id }) map { if (it.id == id) message else it } else this + message
+
+    private companion object {
+        const val TURN_TIMEOUT_MS = 120_000L
+    }
+}
+
+/** REST の STT を [VoiceTranscriber] に合わせる。 */
+class HermesTranscriber(private val rest: HermesClient) : VoiceTranscriber {
+    override suspend fun transcribe(wav: ByteArray): String = when (val result = rest.transcribe(wav)) {
+        is HermesResult.Ok -> result.value.transcript
+        is HermesResult.Err -> throw IllegalStateException(result.error.message)
+    }
+}
+
+/** REST の TTS を [VoiceSynthesizer] に合わせる。 */
+class HermesSynthesizer(private val rest: HermesClient) : VoiceSynthesizer {
+    override suspend fun speak(text: String): VoiceAudio? = when (val result = rest.speak(text)) {
+        is HermesResult.Ok -> VoiceAudio(result.value.bytes, result.value.mimeType)
+        is HermesResult.Err -> throw IllegalStateException(result.error.message)
+    }
+}
+
+/** WS の 1 ターンを [VoiceChat] に合わせる。失敗は例外にして [VoiceTurnState.Error] へ渡す。 */
+class HermesVoiceChat(private val store: ConversationStore) : VoiceChat {
+    override suspend fun submit(text: String, onDelta: (String) -> Unit): String =
+        store.submitVoice(text, onDelta)
+            ?: throw IllegalStateException(store.state.value.error ?: "turn failed")
+}

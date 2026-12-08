@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 左右レンズ枠（evenOdd 抜き、壁厚 1.8dp） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4.5,10.5 H8 A2.5,2.5 0 0,1 10.5,13 V17 A2.5,2.5 0 0,1 8,19.5 H4.5 A2.5,2.5 0 0,1 2,17 V13 A2.5,2.5 0 0,1 4.5,10.5 Z M5,12.3 H7.5 A1.2,1.2 0 0,1 8.7,13.5 V16.5 A1.2,1.2 0 0,1 7.5,17.7 H5 A1.2,1.2 0 0,1 3.8,16.5 V13.5 A1.2,1.2 0 0,1 5,12.3 Z M16,10.5 H19.5 A2.5,2.5 0 0,1 22,13 V17 A2.5,2.5 0 0,1 19.5,19.5 H16 A2.5,2.5 0 0,1 13.5,17 V13 A2.5,2.5 0 0,1 16,10.5 Z M16.5,12.3 H19 A1.2,1.2 0 0,1 20.2,13.5 V16.5 A1.2,1.2 0 0,1 19,17.7 H16.5 A1.2,1.2 0 0,1 15.3,16.5 V13.5 A1.2,1.2 0 0,1 16.5,12.3 Z" />
+    <!-- ブリッジ -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,12.5 H14 V14.5 H10 Z" />
+    <!-- リンク波（内側・外側） -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M9.74,8.74 A3.2,3.2 0 0,1 14.26,8.74" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M7.62,6.62 A6.2,6.2 0 0,1 16.38,6.62" />
+</vector>

@@ -1,0 +1,427 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DPVR Link</string>
+    <string name="status_connected">接続済</string>
+    <string name="status_connecting">接続試行</string>
+    <string name="status_reconnecting">再接続</string>
+    <string name="status_disconnected">未接続</string>
+    <string name="battery_percent">%1$d%%</string>
+    <string name="wear_worn">装着</string>
+    <string name="wear_not_worn">未装着</string>
+    <string name="associate">関連付け</string>
+    <string name="capture_panel">操作</string>
+    <string name="capture_photo">撮影</string>
+    <string name="capture_video">録画</string>
+    <string name="capture_video_stop">録画停止</string>
+    <string name="capture_audio">録音</string>
+    <string name="capture_audio_stop">録音停止</string>
+    <string name="transferring">転送中</string>
+    <string name="media_latest">最新</string>
+    <string name="media_all">全件表示</string>
+    <string name="media_empty">メディアなし</string>
+    <string name="gallery_fetch">取得</string>
+    <string name="gallery_stop">停止</string>
+    <string name="filter_all">全件</string>
+    <string name="filter_photo">写真</string>
+    <string name="filter_video">動画</string>
+    <string name="filter_audio">音声</string>
+    <string name="save_device">端末保存</string>
+    <string name="share">共有</string>
+    <string name="delete">削除</string>
+    <string name="cancel">取消</string>
+    <string name="glasses_side">グラス側同時削除</string>
+    <string name="delete_message">端末のファイルを削除します。</string>
+    <string name="close">閉じる</string>
+    <string name="failed">失敗</string>
+    <string name="save_done">保存完了</string>
+    <string name="delete_done">削除完了</string>
+    <!-- ライブ（T6） -->
+    <string name="live_start">開始</string>
+    <string name="live_stop">停止</string>
+    <string name="live_fullscreen">全画面</string>
+    <string name="live_exit">終了</string>
+    <string name="live_stream_start">配信</string>
+    <string name="live_stream_stop">配信停止</string>
+    <string name="live_audio">音声</string>
+    <string name="live_resolution_fps">解像度・FPS</string>
+    <string name="live_link">接続</string>
+    <string name="live_link_playing">受信中・%1$d kbps・途切れ %2$d</string>
+    <string name="live_link_requesting">起動要求</string>
+    <string name="live_link_searching">探索中</string>
+    <string name="live_link_connecting">接続中 %1$d/%2$d</string>
+    <string name="live_link_linked">映像待ち</string>
+    <string name="live_link_lost">切断</string>
+    <string name="live_stream_state">配信状態</string>
+    <string name="live_state_idle">停止</string>
+    <string name="live_state_connecting">接続中</string>
+    <string name="live_state_live">配信中</string>
+    <string name="live_state_failed">失敗</string>
+    <string name="live_value_none">—</string>
+    <string name="live_resolution_value">%1$d×%2$d・%3$d FPS</string>
+    <string name="live_kbps">%1$d kbps</string>
+    <string name="live_elapsed">%1$d:%2$02d</string>
+    <string name="live_reason_no_network">ネットワーク未接続</string>
+    <string name="live_reason_no_video">映像情報なし</string>
+    <string name="live_reason_rotate_failed">回転配信の初期化失敗</string>
+    <string name="live_reason_connection_failed">接続失敗</string>
+    <string name="live_reason_auth_failed">認証失敗</string>
+    <!-- ライブ録画・回転 -->
+    <string name="live_rec_start">録画</string>
+    <string name="live_rec_stop">録画停止</string>
+    <string name="live_rec_rotate">回転</string>
+    <string name="live_rec_state">録画状態</string>
+    <string name="live_rec_state_recording">録画中</string>
+    <string name="live_rec_failed">録画失敗</string>
+    <string name="ai_title_default">会話</string>
+    <string name="ai_mode_voice">音声入力</string>
+    <string name="ai_mode_live">ライブ</string>
+    <string name="ai_action_new">新規</string>
+    <string name="ai_action_history">履歴</string>
+    <string name="ai_action_copy_id">IDコピー</string>
+    <string name="ai_action_attach">画像添付</string>
+    <string name="ai_action_send">送信</string>
+    <string name="ai_action_settings">設定</string>
+    <string name="ai_action_close">終了</string>
+    <string name="ai_action_voice">音声入力</string>
+    <string name="ai_action_stop">停止</string>
+    <string name="ai_input_hint">入力</string>
+    <string name="ai_empty_unconfigured">接続先未設定</string>
+    <string name="ai_status_idle">待機</string>
+    <string name="ai_status_listening">聴取</string>
+    <string name="ai_status_transcribing">変換</string>
+    <string name="ai_status_thinking">応答</string>
+    <string name="ai_status_speaking">再生</string>
+    <string name="ai_status_error">エラー</string>
+    <string name="ai_snack_id_copied">IDコピー完了</string>
+    <string name="ai_snack_no_id">ID未取得</string>
+    <string name="ai_snack_mic_denied">マイク権限なし</string>
+    <string name="ai_history_title">履歴</string>
+    <string name="ai_history_empty">履歴なし</string>
+    <string name="ai_history_failed">取得失敗</string>
+    <string name="ai_history_untitled">無題</string>
+    <string name="ai_history_meta">%1$s・%2$s・%3$d件</string>
+    <string name="ai_image_description">添付画像</string>
+
+    <!-- 設定（T9） -->
+    <string name="settings_title">設定</string>
+    <string name="settings_section_device">機器</string>
+    <string name="settings_section_actions">操作割当</string>
+    <string name="settings_section_streams">配信先</string>
+    <string name="settings_section_ai">AI</string>
+    <string name="settings_section_info">情報</string>
+    <string name="settings_value_none">—</string>
+
+    <string name="settings_association">関連付け</string>
+    <string name="settings_associated">関連付け済</string>
+    <string name="settings_unassociated">未関連付け</string>
+    <string name="settings_unbind">解除</string>
+    <string name="settings_unbind_message">Android の設定で DPVR の登録を解除してください。アプリからは解除できません。</string>
+    <string name="settings_camera_stop">カメラ停止</string>
+    <string name="settings_camera_stop_hint">グラスのカメラと Wi-Fi の電源を切る</string>
+    <string name="settings_camera_stop_confirm">録画・配信を止めて、カメラを停止しますか</string>
+    <string name="settings_camera_stop_done">カメラ停止</string>
+    <string name="settings_camera_stop_failed">送信失敗</string>
+    <string name="settings_reboot">再起動</string>
+    <string name="settings_reboot_hint">グラスを再起動する（約 10 秒で再接続）</string>
+    <string name="settings_reboot_confirm">ライブ・録画・配信を止めて、グラスを再起動しますか</string>
+    <string name="settings_reboot_done">再起動送信</string>
+    <string name="settings_open_settings">Bluetooth設定</string>
+    <string name="settings_device_name">機種名</string>
+    <string name="settings_series">シリーズ</string>
+    <string name="settings_project">型番</string>
+    <string name="settings_customer">製造元</string>
+    <string name="settings_bt_version">BT版</string>
+    <string name="settings_isp_version">ISP版</string>
+    <string name="settings_hw_version">HW版</string>
+    <string name="settings_series_s">S</string>
+    <string name="settings_series_sk">SK</string>
+    <string name="settings_series_t">T</string>
+    <string name="settings_series_unknown">不明</string>
+
+    <string name="settings_capabilities">能力</string>
+    <string name="settings_cap_camera">カメラ</string>
+    <string name="settings_cap_video">録画</string>
+    <string name="settings_cap_audio">録音</string>
+    <string name="settings_cap_live">ライブ</string>
+    <string name="settings_cap_wear">装着検出</string>
+    <string name="settings_cap_gesture">ジェスチャ</string>
+    <string name="settings_cap_wake_word">ウェイクワード</string>
+    <string name="settings_cap_wifi_p2p">P2P</string>
+    <string name="settings_cap_wifi_ap">AP</string>
+    <string name="settings_cap_empty">未取得</string>
+    <string name="settings_sync">同期</string>
+    <string name="settings_record_length">録画長</string>
+    <string name="settings_record_length_hint">グラス本体の録画 1 本の上限（約 10Mbps、10 分で約 750MB）</string>
+    <string name="settings_minutes">%1$d 分</string>
+    <string name="settings_seconds">%1$d 秒</string>
+    <string name="settings_sync_photos">写真の自動取得</string>
+    <string name="settings_sync_photos_hint">充電開始時と、未装着が 5 分続いたときに取得</string>
+    <string name="settings_sync_videos">動画の自動取得</string>
+    <string name="settings_sync_videos_hint">充電中のときだけ取得</string>
+    <string name="settings_export_folder">保存先</string>
+    <string name="settings_export_folder_none">アプリ内のみ</string>
+    <string name="settings_export_folder_pick">選択</string>
+    <string name="settings_export_folder_clear">解除</string>
+    <string name="auto_sync_channel">自動同期</string>
+    <string name="auto_sync_title">自動同期</string>
+    <string name="auto_sync_failed">失敗: %1$s</string>
+    <string name="auto_sync_skipped_battery">グラスの電池不足で中止（残量 %1$d%%）</string>
+    <string name="settings_cap_camera_info">静止画を撮影できる。グラスのボタンかアプリの撮影で保存し、ギャラリーで取り込む。</string>
+    <string name="settings_cap_video_info">グラス本体に動画を録画できる。取り込みは Wi-Fi 経由で、ファイルが大きいため時間がかかる。</string>
+    <string name="settings_cap_audio_info">グラスのマイクで録音できる。音声入力やライブの音声にも使う。</string>
+    <string name="settings_cap_live_info">カメラ映像をスマホへ送り、表示・録画・配信できる。映像は 640×480・約 15fps でグラス側の固定値。電池が少ないと開始を拒否される。</string>
+    <string name="settings_cap_wear_info">グラスをかけているかを検出できる。未装着が続いたときの自動同期に使う。</string>
+    <string name="settings_cap_gesture_info">頭の動きやタップを操作として使える。割当は設定の入力で変える。</string>
+    <string name="settings_cap_wake_word_info">呼びかけの言葉で音声入力を始められる。</string>
+    <string name="settings_cap_wifi_p2p_info">写真・動画・ライブは Wi-Fi Direct（グラスとスマホの直結）で送る。通常の Wi-Fi 接続は保ったまま使える。</string>
+    <string name="settings_cap_wifi_ap_info">写真・動画・ライブはグラスが立てる Wi-Fi へスマホが接続して送る。転送中は通常の Wi-Fi から一時的に切り替わる。</string>
+
+    <string name="settings_input_test">入力テスト</string>
+    <string name="settings_input_test_empty">受信待機</string>
+    <string name="settings_input_group_media">メディアボタン</string>
+    <string name="settings_input_group_notice">グラス通知</string>
+    <string name="settings_input_group_gesture">ジェスチャ</string>
+    <string name="settings_input_pattern">%1$s %2$s</string>
+    <string name="settings_input_play_pause">再生</string>
+    <string name="settings_input_next">次曲</string>
+    <string name="settings_input_previous">前曲</string>
+    <string name="settings_input_headset">通話</string>
+    <string name="settings_input_single">1回</string>
+    <string name="settings_input_double">2回</string>
+    <string name="settings_input_triple">3回</string>
+    <string name="settings_input_long">長押し</string>
+    <string name="settings_input_glass_photo">グラス撮影</string>
+    <string name="settings_input_glass_audio">グラス録音</string>
+    <string name="settings_input_wake_word">ウェイクワード</string>
+    <string name="settings_input_nod">頷き</string>
+    <string name="settings_input_shake">首振り</string>
+    <string name="settings_input_unknown">入力</string>
+
+    <string name="settings_action_none">未割当</string>
+    <string name="settings_action_photo">撮影</string>
+    <string name="settings_action_video">録画切替</string>
+    <string name="settings_action_audio">録音切替</string>
+    <string name="settings_action_ai">AI呼出</string>
+    <string name="settings_action_live">ライブ切替</string>
+    <string name="settings_action_stream">配信切替</string>
+    <string name="settings_action_live_record">ライブ録画</string>
+
+    <string name="settings_add">追加</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_saved">保存完了</string>
+    <string name="settings_copy">コピー</string>
+    <string name="settings_copied">コピー完了</string>
+    <string name="settings_stream_empty">配信先未登録</string>
+    <string name="settings_stream_title">配信先</string>
+    <string name="settings_stream_name">名称</string>
+    <string name="settings_stream_protocol">方式</string>
+    <string name="settings_stream_url">URL</string>
+    <string name="settings_stream_key">ストリームキー</string>
+    <string name="settings_stream_delete_message">%1$s を削除します。</string>
+    <string name="settings_protocol_rtmp">RTMP(S)</string>
+    <string name="settings_protocol_rtsp">RTSP(S)</string>
+    <string name="settings_protocol_srt">SRT</string>
+
+    <string name="settings_ai_url">接続先URL</string>
+    <string name="settings_ai_token">トークン</string>
+    <string name="settings_ai_auth">認証方式</string>
+    <string name="settings_ai_auth_session">セッショントークン</string>
+    <string name="settings_ai_auth_bearer">Bearer</string>
+    <string name="settings_ai_profile">プロファイル</string>
+    <string name="settings_ai_profile_default">既定</string>
+    <string name="settings_ai_mode">音声モード</string>
+    <string name="settings_ai_mode_chained">音声入力</string>
+    <string name="settings_ai_mode_live">ライブ</string>
+    <string name="settings_ai_test">接続テスト</string>
+    <string name="settings_ai_testing">接続中</string>
+    <string name="settings_ai_result_ok">成功</string>
+    <string name="settings_ai_result_failed">失敗</string>
+    <string name="settings_ai_live_yes">ライブ可</string>
+    <string name="settings_ai_live_no">ライブ不可</string>
+    <string name="settings_ai_url_missing">接続先URL未設定</string>
+
+    <string name="settings_info_version">バージョン</string>
+    <string name="settings_info_licenses">ライセンス</string>
+    <string name="settings_info_log">診断ログ</string>
+    <string name="settings_info_log_empty">ログなし</string>
+    <string-array name="settings_licenses">
+        <item>RootEncoder Apache-2.0</item>
+        <item>OkHttp Apache-2.0</item>
+        <item>Coil Apache-2.0</item>
+        <item>stream-webrtc-android Apache-2.0</item>
+        <item>AndroidX Apache-2.0</item>
+        <item>Media3 Apache-2.0</item>
+        <item>ffmpeg-kit (FFmpeg, vid.stab) GPL-3.0</item>
+    </string-array>
+    <!-- GPTライブ（T8・§4.2-4 / §7.5） -->
+    <string name="ai_live_state_idle">待機</string>
+    <string name="ai_live_state_connecting">接続中</string>
+    <string name="ai_live_state_listening">聴取</string>
+    <string name="ai_live_state_responding">応答</string>
+    <string name="ai_live_state_delegating">委任処理</string>
+    <string name="ai_live_state_error">エラー</string>
+    <string name="ai_live_action_start">開始</string>
+    <string name="ai_live_action_stop">終了</string>
+    <string name="ai_live_action_mute">ミュート</string>
+    <string name="ai_live_action_unmute">ミュート解除</string>
+    <string name="ai_live_action_attach">画像添付</string>
+    <string name="ai_live_attach_pending">添付済</string>
+
+    <!-- UX-1: 共通・通知・ショートカット（§1.1-2/6・§2.3・§3 U1-U4） -->
+    <string name="common_back">戻る</string>
+    <string name="common_settings">設定</string>
+    <string name="common_retry">再試行</string>
+    <string name="common_edit">編集</string>
+    <string name="common_preparing">準備中</string>
+    <string name="tab_home">ホーム</string>
+    <string name="tab_live">ライブ</string>
+    <string name="tab_gallery">ギャラリー</string>
+    <string name="tab_ai">AI</string>
+    <string name="shortcut_photo">撮影</string>
+    <string name="shortcut_ai">AI</string>
+    <string name="notification_channel_connected">接続状態</string>
+    <string name="notification_battery">電池 %1$d%%</string>
+    <string name="notification_mic">音声入力中</string>
+    <string name="notification_separator">・</string>
+
+    <!-- UX-2〜UX-4 で使用（U5 で先行定義） -->
+    <string name="device_settings">機器設定</string>
+    <string name="setup_permission_grant">権限許可</string>
+    <string name="setup_app_settings">アプリ設定</string>
+    <string name="setup_pairing_hint">グラスを 5 秒以上長押ししてペアリング待機にしてください</string>
+    <string name="setup_pairing_start">開始</string>
+    <string name="home_capture_sent">撮影指示送信</string>
+    <string name="live_unsupported">非対応</string>
+    <string name="live_preview_stopped">プレビュー停止</string>
+    <string name="live_stream_empty">配信先未登録</string>
+    <string name="live_stream_settings">配信先設定</string>
+    <string name="ai_empty_start">会話開始</string>
+    <string name="ai_attach_remove">添付取消</string>
+    <string name="settings_detail">詳細情報</string>
+    <string name="password_show">表示</string>
+    <string name="password_hide">非表示</string>
+    <!-- 写真・動画編集（v1.1 設計 §3.5）。他機能と衝突しないよう edit_ 接頭辞で末尾に追記 -->
+    <string name="edit">編集</string>
+    <string name="edit_adjust">補正</string>
+    <string name="edit_filter">フィルター</string>
+    <string name="edit_rotate">回転</string>
+    <string name="edit_crop">トリミング</string>
+    <string name="edit_stabilize">手ブレ補正</string>
+    <string name="edit_trim">トリム</string>
+    <string name="edit_auto">自動補正</string>
+    <string name="edit_reset">リセット</string>
+    <string name="edit_undo">取消</string>
+    <string name="edit_compare">比較</string>
+    <string name="edit_original">元画像</string>
+    <string name="edit_save">保存</string>
+    <string name="edit_discard">破棄</string>
+    <string name="edit_discard_message">編集内容を破棄します。</string>
+    <string name="edit_brightness">明度</string>
+    <string name="edit_contrast">コントラスト</string>
+    <string name="edit_saturation">彩度</string>
+    <string name="edit_temperature">色温度</string>
+    <string name="edit_shadows">シャドウ</string>
+    <string name="edit_highlights">ハイライト</string>
+    <string name="edit_sharpness">シャープ</string>
+    <string name="edit_denoise">ノイズ除去</string>
+    <string name="edit_strength">強度</string>
+    <string name="edit_level">水平</string>
+    <string name="edit_rotate_left">左90°</string>
+    <string name="edit_rotate_right">右90°</string>
+    <string name="edit_flip_h">左右反転</string>
+    <string name="edit_crop_free">自由</string>
+    <string name="edit_crop_1_1">1:1</string>
+    <string name="edit_crop_4_3">4:3</string>
+    <string name="edit_crop_3_4">3:4</string>
+    <string name="edit_crop_16_9">16:9</string>
+    <string name="edit_crop_9_16">9:16</string>
+    <string name="edit_filter_none">原画</string>
+    <string name="edit_filter_vivid">鮮明</string>
+    <string name="edit_filter_natural">自然</string>
+    <string name="edit_filter_warm">暖色</string>
+    <string name="edit_filter_cool">寒色</string>
+    <string name="edit_filter_cinema">シネマ</string>
+    <string name="edit_filter_mono">白黒</string>
+    <string name="edit_filter_high_contrast">高コントラスト</string>
+    <string name="edit_stab_off">オフ</string>
+    <string name="edit_stab_standard">標準</string>
+    <string name="edit_stab_strong">強</string>
+    <string name="edit_video_analyzing">解析</string>
+    <string name="edit_video_exporting">出力</string>
+    <string name="edit_video_queued">処理開始</string>
+    <string name="edit_video_cancel">中止</string>
+    <string name="edit_corrupt_file">読込失敗</string>
+    <string name="edit_save_failed">保存失敗</string>
+
+    <!-- UX-2: ホーム（§3 U6） -->
+    <string name="setup_title">初回設定</string>
+
+    <!-- UX-3: ライブ・ギャラリー（§3 U8/U9） -->
+    <string name="live_preview_title">プレビュー</string>
+    <string name="live_stream_title">配信</string>
+    <string name="live_unsupported_hint">この機器はライブ非対応</string>
+    <string name="live_disconnected_hint">機器設定から接続</string>
+    <string name="gallery_empty_hint">取得で転送</string>
+    <string name="gallery_play">再生</string>
+
+    <!-- UX-4: AI 画面・設定要約（§3 U10・U11） -->
+    <string name="ai_snack_text_required">本文未入力</string>
+    <string name="settings_summary_join">%1$s・%2$s</string>
+    <string name="settings_summary_count">%1$d件</string>
+    <string name="settings_summary_unset">未設定</string>
+    <!-- P6: ライブ暗所補正（§3.4 / §4.4） -->
+    <string name="live_low_light">暗所補正</string>
+    <string name="live_enhance">鮮明化</string>
+    <string name="live_stabilize">手振れ補正</string>
+    <!-- 実機プローブ結果（SPEC §6/§8）: 到達する入力だけを割当画面に出す -->
+    <string name="settings_input_group_touch">タッチ</string>
+    <string name="settings_input_group_wear">装着</string>
+    <string name="settings_input_group_voice">音声</string>
+    <string name="settings_input_notice_photo">撮影通知</string>
+    <string name="settings_input_notice_audio">録音通知</string>
+    <string name="settings_input_notice_video">録画通知</string>
+    <string name="settings_input_swipe_forward">前スワイプ</string>
+    <string name="settings_input_swipe_back">後スワイプ</string>
+    <string name="settings_input_wear_on">装着</string>
+    <string name="settings_input_wear_off">未装着</string>
+    <string name="settings_input_hint_volume">音量操作と同時</string>
+    <string name="settings_input_hint_unverified">未確認</string>
+    <!-- P4: 動画書出（WorkManager FGS dataSync・§4.3.3） -->
+    <string name="edit_video_export_channel">動画出力</string>
+    <string name="edit_video_progress">%1$s %2$d%%</string>
+    <!-- P5: 動画編集画面（設計 §3.3） -->
+    <string name="edit_video_play">再生</string>
+    <string name="edit_video_pause">一時停止</string>
+    <string name="edit_video_processing">処理中</string>
+    <string name="edit_video_zoom">拡大 %1$sx</string>
+    <!-- タップ割当（SPEC §8: AVRCP のタップを MediaSession で受ける） -->
+    <string name="settings_input_tap_capture">タップ割当</string>
+    <string name="settings_input_tap_conflict">音楽アプリと競合</string>
+    <string name="settings_input_tap_single">タップ1回</string>
+    <string name="settings_input_tap_double">タップ2回</string>
+    <string name="settings_input_tap_triple">タップ3回</string>
+    <string name="settings_input_tap_long">タップ長押し</string>
+
+    <!-- Wi-Fi 転送の失敗理由（P2-18: 直書きの日本語を resources へ） -->
+    <string name="wifi_error_permission">Wi-Fi権限なし</string>
+    <string name="wifi_error_refused">開始拒否</string>
+    <string name="wifi_error_refused_battery">電池不足で開始拒否（残量 %1$d%%）</string>
+    <string name="wifi_error_refused_level">開始拒否（電池 %1$d%%）。少し待って再試行</string>
+    <string name="wifi_error_connect">接続失敗</string>
+    <string name="wifi_error_ssid">SSID未取得</string>
+    <string name="wifi_error_discover">探索失敗</string>
+    <string name="wifi_error_list">一覧取得失敗</string>
+    <string name="wifi_error_download">取得失敗</string>
+    <string name="wifi_error_delete">削除失敗</string>
+    <string name="wifi_error_ap">AP接続失敗</string>
+    <string name="wifi_error_go">GO選出失敗</string>
+    <string name="wifi_error_transfer">転送失敗</string>
+    <!-- ギャラリー: フィルタで 0 件（メディア自体はある） -->
+    <string name="gallery_filter_empty">該当なし</string>
+    <!-- 配信先: 同名の重複を弾く（2 件目以降が選べなくなるため） -->
+    <string name="settings_stream_name_duplicate">名称重複</string>
+    <!-- 入力テスト: 生キーの表示 -->
+    <string name="settings_input_key_event">キー%1$d %2$s</string>
+    <string name="settings_input_key_down">押下</string>
+    <string name="settings_input_key_up">離上</string>
+</resources>

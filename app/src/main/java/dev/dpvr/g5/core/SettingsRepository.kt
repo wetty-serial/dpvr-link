@@ -1,0 +1,186 @@
+package dev.dpvr.g5.core
+
+import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+enum class AuthMode { SESSION_TOKEN, BEARER }
+enum class AiMode { CHAINED, LIVE }
+enum class StreamProtocol { RTMP, RTSP, SRT }
+
+/** 配信先。key は保存時に Keystore で暗号化する。 */
+data class StreamProfile(val name: String, val protocol: StreamProtocol, val url: String, val key: String)
+
+data class Settings(
+    val hermesBaseUrl: String = "",
+    val hermesToken: String = "",
+    val authMode: AuthMode = AuthMode.SESSION_TOKEN,
+    val hermesProfile: String = "",
+    val aiMode: AiMode = AiMode.CHAINED,
+    val streamProfiles: List<StreamProfile> = emptyList(),
+    val actionMap: Map<String, GlassAction> = emptyMap(),
+    /** ライブ映像の回転（時計回り、0/90/180/270）。未設定は null（機種の縦横撮影設定から決める）。 */
+    val liveRotation: Int? = null,
+    /** ライブプレビューの暗所補正（表示だけ。録画・配信の画は変えない）。 */
+    val liveLowLight: Boolean = false,
+    /** ライブの鮮明化（表示・録画・配信）。録画・配信はスマホで再エンコードする */
+    val liveEnhance: Boolean = true,
+    /** ライブ録画の後処理（手振れ補正＋ノイズ除去）。 */
+    val liveStabilize: Boolean = true,
+    /** タップ割当（グラスのタップを MediaSession で受け取る。音楽アプリと競合する）。 */
+    val tapCapture: Boolean = false,
+    /** 写真の自動取得（充電開始時・未装着が続いたとき）。 */
+    val autoSyncPhotos: Boolean = true,
+    /** 動画も自動取得する（充電中のときだけ）。 */
+    val autoSyncVideos: Boolean = true,
+    /** 取得・録画したメディアを複製する SAF フォルダ（ツリー URI）。空なら複製しない。 */
+    val exportTreeUri: String = "",
+)
+
+/**
+ * 設定の単一ストア（DataStore Preferences）。トークンと配信キーは平文で置かず
+ * CryptoStore（Android Keystore AES-256-GCM）で暗号化した値だけを保存する。
+ */
+class SettingsRepository private constructor(context: Context) {
+    private val store = context.settingsStore
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** ファイル破損は既定値で作り直す（クラッシュさせない）。読めない間も既定値を流し続ける。 */
+    val settings: StateFlow<Settings> = store.data
+        .catch { emit(emptyPreferences()) }
+        .map { it.toSettings() }
+        .stateIn(scope, SharingStarted.Eagerly, Settings())
+
+    /** 保存済みの値を読み切って返す（起動直後の [settings] は既定値のことがある）。 */
+    suspend fun current(): Settings = store.data.catch { emit(emptyPreferences()) }.first().toSettings()
+
+    suspend fun setHermesBaseUrl(url: String) = store.edit { it[Keys.HERMES_URL] = url }
+
+    suspend fun setHermesToken(token: String) = store.edit {
+        it[Keys.HERMES_TOKEN] = if (token.isEmpty()) "" else CryptoStore.encrypt(token)
+    }
+
+    suspend fun setAuthMode(mode: AuthMode) = store.edit { it[Keys.AUTH_MODE] = mode.name }
+
+    suspend fun setHermesProfile(profile: String) = store.edit { it[Keys.HERMES_PROFILE] = profile }
+
+    suspend fun setAiMode(mode: AiMode) = store.edit { it[Keys.AI_MODE] = mode.name }
+
+    suspend fun setStreamProfiles(profiles: List<StreamProfile>) = store.edit {
+        it[Keys.STREAM_PROFILES] = profileJson.encodeToString(profiles.map { p -> p.toStored() })
+    }
+
+    suspend fun setActionMap(map: Map<String, GlassAction>) = store.edit {
+        it[Keys.ACTION_MAP] = encodeActionMap(map)
+    }
+
+    suspend fun setLiveRotation(deg: Int) = store.edit {
+        it[Keys.LIVE_ROTATION] = LiveRotation.normalize(deg)
+    }
+
+    suspend fun setLiveLowLight(on: Boolean) = store.edit { it[Keys.LIVE_LOW_LIGHT] = on }
+
+    suspend fun setLiveEnhance(on: Boolean) = store.edit { it[Keys.LIVE_ENHANCE] = on }
+
+    suspend fun setLiveStabilize(on: Boolean) = store.edit { it[Keys.LIVE_STABILIZE] = on }
+
+    suspend fun setTapCapture(on: Boolean) = store.edit { it[Keys.TAP_CAPTURE] = on }
+
+    suspend fun setAutoSyncPhotos(on: Boolean) = store.edit { it[Keys.AUTO_SYNC_PHOTOS] = on }
+
+    suspend fun setAutoSyncVideos(on: Boolean) = store.edit { it[Keys.AUTO_SYNC_VIDEOS] = on }
+
+    suspend fun setExportTreeUri(uri: String) = store.edit { it[Keys.EXPORT_TREE_URI] = uri }
+
+    /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
+    suspend fun setAction(input: String, action: GlassAction) = store.edit { prefs ->
+        prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
+    }
+
+    private fun Preferences.toSettings() = Settings(
+        hermesBaseUrl = this[Keys.HERMES_URL].orEmpty(),
+        hermesToken = CryptoStore.decrypt(this[Keys.HERMES_TOKEN].orEmpty()),
+        authMode = enumOr(this[Keys.AUTH_MODE], AuthMode.SESSION_TOKEN),
+        hermesProfile = this[Keys.HERMES_PROFILE].orEmpty(),
+        aiMode = enumOr(this[Keys.AI_MODE], AiMode.CHAINED),
+        streamProfiles = decodeProfiles(this[Keys.STREAM_PROFILES]),
+        actionMap = actionMap(),
+        liveRotation = this[Keys.LIVE_ROTATION],
+        liveLowLight = this[Keys.LIVE_LOW_LIGHT] ?: false,
+        liveEnhance = this[Keys.LIVE_ENHANCE] ?: true,
+        liveStabilize = this[Keys.LIVE_STABILIZE] ?: true,
+        tapCapture = this[Keys.TAP_CAPTURE] ?: false,
+        autoSyncPhotos = this[Keys.AUTO_SYNC_PHOTOS] ?: true,
+        autoSyncVideos = this[Keys.AUTO_SYNC_VIDEOS] ?: true,
+        exportTreeUri = this[Keys.EXPORT_TREE_URI].orEmpty(),
+    )
+
+    private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
+
+    private fun decodeProfiles(raw: String?): List<StreamProfile> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        val stored = runCatching { profileJson.decodeFromString<List<StoredProfile>>(raw) }.getOrNull() ?: return emptyList()
+        return stored.map { StreamProfile(it.name, it.protocol, it.url, CryptoStore.decrypt(it.keyEnc)) }
+    }
+
+    private fun StreamProfile.toStored() = StoredProfile(name, protocol, url, if (key.isEmpty()) "" else CryptoStore.encrypt(key))
+
+    private object Keys {
+        val HERMES_URL = stringPreferencesKey("hermes_base_url")
+        val HERMES_TOKEN = stringPreferencesKey("hermes_token_enc")
+        val AUTH_MODE = stringPreferencesKey("hermes_auth_mode")
+        val HERMES_PROFILE = stringPreferencesKey("hermes_profile")
+        val AI_MODE = stringPreferencesKey("ai_mode")
+        val STREAM_PROFILES = stringPreferencesKey("stream_profiles_json")
+        val ACTION_MAP = stringPreferencesKey("action_map_json")
+        val LIVE_ROTATION = intPreferencesKey("live_rotation")
+        val LIVE_LOW_LIGHT = booleanPreferencesKey("live_low_light")
+        val LIVE_ENHANCE = booleanPreferencesKey("live_enhance")
+        val LIVE_STABILIZE = booleanPreferencesKey("live_stabilize")
+        val TAP_CAPTURE = booleanPreferencesKey("tap_capture")
+        val AUTO_SYNC_PHOTOS = booleanPreferencesKey("auto_sync_photos")
+        val AUTO_SYNC_VIDEOS = booleanPreferencesKey("auto_sync_videos")
+        val EXPORT_TREE_URI = stringPreferencesKey("export_tree_uri")
+    }
+
+    @Serializable
+    private data class StoredProfile(val name: String, val protocol: StreamProtocol, val url: String, val keyEnc: String)
+
+    companion object {
+        @Volatile private var instance: SettingsRepository? = null
+
+        fun get(context: Context): SettingsRepository =
+            instance ?: synchronized(this) {
+                instance ?: SettingsRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
+
+private val Context.settingsStore by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
+
+private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+private inline fun <reified T : Enum<T>> enumOr(value: String?, default: T): T =
+    value?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 起動時フラッシュ対策。MD3 サーフェス色と一致させ、SplashScreen は API 33 標準属性で設定する（外部依存なし） -->
+    <style name="Theme.DpvrLink" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF8F9FF</item>
+        <item name="android:windowSplashScreenBackground">#FFF8F9FF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
+    </style>
+</resources>

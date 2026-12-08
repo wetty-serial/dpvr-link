@@ -1,0 +1,172 @@
+package dev.dpvr.g5.ui.settings
+
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dpvr.g5.BuildConfig
+import dev.dpvr.g5.R
+import dev.dpvr.g5.ble.G5Pairing
+import dev.dpvr.g5.core.AiMode
+import dev.dpvr.g5.core.ConnectionState
+import dev.dpvr.g5.core.GlassAction
+import dev.dpvr.g5.core.GlassRepository
+import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.input.InputEvent
+import dev.dpvr.g5.input.effectiveAction
+import java.net.URI
+import dev.dpvr.g5.ui.theme.Spacing
+
+/** 設定トップの 1 行。要約（`supportingContent`）は現在値から組み立てる（§3 U11-①）。 */
+private data class SettingsEntry(
+    @StringRes val title: Int,
+    val route: String,
+    val icon: ImageVector,
+    val summary: String,
+)
+
+/** 設定トップの各行に出す要約。 [SettingsScreen] が現在値から組み立てる。 */
+internal data class SettingsSummaries(
+    val device: String = "",
+    val actions: String = "",
+    val streams: String = "",
+    val ai: String = "",
+    val version: String = "",
+)
+
+/**
+ * 設定のルート一覧。各行がサブ画面へ遷移し、要約行に現在値（接続状態・割当数・配信先数・
+ * 接続先・版）を出す。
+ */
+@Composable
+fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val connection by GlassRepository.connection.collectAsStateWithLifecycle()
+    val settings by remember { SettingsRepository.get(context) }.settings.collectAsStateWithLifecycle()
+    var deviceName by remember { mutableStateOf(associationName(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { deviceName = associationName(context) }
+
+    val none = stringResource(R.string.settings_summary_unset)
+    val deviceSummary = stringResource(
+        R.string.settings_summary_join,
+        connectionLabel(connection),
+        deviceName.ifBlank { none },
+    )
+    val actionSummary = stringResource(
+        R.string.settings_summary_count,
+        assignedActionCount(settings.actionMap),
+    )
+    val streamSummary = stringResource(R.string.settings_summary_count, settings.streamProfiles.size)
+    val aiSummary = stringResource(
+        R.string.settings_summary_join,
+        urlHost(settings.hermesBaseUrl).ifBlank { none },
+        stringResource(
+            if (settings.aiMode == AiMode.LIVE) R.string.settings_ai_mode_live else R.string.settings_ai_mode_chained,
+        ),
+    )
+    SettingsContent(
+        summaries = SettingsSummaries(
+            device = deviceSummary,
+            actions = actionSummary,
+            streams = streamSummary,
+            ai = aiSummary,
+            version = BuildConfig.VERSION_NAME,
+        ),
+        onNavigate = onNavigate,
+        modifier = modifier,
+    )
+}
+
+/** 状態を受け取る設定トップ本体（スクリーンショット用）。 */
+@Composable
+internal fun SettingsContent(
+    summaries: SettingsSummaries,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val entries = listOf(
+        SettingsEntry(R.string.settings_section_device, SettingsRoutes.DEVICE, Icons.Outlined.Devices, summaries.device),
+        SettingsEntry(R.string.settings_section_actions, SettingsRoutes.ACTIONS, Icons.Outlined.TouchApp, summaries.actions),
+        SettingsEntry(R.string.settings_section_streams, SettingsRoutes.STREAMS, Icons.Outlined.Cast, summaries.streams),
+        SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
+        SettingsEntry(R.string.settings_section_info, SettingsRoutes.INFO, Icons.Outlined.Info, summaries.version),
+    )
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = Spacing.sm),
+    ) {
+        items(entries, key = { it.route }) { entry ->
+            ListItem(
+                headlineContent = { Text(stringResource(entry.title)) },
+                supportingContent = {
+                    Text(
+                        text = entry.summary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = { Icon(entry.icon, contentDescription = null) },
+                trailingContent = {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                },
+                modifier = Modifier.clickable { onNavigate(entry.route) },
+            )
+            HorizontalDivider()
+        }
+    }
+}
+
+/**
+ * 割当済みの件数（要約行用）。既定割当（例: ウェイクワード→AI呼出）も効いているので、
+ * 明示保存された `actionMap` だけを数えると 0 件に見えてしまう。実効割当で数える。
+ */
+internal fun assignedActionCount(actionMap: Map<String, GlassAction>): Int =
+    InputEvent.entries.count { effectiveAction(it, actionMap) != GlassAction.NONE }
+
+/** 関連付け済みの機器名（未関連付けは空）。 */
+private fun associationName(context: Context): String =
+    G5Pairing.association(context)?.displayName?.toString()?.takeIf { it.isNotBlank() }
+        ?: G5Pairing.bonded(context)?.name.orEmpty()
+
+@Composable
+private fun connectionLabel(state: ConnectionState): String = stringResource(
+    when (state) {
+        ConnectionState.READY -> R.string.status_connected
+        ConnectionState.CONNECTING -> R.string.status_connecting
+        ConnectionState.DISCONNECTED -> R.string.status_disconnected
+    },
+)
+
+/** 接続先 URL のホスト部（表示用）。URL 未設定・解析不能なら空。 */
+private fun urlHost(url: String): String {
+    if (url.isBlank()) return ""
+    return runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+}
