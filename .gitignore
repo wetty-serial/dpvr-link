@@ -21,3 +21,6 @@ local.properties
 .idea/
 *.iml
 __pycache__/
+
+# 手元だけの資料（ベンダー文書・引き継ぎ・実機ログ）
+private/
