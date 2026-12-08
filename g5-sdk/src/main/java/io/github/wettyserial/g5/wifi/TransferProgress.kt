@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.wifi
 
 /** 受信済み / 総バイト。size が不明（0 以下）なら 0f。進捗バー用。 */

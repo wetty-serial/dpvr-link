@@ -104,6 +104,12 @@ g5.live: G5Live                                // start(surface), stop(), state:
 - `.agents/skills/g5-sdk-app/`（新規）: SDK で自分用アプリを作る手順。依存追加、権限、関連付け → 接続 → 状態表示 → 撮影 → ファイル取得 → ライブの最小例、落とし穴（画面オフで Wi-Fi Direct が通りにくい等）、禁止コマンドの扱い。
 - 既存 `g5-dev` / `g5-protocol` はファイルの場所（`g5-sdk/…`）を書き直す。
 
+### 5.7 実装時の変更（実装者の判断）
+- `files` / `live` の別クラスは作らず、`g5.wifi`（= 公開 object `G5WifiClient`）と公開クラス `G5RtspClient` をそのまま API にした。既存の実機確認済みの経路を崩さないため。
+- グラスの生 HTTP は `G5WifiClient.httpCommand(query)` だけを公開し、`FORBIDDEN_HTTP_CMDS`（3007 3010 3011 3013 4004 5001）を拒否する。
+- 受信フレームの同期購読 `addNotificationListener`（入力処理の順序維持のため）を `events` と別に置いた。
+- adb 検証口の `op disconnect` は張り直しも止める（`op connect` で再開）。
+
 ## 6. 完了条件
 1. `./gradlew :g5-sdk:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` が通る（ビルドサーバーで）。
 2. SDK の依存ツリーに ffmpeg-kit / RootEncoder / WebRTC / Media3 / Compose が無い（`:g5-sdk:dependencies` で確認）。

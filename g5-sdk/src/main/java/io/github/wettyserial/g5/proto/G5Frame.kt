@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.proto
 
 /** 復号済み 1 フレーム。data は内容で比較する（data class 既定の参照比較ではテスト・重複判定が壊れる）。 */

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.proto
 
 import java.io.ByteArrayOutputStream

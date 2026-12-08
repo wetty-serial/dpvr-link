@@ -26,7 +26,7 @@ adb -s $S install -r app/build/outputs/apk/debug/app-debug.apk   # 入れ直す�
 | inputprobe `--ei sec 60` | 入力プローブ（設計書 §5.4）。既定 60 秒、MediaSession を有効にして KeyEvent（keyCode/action/downTime/eventTime）・STREAM_MUSIC 音量変化・aa14 全通知・0x45 を 1 秒ごとに読んだ差分・正規化 InputEvent を `PROBE ...` で出す |
 | pair | クラシック探索→createBond（1 回） |
 | bond | CDM 関連付け済みで未ボンドなら、ペアリングモードを 3 分待って createBond |
-| disconnect | GATT 切断（常駐中は 2 秒後に張り直す） |
+| disconnect | 張り直しをやめて GATT 切断（`op connect` で再開） |
 | mic `--ei sec 5` | グラスのマイクを SCO で録り /sdcard/Android/data/dev.dpvr.g5/files/mic-*.wav（adb pull 可）に保存、RMS をログ（BLE コマンドは送らない） |
 | files / wifistop | **操作系**。Wi-Fi Direct で一覧+全 DL（/sdcard/Android/data/dev.dpvr.g5/files/g5files/）/ 0x44 30 01 と切断。**画面オン・アプリ前面で実行** |
 | photo `--ei mode 0x30\|0x31` | **操作系**。撮影 0x22。0x31 は HD 画像を aa15 で受けて files/aa15-*.jpg に保存。予告してから使う |

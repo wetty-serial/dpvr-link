@@ -7,6 +7,7 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 
 - Protocol notes (reverse-engineered, verified on a real device): [docs/SPEC.md](docs/SPEC.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) / device test procedure: [docs/VERIFY.md](docs/VERIFY.md)
+- **G5 SDK** (`g5-sdk/`, Apache-2.0): use it to build your own G5 app — see "SDK" below.
 - Documentation is mostly in Japanese.
 
 > **Disclaimer**: This project is not affiliated with, endorsed by, or sponsored by DPVR.
@@ -74,9 +75,30 @@ Bluetooth ボンドを壊さないため、証明書を変えないこと。
 - **スマホの Discord**: ライブ画面の `全画面` にして画面共有する。Android は root 無しでは
   グラスの映像をシステムカメラとして公開できないため、カメラ入力としては使えない。
 
+## SDK（自分用アプリを作る）
+
+`g5-sdk/` は G5 との接続・コマンド・状態・Wi-Fi 転送・RTSP ライブ受信をまとめた Android ライブラリ（Apache-2.0）。
+DPVR Link（`app/`）はこの SDK だけを使って作ったサンプル。
+
+```kotlin
+// settings.gradle.kts: repositories { maven { url = uri("https://jitpack.io") } }
+implementation("com.github.wetty-serial.dpvr-link:g5-sdk:<tag>")   // minSdk 33
+
+val g5 = G5.get(context)
+g5.pairing.onPaired = { g5.connect() }
+if (g5.pairing.isPaired) g5.connect() else g5.pairing.associate(activity)
+g5.connection.collect { /* DISCONNECTED / CONNECTING / READY */ }
+g5.commands.photo()
+g5.wifi.fetchAll(context)
+```
+
+- 実行時権限（BLUETOOTH_CONNECT / BLUETOOTH_SCAN / NEARBY_WIFI_DEVICES）と、グラスへの平文 HTTP を許す network_security_config はアプリ側で用意する。
+- 禁止コマンド（工場出荷・OTA・設定変更）は `G5ForbiddenCommand` に定義だけあり、SDK からは送れない。
+- 詳しい手順はスキル `.agents/skills/g5-sdk-app/SKILL.md`。
+
 ## 開発
 
-- 単体テスト: `./gradlew :app:testDebugUnitTest`（禁止コマンドを定義していないかの検査 `G5CommandsSafetyTest` を含む）
+- 単体テスト: `./gradlew :g5-sdk:testDebugUnitTest :app:testDebugUnitTest`（禁止コマンドの検査 `G5CommandsSafetyTest` を含む）
 - 実機検証: debug ビルドの adb 検証口（`am broadcast -a dev.dpvr.g5.DEBUG`）。手順と合格条件は docs/VERIFY.md
 - `tools/ble_scan.py`: PC から周囲の BLE 広告を一覧する（`pip install bleak`）
 
@@ -88,12 +110,14 @@ Bluetooth ボンドを壊さないため、証明書を変えないこと。
 |---|---|
 | `g5-dev` | ビルド・実機導入・adb 検証口での検証、実機の落とし穴（`scripts/g5.py`, `scripts/find_adb.py`） |
 | `g5-protocol` | BLE コマンドの安全区分・フレーム・コマンド追加の手順 |
+| `g5-sdk-app` | G5 SDK で自分用アプリを作る手順 |
 
 エージェントへの共通指示は [AGENTS.md](AGENTS.md)。
 
 ## ライセンス
 
-GPL-3.0-or-later（[LICENSE](LICENSE)）。録画の手振れ補正に GPL 版の ffmpeg-kit（vid.stab）を使うため、ビルドした APK も GPL の条件で配布する。
+- `g5-sdk/`: Apache-2.0（[g5-sdk/LICENSE](g5-sdk/LICENSE)）。自分のアプリに組み込んでもライセンスを縛らない。
+- それ以外（DPVR Link アプリなど）: GPL-3.0-or-later（[LICENSE](LICENSE)）。録画の手振れ補正に GPL 版の ffmpeg-kit（vid.stab）を使うため、ビルドした APK も GPL の条件で配布する。
 
 使用ライブラリ: RootEncoder / OkHttp / Coil / stream-webrtc-android / AndroidX / Media3（Apache-2.0）、ffmpeg-kit-min-gpl（GPL-3.0）。
 アプリ内の「設定 → 情報」にも一覧を表示する。

@@ -5,7 +5,9 @@ description: DPVR G5 スマートグラス用 Android アプリ（dev.dpvr.g5）
 
 # DPVR G5 アプリの開発と実機検証
 
-プロトコル（コマンド・フレーム・安全区分）を触るときは g5-protocol スキルも読む。
+プロトコル（コマンド・フレーム・安全区分）を触るときは g5-protocol スキルも読む。SDK を使う別アプリを作るときは g5-sdk-app。
+
+構成: `g5-sdk/`（Apache-2.0。接続・コマンド・状態・Wi-Fi 転送・RTSP 受信、入口は `G5.get(context)`）と `app/`（DPVR Link、GPL。SDK の公開 API だけを使う）。グラスとのやりとりは必ず SDK 側に書く。
 
 ## 最初に読む（リポジトリ内の正本）
 - `docs/ARCHITECTURE.md`: パッケージ構成と接続の流れ
@@ -23,7 +25,7 @@ python3 $S install                      # 入れ直し + 権限付与。常駐�
 python3 $S op status                    # 0x17 0x55 0x64 0x66 + 2a19 → G5App ログ
 python3 $S op query --cmd 0x45          # 読取専用コマンドを 1 つ
 python3 $S log                          # G5App ログ全体（op は実行前にログを消す）
-./gradlew :app:testDebugUnitTest        # 単体テスト（禁止 CMD 検査 G5CommandsSafetyTest を含む）
+./gradlew :g5-sdk:testDebugUnitTest :app:testDebugUnitTest   # 単体テスト（SDK の禁止 CMD 検査 G5CommandsSafetyTest を含む）
 ```
 - `FAIL adb: no device`: ワイヤレス adb のポートが変わった。`python3 .agents/skills/g5-dev/scripts/find_adb.py <スマホの IP>` が `OK ip:port` を出したら、それを `ANDROID_SERIAL` に入れる。`NO_PORT` なら端末側でワイヤレスデバッグを OFF→ON してもらう（スマホ再起動後は必ず OFF）。
 - 画面スクショのテスト: `./gradlew :app:recordRoborazziDebug -Pscreenshots`（既定の単体テストからは除外）。
