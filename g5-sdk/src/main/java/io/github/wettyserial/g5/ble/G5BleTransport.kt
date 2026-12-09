@@ -157,7 +157,17 @@ internal object G5BleTransport {
         pump()
     }
 
-    private fun done() { h.post { h.removeCallbacks(opTimeout); busy = false; pump() } }
+    /**
+     * 実行中の op の完了。タイムアウトはここで必ず消す（消し忘れると 5 秒後に次の op の途中で busy を解いてしまう）。
+     * [settleMs] は書込の後に GATT を休ませる時間。
+     */
+    private fun done(settleMs: Long = 0) {
+        h.post {
+            h.removeCallbacks(opTimeout)
+            if (settleMs == 0L) { busy = false; pump() }
+            else h.postDelayed({ busy = false; pump() }, settleMs)
+        }
+    }
 
     /** CCCD 失敗など、この接続では回復できない状態。捨ててサービスに張り直させる。 */
     private fun fail(why: String, g: BluetoothGatt) {
@@ -296,8 +306,7 @@ internal object G5BleTransport {
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) {
             if (st != BluetoothGatt.GATT_SUCCESS) log("ERR write st=$st")
             if (g !== gatt) return
-            val gx = g
-            h.postDelayed({ if (gx === gatt) { busy = false; pump() } }, WRITE_SETTLE_MS)
+            done(WRITE_SETTLE_MS)
         }
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, v: ByteArray, st: Int) {
             if (st != BluetoothGatt.GATT_SUCCESS) log("ERR read st=$st")

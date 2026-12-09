@@ -125,6 +125,9 @@
     <string name="settings_reboot_hint">グラスを再起動する（約 10 秒で再接続）</string>
     <string name="settings_reboot_confirm">ライブ・録画・配信を止めて、グラスを再起動しますか</string>
     <string name="settings_reboot_done">再起動送信</string>
+    <string name="settings_shutdown">終了</string>
+    <string name="settings_shutdown_hint">カメラを止め、グラスとの接続と常駐を止めてアプリを閉じる。次に開くまで自動接続しない</string>
+    <string name="settings_shutdown_confirm">ライブ・録画・配信とカメラを止め、グラスとの接続を切ってアプリを終了しますか</string>
     <string name="settings_open_settings">Bluetooth設定</string>
     <string name="settings_device_name">機種名</string>
     <string name="settings_series">シリーズ</string>

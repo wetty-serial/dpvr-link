@@ -48,3 +48,5 @@ adb -s $S install -r app/build/outputs/apk/debug/app-debug.apk   # 入れ直す�
 | Wi-Fi 取得（P2P） | 画面オン・アプリ前面 → op files | WIFI connected → GET 3015 200 → dl | 合格 2026-12-07（アプリ裏・画面オン: 10/10 件、76MB 動画を Range 206 で続きから取得、約 0.56MB/s。画面オフ・ロック中: 2026-12-07 03:02 に 5 回目の再接続で接続→一覧取得まで合格（約 1 分 50 秒。新規ファイルが無く DL 量は未確認）） |
 | RTSP ライブ | op live --ei sec 30 | RTSP PLAY 200、`RTSP stat` で rendered≒au（約 76/5 秒）・inDrop=0、.h264 と timing.csv | 合格 2026-12-07 21:30（0x67→PLAY 11 秒、描画 15.2fps、入力落ち 0、到着間隔最大 210ms を 120ms 遅延で吸収。JPEG 保存は UBWC で JNI abort したため廃止、静止画は .h264 から ffmpeg） |
 | グラス電源断・圏外 | 持ち主が電源 OFF→ON | STATE 0 → STATE 2 → READY | 合格 2026-12-07（電池切れ→電源 ON で ACL_CONNECTED → SERVICE start why=acl → 0.4 秒で READY） |
+| op 間のタイムアウト | 入れ直し → op status / query 0x48 | 書込完了ごとに opTimeout を消すので `ERR op timeout` が出ない | 未確認（2026-12-09 修正。ワイヤレスデバッグ OFF で実機未導入） |
+| アプリ終了 | 設定 > 機器 > 終了 | `SHUTDOWN start` → `WIFI powerDownCamera` → `SHUTDOWN done`、`SERVICE destroy`。ACL 再接続で `SERVICE skip … アプリ終了中`、アプリを開くと `SHUTDOWN cleared` | 未確認（2026-12-09 実装） |

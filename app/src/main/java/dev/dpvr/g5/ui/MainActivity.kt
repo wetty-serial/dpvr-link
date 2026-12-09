@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui
 
+import dev.dpvr.g5.service.AppShutdown
+
 import dev.dpvr.g5.g5
 
 import android.content.Intent
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppShutdown.resume(this)
         enableEdgeToEdge()
         // 回転・再生成では action を再実行しない（初回生成のときだけ受け取り、その場で消費する）
         if (savedInstanceState == null) {

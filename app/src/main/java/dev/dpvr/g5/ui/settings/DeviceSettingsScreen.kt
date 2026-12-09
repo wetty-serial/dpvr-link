@@ -1,5 +1,7 @@
 package dev.dpvr.g5.ui.settings
 
+import dev.dpvr.g5.service.AppShutdown
+
 import dev.dpvr.g5.g5
 
 import android.annotation.SuppressLint
@@ -84,6 +86,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     val liveStream by live.stream.collectAsStateWithLifecycle()
     var showCameraStop by rememberSaveable { mutableStateOf(false) }
     var showReboot by rememberSaveable { mutableStateOf(false) }
+    var showShutdown by rememberSaveable { mutableStateOf(false) }
     var capInfo by remember { mutableStateOf<CapInfo?>(null) }
     val repository = remember { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsStateWithLifecycle()
@@ -142,6 +145,13 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
                 context.getString(if (ok) R.string.settings_reboot_done else R.string.settings_camera_stop_failed),
             )
         }
+    }
+
+    // アプリの終了: カメラ停止 → 切断 → 常駐停止 → 画面を閉じる。次に開くまで自動接続しない
+    fun shutdown() {
+        showShutdown = false
+        AppShutdown.shutdown(context)
+        context.findActivity()?.finishAndRemoveTask()
     }
 
     fun associate() {
@@ -322,6 +332,17 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
                 },
             )
         }
+        item {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_shutdown)) },
+                supportingContent = { Text(stringResource(R.string.settings_shutdown_hint)) },
+                trailingContent = {
+                    FilledTonalButton(onClick = { showShutdown = true }) {
+                        Text(stringResource(R.string.settings_shutdown))
+                    }
+                },
+            )
+        }
     }
 
     capInfo?.let { c ->
@@ -345,6 +366,20 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
             },
             dismissButton = {
                 TextButton(onClick = { showReboot = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+
+    if (showShutdown) {
+        AlertDialog(
+            onDismissRequest = { showShutdown = false },
+            title = { Text(stringResource(R.string.settings_shutdown)) },
+            text = { Text(stringResource(R.string.settings_shutdown_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { shutdown() }) { Text(stringResource(R.string.settings_shutdown)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShutdown = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

@@ -64,6 +64,10 @@ class G5ConnectionService : Service() {
          * 起動前に確認し、満たさなければ起動しない。
          */
         fun start(ctx: Context, why: String) {
+            if (AppShutdown.isStopped(ctx)) {
+                G5Log.i("SERVICE skip why=$why: アプリ終了中（次に開くまで起動しない）")
+                return
+            }
             if (!hasBluetoothConnect(ctx)) {
                 G5Log.i("SERVICE skip why=$why: BLUETOOTH_CONNECT 未付与")
                 return
