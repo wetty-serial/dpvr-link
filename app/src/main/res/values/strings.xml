@@ -427,4 +427,32 @@
     <string name="settings_input_key_event">キー%1$d %2$s</string>
     <string name="settings_input_key_down">押下</string>
     <string name="settings_input_key_up">離上</string>
+
+    <!-- 自動撮影（設計 §5.3） -->
+    <string name="auto_capture_title">自動撮影</string>
+    <string name="auto_capture_mode_photo">間隔写真</string>
+    <string name="auto_capture_mode_video">間隔動画</string>
+    <string name="auto_capture_mode_infinite">無限録画</string>
+    <string name="auto_capture_interval">間隔</string>
+    <string name="auto_capture_clip_length">クリップ長</string>
+    <string name="auto_capture_total_duration">合計時間</string>
+    <string name="auto_capture_unlimited">無制限</string>
+    <string name="auto_capture_stop">停止</string>
+    <string name="auto_capture_caution">電池 約 2%%/分・保存領域 約 3.8GB・電池 20%% で自動停止</string>
+    <string name="auto_capture_count_photos">%1$d枚</string>
+    <string name="auto_capture_count_clips">%1$d本</string>
+    <string name="auto_capture_chip">自動撮影・%1$s %2$s・%3$s</string>
+    <string name="auto_capture_running_status">%1$s・%2$s・%3$s</string>
+    <string name="auto_capture_notification_running">自動撮影・%1$s・%2$s・%3$s</string>
+    <string name="auto_capture_paused_transfer">転送中一時停止</string>
+    <string name="auto_capture_waiting_reconnect">再接続待機</string>
+    <string name="auto_capture_stop_battery_low">電池不足</string>
+    <string name="auto_capture_stop_reconnect_timeout">再接続失敗</string>
+    <string name="auto_capture_stop_video_start_failed">録画開始失敗</string>
+    <string name="auto_capture_stop_live_active">ライブ実行中</string>
+    <string name="auto_capture_stop_total_duration">合計時間到達</string>
+    <string name="auto_capture_stop_unsupported">非対応</string>
+    <string name="auto_capture_error_already_active">自動撮影実行中</string>
+    <string name="auto_capture_error_failed">開始不可</string>
+    <string name="auto_capture_record_length_confirm">録画長を %1$s に設定して開始しますか（本体の手動録画にも反映）</string>
 </resources>

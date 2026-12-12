@@ -46,6 +46,7 @@ class G5ConnectionService : Service() {
         private const val CH = "g5"
         private const val FGS_ID = 1
         const val ACTION_MIC = "dev.dpvr.g5.MIC"
+        const val ACTION_AUTO_CAPTURE_STOP = "dev.dpvr.g5.AUTO_CAPTURE_STOP"
 
         @Volatile private var instance: G5ConnectionService? = null
 
@@ -163,8 +164,9 @@ class G5ConnectionService : Service() {
         }
         // 自動同期（充電開始・未装着継続）と、保存先フォルダへの未複製分の複製
         dev.dpvr.g5.wifi.AutoSync.start(this, scope)
-        // 自動撮影スケジューラ（間隔写真・間隔動画・無限録画）
+        // 自動撮影スケジューラ（間隔写真・間隔動画・無限録画）と常駐通知
         dev.dpvr.g5.core.AutoCaptureController.start(this, scope)
+        dev.dpvr.g5.core.AutoCaptureNotifier.start(this, scope)
         scope.launch {
             val tree = SettingsRepository.get(this@G5ConnectionService).current().exportTreeUri
             if (tree.isNotEmpty()) dev.dpvr.g5.wifi.MediaExport.copyLibraryAsync(this@G5ConnectionService, tree)
@@ -172,6 +174,10 @@ class G5ConnectionService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        if (i?.action == ACTION_AUTO_CAPTURE_STOP) {
+            dev.dpvr.g5.core.AutoCaptureController.stop()
+            if (foreground) return START_STICKY
+        }
         val wantMic = i?.action == ACTION_MIC && hasRecordAudio(this)
         if (wantMic) recordMicActive = true
         // FGS を開始できなければ 5 秒後に OS が強制終了するので、ここで降りる
