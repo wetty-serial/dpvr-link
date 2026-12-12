@@ -201,7 +201,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     var asked by rememberSaveable { mutableStateOf(false) }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     var showAutoCapture by rememberSaveable { mutableStateOf(false) }
-    var showAudioCapturePopup by rememberSaveable { mutableStateOf(false) }
+    var autoCaptureInitialMode by rememberSaveable { mutableStateOf(AutoCaptureMode.PHOTO_INTERVAL) }
     var lastAutoCaptureMode by rememberSaveable { mutableStateOf(AutoCaptureMode.PHOTO_INTERVAL) }
     // ON_RESUME のたびに進め、権限・機器名・関連付けを読み直す（§1.2-8 / U7-②）
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -286,8 +286,10 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
         },
         onToggleVideo = { CaptureController.toggleVideo() },
         onToggleAudio = { CaptureController.toggleAudioRec() },
-        onOpenAutoCapture = { showAutoCapture = true },
-        onOpenAudioCapturePopup = { showAudioCapturePopup = true },
+        onOpenAutoCapture = { mode ->
+            autoCaptureInitialMode = mode
+            showAutoCapture = true
+        },
         modifier = modifier,
     )
     if (showPairing) {
@@ -302,7 +304,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     if (showAutoCapture) {
         AutoCaptureDialog(
             state = autoCapture,
-            initialMode = lastAutoCaptureMode,
+            initialMode = autoCaptureInitialMode,
             settings = appSettings,
             currentRecordSec = caps.recordSec,
             onDismiss = { showAutoCapture = false },
@@ -341,17 +343,6 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             },
         )
     }
-    if (showAudioCapturePopup) {
-        AudioCapturePopup(
-            recording = capture.audio,
-            transferActive = transferActive,
-            onDismiss = { showAudioCapturePopup = false },
-            onStartStop = {
-                CaptureController.toggleAudioRec()
-                showAudioCapturePopup = false
-            },
-        )
-    }
 }
 
 /** 状態を受け取るホーム本体（スクリーンショット用に状態と副作用を分離）。 */
@@ -364,7 +355,7 @@ internal fun HomeContent(
     onTakePhoto: () -> Unit,
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
-    onOpenAutoCapture: () -> Unit = {},
+    onOpenAutoCapture: (AutoCaptureMode) -> Unit = {},
     onOpenAudioCapturePopup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -408,7 +399,6 @@ internal fun HomeContent(
                     onToggleVideo = onToggleVideo,
                     onToggleAudio = onToggleAudio,
                     onOpenAutoCapture = onOpenAutoCapture,
-                    onOpenAudioCapturePopup = onOpenAudioCapturePopup,
                 )
             }
         }
@@ -560,8 +550,7 @@ private fun CapturePanel(
     onTakePhoto: () -> Unit,
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
-    onOpenAutoCapture: () -> Unit,
-    onOpenAudioCapturePopup: () -> Unit = onOpenAutoCapture,
+    onOpenAutoCapture: (AutoCaptureMode) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -590,7 +579,7 @@ private fun CapturePanel(
                         text = stringResource(R.string.auto_capture_chip, modeText, countText, elapsedText),
                         container = MaterialTheme.colorScheme.errorContainer,
                         content = MaterialTheme.colorScheme.onErrorContainer,
-                        onClick = onOpenAutoCapture,
+                        onClick = { onOpenAutoCapture(activeMode) },
                     )
                 }
                 if (transferActive) {
@@ -610,7 +599,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "photo",
                         onClick = { tap(onTakePhoto) },
-                        onLongClick = { tap(onOpenAutoCapture) },
+                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.PHOTO_INTERVAL) } },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -622,7 +611,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "video",
                         onClick = { tap(onToggleVideo) },
-                        onLongClick = { tap(onOpenAutoCapture) },
+                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.VIDEO_INTERVAL) } },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -634,7 +623,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "audio",
                         onClick = { tap(onToggleAudio) },
-                        onLongClick = { tap(onOpenAudioCapturePopup) },
+                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_VIDEO) } },
                         modifier = Modifier.weight(1f),
                     )
                 }
