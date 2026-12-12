@@ -146,7 +146,7 @@ object AutoCaptureNotifier {
 
 internal fun autoCaptureModeLabelRes(mode: AutoCaptureMode): Int = when (mode) {
     AutoCaptureMode.PHOTO_INTERVAL -> R.string.auto_capture_mode_photo
-    AutoCaptureMode.VIDEO_INTERVAL -> R.string.auto_capture_mode_video
+    AutoCaptureMode.CONTINUOUS_VIDEO -> R.string.auto_capture_mode_continuous
     AutoCaptureMode.INFINITE_VIDEO -> R.string.auto_capture_mode_infinite
 }
 
@@ -176,6 +176,6 @@ internal fun formatAutoCaptureElapsed(elapsedSec: Int): String {
 internal fun formatAutoCaptureCount(c: Context, mode: AutoCaptureMode, count: Int): String =
     when (mode) {
         AutoCaptureMode.PHOTO_INTERVAL -> c.getString(R.string.auto_capture_count_photos, count)
-        AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureMode.INFINITE_VIDEO ->
+        AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureMode.INFINITE_VIDEO ->
             c.getString(R.string.auto_capture_count_clips, count)
     }

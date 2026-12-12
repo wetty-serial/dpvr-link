@@ -431,7 +431,7 @@
     <!-- 自動撮影（設計 §5.3） -->
     <string name="auto_capture_title">自動撮影</string>
     <string name="auto_capture_mode_photo">間隔写真</string>
-    <string name="auto_capture_mode_video">間隔動画</string>
+    <string name="auto_capture_mode_continuous">連続動画</string>
     <string name="auto_capture_mode_infinite">無限録画</string>
     <string name="auto_capture_interval">間隔</string>
     <string name="auto_capture_clip_length">クリップ長</string>

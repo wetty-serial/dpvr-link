@@ -324,7 +324,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
                         when (mode) {
                             AutoCaptureMode.PHOTO_INTERVAL ->
                                 settingsRepo.setAutoPhotoIntervalSec(params.intervalSec)
-                            AutoCaptureMode.VIDEO_INTERVAL -> {
+                            AutoCaptureMode.CONTINUOUS_VIDEO -> {
                                 settingsRepo.setAutoVideoIntervalSec(params.intervalSec)
                                 settingsRepo.setAutoVideoClipSec(params.clipSec)
                             }
@@ -611,7 +611,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "video",
                         onClick = { tap(onToggleVideo) },
-                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.VIDEO_INTERVAL) } },
+                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.CONTINUOUS_VIDEO) } },
                         modifier = Modifier.weight(1f),
                     )
                 }

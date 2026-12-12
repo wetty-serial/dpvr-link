@@ -126,11 +126,11 @@ class AutoCaptureControllerTest {
     }
 
     @Test
-    fun videoIntervalCycleViaCaptureState() = runTest {
+    fun continuousVideoCycleViaCaptureState() = runTest {
         val gw = FakeGateway()
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 120, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 0, clipSec = 60)))
         runCurrent()
         assertEquals(listOf(true), gw.videoCommands)
         assertEquals(0, eng.state.value.count)
@@ -140,16 +140,7 @@ class AutoCaptureControllerTest {
         gw.capture.value = CaptureState(video = false)
         runCurrent()
         assertEquals(1, eng.state.value.count)
-        assertEquals(listOf(true), gw.videoCommands)
-
-        // 120 秒の間隔待ちの間は開始しない
-        advanceTimeBy(119_000)
-        runCurrent()
-        assertEquals(listOf(true), gw.videoCommands)
-
-        // 120 秒経過で 2 本目を開始
-        advanceTimeBy(1_000)
-        runCurrent()
+        // 連続動画: 間隔なしですぐ次クリップ開始
         assertEquals(listOf(true, true), gw.videoCommands)
 
         eng.stop()
@@ -166,22 +157,18 @@ class AutoCaptureControllerTest {
         }
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 10, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 0, clipSec = 60)))
         runCurrent()
         assertEquals(listOf(true), gw.videoCommands)
 
-        // 1 本目: 0x45 Action(video=false) で終了検知
+        // 1 本目: 0x45 Action(video=false) で終了検知 → すぐ次クリップ開始
         advanceTimeBy(30_000)
         gw.events.tryEmit(G5Event.Action(actionState(video = false)))
         runCurrent()
         assertEquals(1, eng.state.value.count)
-
-        // 10 秒後に 2 本目開始
-        advanceTimeBy(10_000)
-        runCurrent()
         assertEquals(listOf(true, true), gw.videoCommands)
 
-        // 2 本目: 0x24 通知（VIDEO_STOP）で終了検知
+        // 2 本目: 0x24 通知（VIDEO_STOP）で終了検知 → すぐ次クリップ開始
         advanceTimeBy(20_000)
         gw.events.tryEmit(G5Event.Other(G5Commands.VIDEO_STOP, byteArrayOf(0x00)))
         runCurrent()
@@ -189,11 +176,11 @@ class AutoCaptureControllerTest {
     }
 
     @Test
-    fun videoIntervalTimeoutSendsVideoStopSafely() = runTest {
+    fun continuousVideoTimeoutSendsVideoStopSafely() = runTest {
         val gw = FakeGateway()
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 0, clipSec = 60)))
         runCurrent()
         assertEquals(listOf(true), gw.videoCommands)
 
@@ -202,16 +189,11 @@ class AutoCaptureControllerTest {
         runCurrent()
         assertEquals(listOf(true), gw.videoCommands)
 
-        // 90s 到達で安全のため video(false) を送って 1 本完了とする
+        // 90s 到達で安全のため video(false) を送って 1 本完了 → すぐ次クリップ開始
         advanceTimeBy(1_000)
         runCurrent()
-        assertEquals(listOf(true, false), gw.videoCommands)
-        assertEquals(1, eng.state.value.count)
-
-        // さらに 60s 待機後に次のサイクルへ
-        advanceTimeBy(60_000)
-        runCurrent()
         assertEquals(listOf(true, false, true), gw.videoCommands)
+        assertEquals(1, eng.state.value.count)
     }
 
     @Test
@@ -274,7 +256,7 @@ class AutoCaptureControllerTest {
         val gw = FakeGateway(initialBattery = Battery(percent = 25, charging = false))
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
         runCurrent()
         assertEquals(listOf(true), gw.videoCommands)
 
@@ -458,7 +440,7 @@ class AutoCaptureControllerTest {
         gw.autoConfirmVideoStart = false
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
         runCurrent()
         // 初回送信
         assertEquals(1, gw.videoCommands.size)
@@ -496,7 +478,7 @@ class AutoCaptureControllerTest {
         }
         val eng = engine(gw)
 
-        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
         runCurrent()
         assertEquals(1, gw.videoCommands.size)
 
@@ -547,7 +529,7 @@ class AutoCaptureControllerTest {
         runCurrent()
 
         // 実行中の他モード・同モードはいずれも上書きせず拒否
-        assertFalse(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 300, clipSec = 60)))
+        assertFalse(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 300, clipSec = 60)))
         assertFalse(eng.start(AutoCaptureMode.INFINITE_VIDEO, AutoCaptureParams(totalSec = 600)))
         assertFalse(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 10)))
 

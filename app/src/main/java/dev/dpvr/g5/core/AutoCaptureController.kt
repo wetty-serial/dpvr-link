@@ -37,7 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 自動撮影の 3 モード（排他）。 */
 enum class AutoCaptureMode {
     PHOTO_INTERVAL,
-    VIDEO_INTERVAL,
+    CONTINUOUS_VIDEO,
     INFINITE_VIDEO,
 }
 
@@ -187,7 +187,7 @@ class AutoCaptureEngine(
             val caps = gateway.capabilities.value
             val supported = when (mode) {
                 AutoCaptureMode.PHOTO_INTERVAL -> caps.hasCamera
-                AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureMode.INFINITE_VIDEO -> caps.hasVideo
+                AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureMode.INFINITE_VIDEO -> caps.hasVideo
             }
             if (!supported) {
                 log("start refused: unsupported mode=$mode")
@@ -333,7 +333,7 @@ class AutoCaptureEngine(
         // メインループ
         when (mode) {
             AutoCaptureMode.PHOTO_INTERVAL -> runPhotoInterval(token, params)
-            AutoCaptureMode.VIDEO_INTERVAL -> runVideoInterval(token, params)
+            AutoCaptureMode.CONTINUOUS_VIDEO -> runContinuousVideo(token, params)
             AutoCaptureMode.INFINITE_VIDEO -> runInfiniteVideo(token, params, startedAtMs)
         }
     }
@@ -357,8 +357,8 @@ class AutoCaptureEngine(
         }
     }
 
-    private suspend fun runVideoInterval(token: Long, params: AutoCaptureParams) {
-        val intervalMs = params.intervalSec * 1_000L
+    /** 連続動画: クリップ長だけスライダーで、間隔は常に 0（終了後すぐ次クリップ）。 */
+    private suspend fun runContinuousVideo(token: Long, params: AutoCaptureParams) {
         while (isSessionCurrent(token)) {
             waitUntilReady()
             if (!isSessionCurrent(token)) return
@@ -372,8 +372,8 @@ class AutoCaptureEngine(
             }
             awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = null)
             val n = incrementCount(token)
-            log("video clip #$n finished")
-            delay(intervalMs)
+            log("continuous clip #$n finished")
+            // 間隔なし: すぐ次のクリップへ（waitUntilReady が接続を待つ）
         }
     }
 

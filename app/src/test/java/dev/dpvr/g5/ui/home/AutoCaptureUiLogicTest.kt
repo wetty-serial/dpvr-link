@@ -38,10 +38,10 @@ class AutoCaptureUiLogicTest {
 
     @Test
     fun requiredRecordLengthSec_triggersOnlyWhenVideoIntervalExceedsCurrent() {
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 60, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 30, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = null))
+        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = 60))
+        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 60, currentRecordSec = 60))
+        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 30, currentRecordSec = 60))
+        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = null))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.PHOTO_INTERVAL, clipSec = 180, currentRecordSec = 60))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.INFINITE_VIDEO, clipSec = 180, currentRecordSec = 60))
     }
@@ -74,7 +74,7 @@ class AutoCaptureUiLogicTest {
         assertEquals(R.string.auto_capture_stop_unsupported, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.UNSUPPORTED))
 
         assertEquals(R.string.auto_capture_mode_photo, autoCaptureModeLabelRes(AutoCaptureMode.PHOTO_INTERVAL))
-        assertEquals(R.string.auto_capture_mode_video, autoCaptureModeLabelRes(AutoCaptureMode.VIDEO_INTERVAL))
+        assertEquals(R.string.auto_capture_mode_continuous, autoCaptureModeLabelRes(AutoCaptureMode.CONTINUOUS_VIDEO))
         assertEquals(R.string.auto_capture_mode_infinite, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_VIDEO))
     }
 
