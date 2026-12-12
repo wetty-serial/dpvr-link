@@ -30,6 +30,10 @@ adb -s $S install -r app/build/outputs/apk/debug/app-debug.apk   # 入れ直す�
 | mic `--ei sec 5` | グラスのマイクを SCO で録り /sdcard/Android/data/dev.dpvr.g5/files/mic-*.wav（adb pull 可）に保存、RMS をログ（BLE コマンドは送らない） |
 | files / wifistop | **操作系**。Wi-Fi Direct で一覧+全 DL（/sdcard/Android/data/dev.dpvr.g5/files/g5files/）/ 0x44 30 01 と切断。**画面オン・アプリ前面で実行** |
 | photo `--ei mode 0x30\|0x31` | **操作系**。撮影 0x22。0x31 は HD 画像を aa15 で受けて files/aa15-*.jpg に保存。予告してから使う |
+| shot30 | **操作系**。photo mode 0x30 の別名（2026-12-12 自動撮影検証用） |
+| recloop `--ei sec N` / glassrec | **操作系**。0x23 で録画開始、N 秒後（別経路では 5 秒後）に 0x24 で停止。自動撮影の録画周期検証用 |
+| reclen `--ei sec N` | 0x02 で録画長（秒）を設定。アプリ起動後も有効 |
+| recmax | 0x02=3600 を設定後 0.5 秒で 0x48 を照会（録画長反映の確認用） |
 
 ログの読み方: `READY`=通知有効化まで完了、`RX cmd=0x.. 名前 data=..`=復号済み応答、`RAW aa15 ..`=画像データ、`STATE 0/2`=切断/接続、`SERVICE start why=..`=常駐の起動理由、`PRESENCE`=CDM 存在通知、`CDM ..`=関連付け、`PROBE ..`=入力プローブの生ログ。
 
@@ -50,3 +54,7 @@ adb -s $S install -r app/build/outputs/apk/debug/app-debug.apk   # 入れ直す�
 | グラス電源断・圏外 | 持ち主が電源 OFF→ON | STATE 0 → STATE 2 → READY | 合格 2026-12-07（電池切れ→電源 ON で ACL_CONNECTED → SERVICE start why=acl → 0.4 秒で READY） |
 | op 間のタイムアウト | 入れ直し → op status / query 0x48 | 書込完了ごとに opTimeout を消すので `ERR op timeout` が出ない | 未確認（2026-12-09 修正。ワイヤレスデバッグ OFF で実機未導入） |
 | アプリ終了 | 設定 > 機器 > 終了 | `SHUTDOWN start` → `WIFI powerDownCamera` → `SHUTDOWN done`、`SERVICE destroy`。ACL 再接続で `SERVICE skip … アプリ終了中`、アプリを開くと `SHUTDOWN cleared` | 未確認（2026-12-09 実装） |
+| 撮影 0x22 0x30（自動撮影） | 予告 → op shot30 を 10 秒間隔 3 連発 | 毎回 0x45 byte0=01→00、0x42 +1、FILE_COUNT 増加 | 合格 2026-12-12（充電中 27〜31% で FILE_COUNT 19→22、3 連発全て成功。14% では 2 発目以降無応答 = グラス側の低電量プロテクション。3000×4000 でグラス内保存） |
+| 動画 0x23/0x24（自動撮影） | 予告 → op glassrec --ei sec 5 → 停止確認 | 0x23→01+0x45 byte2=01、0x24→00+byte2=00、0x42 +1 | 合格 2026-12-12（アプリ送信の開始/停止が往復で確認。14% では 0x23 無応答） |
+| 録画長 0x02 | 予告 → op reclen --ei sec 20 → 発火して自動停止 | 設定値エコー（20→`00 14`）、自動停止 0x02=20→byte2=00 | 合格 2026-12-12（設定→発火→約 22 秒で自動停止。3600 は `0E 10` で受理のみ、60 分の通し録画は未実施） |
+| 循環録画（上書き） | 約 50 分（3.8GB・9.8Mbps 想定）録り続けて oldest 上書きか確認 | 容量到達後も録画が続く | 未確認（BLE から容量が読めないためアプリ側は開始時警告のみ） |
