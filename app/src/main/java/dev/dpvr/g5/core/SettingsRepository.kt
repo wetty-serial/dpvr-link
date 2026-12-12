@@ -54,6 +54,14 @@ data class Settings(
     val autoSyncVideos: Boolean = true,
     /** 取得・録画したメディアを複製する SAF フォルダ（ツリー URI）。空なら複製しない。 */
     val exportTreeUri: String = "",
+    /** 自動撮影（間隔写真）の間隔（秒）。 */
+    val autoPhotoIntervalSec: Int = 60,
+    /** 自動撮影（間隔動画）の間隔（秒）。 */
+    val autoVideoIntervalSec: Int = 300,
+    /** 自動撮影（間隔動画）の 1 本の長さ（秒）。 */
+    val autoVideoClipSec: Int = 60,
+    /** 自動撮影（無限録画）の合計時間（秒、0 = 無制限）。 */
+    val autoInfiniteTotalSec: Int = 0,
 )
 
 /**
@@ -111,6 +119,14 @@ class SettingsRepository private constructor(context: Context) {
 
     suspend fun setExportTreeUri(uri: String) = store.edit { it[Keys.EXPORT_TREE_URI] = uri }
 
+    suspend fun setAutoPhotoIntervalSec(sec: Int) = store.edit { it[Keys.AUTO_PHOTO_INTERVAL_SEC] = sec }
+
+    suspend fun setAutoVideoIntervalSec(sec: Int) = store.edit { it[Keys.AUTO_VIDEO_INTERVAL_SEC] = sec }
+
+    suspend fun setAutoVideoClipSec(sec: Int) = store.edit { it[Keys.AUTO_VIDEO_CLIP_SEC] = sec }
+
+    suspend fun setAutoInfiniteTotalSec(sec: Int) = store.edit { it[Keys.AUTO_INFINITE_TOTAL_SEC] = sec }
+
     /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
     suspend fun setAction(input: String, action: GlassAction) = store.edit { prefs ->
         prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
@@ -132,6 +148,10 @@ class SettingsRepository private constructor(context: Context) {
         autoSyncPhotos = this[Keys.AUTO_SYNC_PHOTOS] ?: true,
         autoSyncVideos = this[Keys.AUTO_SYNC_VIDEOS] ?: true,
         exportTreeUri = this[Keys.EXPORT_TREE_URI].orEmpty(),
+        autoPhotoIntervalSec = this[Keys.AUTO_PHOTO_INTERVAL_SEC] ?: 60,
+        autoVideoIntervalSec = this[Keys.AUTO_VIDEO_INTERVAL_SEC] ?: 300,
+        autoVideoClipSec = this[Keys.AUTO_VIDEO_CLIP_SEC] ?: 60,
+        autoInfiniteTotalSec = this[Keys.AUTO_INFINITE_TOTAL_SEC] ?: 0,
     )
 
     private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
@@ -160,6 +180,10 @@ class SettingsRepository private constructor(context: Context) {
         val AUTO_SYNC_PHOTOS = booleanPreferencesKey("auto_sync_photos")
         val AUTO_SYNC_VIDEOS = booleanPreferencesKey("auto_sync_videos")
         val EXPORT_TREE_URI = stringPreferencesKey("export_tree_uri")
+        val AUTO_PHOTO_INTERVAL_SEC = intPreferencesKey("auto_photo_interval_sec")
+        val AUTO_VIDEO_INTERVAL_SEC = intPreferencesKey("auto_video_interval_sec")
+        val AUTO_VIDEO_CLIP_SEC = intPreferencesKey("auto_video_clip_sec")
+        val AUTO_INFINITE_TOTAL_SEC = intPreferencesKey("auto_infinite_total_sec")
     }
 
     @Serializable

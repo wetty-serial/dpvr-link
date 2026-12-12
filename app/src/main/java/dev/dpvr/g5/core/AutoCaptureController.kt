@@ -1,0 +1,762 @@
+package dev.dpvr.g5.core
+
+import android.content.Context
+import dev.dpvr.g5.input.InputEvents
+import dev.dpvr.g5.stream.LiveController
+import dev.dpvr.g5.stream.LiveRecorder
+import dev.dpvr.g5.stream.LiveStreamer
+import io.github.wettyserial.g5.G5
+import io.github.wettyserial.g5.G5Client
+import io.github.wettyserial.g5.G5Event
+import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.rtsp.G5RtspClient
+import io.github.wettyserial.g5.state.Battery
+import io.github.wettyserial.g5.state.Capabilities
+import io.github.wettyserial.g5.state.CaptureState
+import io.github.wettyserial.g5.state.ConnectionState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 自動撮影の 3 モード（排他）。 */
+enum class AutoCaptureMode {
+    PHOTO_INTERVAL,
+    VIDEO_INTERVAL,
+    INFINITE_VIDEO,
+}
+
+/** 自動撮影のフェーズ。UI や通知はこの状態を読むだけにする。 */
+enum class AutoCapturePhase {
+    /** 停止中（初期状態または手動停止後）。 */
+    IDLE,
+    /** 実行中。 */
+    RUNNING,
+    /** Wi-Fi 転送中のため一時停止中（転送終了で自動再開）。 */
+    PAUSED_TRANSFER,
+    /** BLE 切断のため待機中（5 分以内に READY 復帰で自動再開）。 */
+    WAITING_RECONNECT,
+    /** 終了理由付きで自動停止した状態。 */
+    STOPPED,
+}
+
+/** 自動撮影が停止した理由。 */
+enum class AutoCaptureStopReason {
+    USER,
+    BATTERY_LOW,
+    RECONNECT_TIMEOUT,
+    VIDEO_START_FAILED,
+    LIVE_ACTIVE,
+    TOTAL_DURATION_REACHED,
+    UNSUPPORTED,
+}
+
+/** モードごとのパラメータ。 */
+data class AutoCaptureParams(
+    /** 間隔写真・間隔動画の間隔（秒）。 */
+    val intervalSec: Int = 60,
+    /** 間隔動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
+    val clipSec: Int = 60,
+    /** 無限録画の合計時間（秒、0 = 無制限）。 */
+    val totalSec: Int = 0,
+) {
+    internal fun sanitized(): AutoCaptureParams = copy(
+        intervalSec = intervalSec.coerceAtLeast(1),
+        clipSec = clipSec.coerceAtLeast(1),
+        totalSec = totalSec.coerceAtLeast(0),
+    )
+}
+
+/** 自動撮影の公開状態（UI・通知向け読み取り専用スナップショット）。 */
+data class AutoCaptureState(
+    val mode: AutoCaptureMode? = null,
+    val phase: AutoCapturePhase = AutoCapturePhase.IDLE,
+    val params: AutoCaptureParams = AutoCaptureParams(),
+    val startedAtMs: Long = 0L,
+    /** 間隔写真: ショット数 / 間隔動画・無限録画: 完了したクリップ本数。 */
+    val count: Int = 0,
+    val stopReason: AutoCaptureStopReason? = null,
+    val lastError: String? = null,
+) {
+    val isActive: Boolean
+        get() = phase == AutoCapturePhase.RUNNING ||
+            phase == AutoCapturePhase.PAUSED_TRANSFER ||
+            phase == AutoCapturePhase.WAITING_RECONNECT
+}
+
+/**
+ * [AutoCaptureEngine] がグラス状態・コマンド送信・ライブ状態にアクセスするための抽象口。
+ * Android 非依存に保つことで、単体テストで fake に差し替えられる。
+ */
+interface AutoCaptureGateway {
+    val connection: StateFlow<ConnectionState>
+    val capabilities: StateFlow<Capabilities>
+    val battery: StateFlow<Battery?>
+    val capture: StateFlow<CaptureState>
+    val wifiTransferActive: StateFlow<Boolean>
+    val liveActive: StateFlow<Boolean>
+    val events: SharedFlow<G5Event>
+
+    /**
+     * SDK の `commands.video(true)` が送信直後に楽観的に `capture.video = true` を立てる場合 true。
+     * true のとき、録画開始確認は 0x45 応答（[G5Event.Action]）で `video == true` が返ることを待つ。
+     */
+    val optimisticVideoState: Boolean get() = false
+
+    fun sendPhoto(): Boolean
+    fun sendVideo(start: Boolean): Boolean
+    fun pollOnce()
+}
+
+/**
+ * 自動撮影スケジューラの状態機械本体（Android 非依存）。
+ *
+ * - 間隔写真: READY かつカメラあり・非転送中の間、[AutoCaptureParams.intervalSec] ごとに 0x22 0x30 を送る。
+ * - 間隔動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ intervalSec 待機 → 反復。
+ * - 無限録画: 録画開始 → 終了検知 → 即座に次の録画開始を反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
+ * - ガード: 電池 20% 未満で停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
+ *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 3 モード排他。
+ */
+class AutoCaptureEngine(
+    private val scope: CoroutineScope,
+    private val gateway: AutoCaptureGateway,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val log: (String) -> Unit = { G5Log.i("AUTOCAP $it") },
+) {
+    private val lock = Any()
+    private val _state = MutableStateFlow(AutoCaptureState())
+    val state: StateFlow<AutoCaptureState> = _state.asStateFlow()
+
+    private var sessionJob: Job? = null
+    private var sessionToken: Long = 0L
+    private var recordingActive: Boolean = false
+
+    /**
+     * 自動撮影を開始する。実行中の他モードがある・ライブ中・未接続・能力不足・電池 20% 未満なら拒否して false。
+     */
+    fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
+        synchronized(lock) {
+            if (_state.value.isActive) {
+                log("start refused: already active mode=${_state.value.mode} requested=$mode")
+                return false
+            }
+            if (gateway.liveActive.value) {
+                log("start refused: live active")
+                _state.value = _state.value.copy(lastError = "live_active")
+                return false
+            }
+            if (gateway.connection.value != ConnectionState.READY) {
+                log("start refused: connection=${gateway.connection.value}")
+                _state.value = _state.value.copy(lastError = "not_ready")
+                return false
+            }
+            val caps = gateway.capabilities.value
+            val supported = when (mode) {
+                AutoCaptureMode.PHOTO_INTERVAL -> caps.hasCamera
+                AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureMode.INFINITE_VIDEO -> caps.hasVideo
+            }
+            if (!supported) {
+                log("start refused: unsupported mode=$mode")
+                _state.value = AutoCaptureState(
+                    mode = mode,
+                    phase = AutoCapturePhase.STOPPED,
+                    params = params.sanitized(),
+                    stopReason = AutoCaptureStopReason.UNSUPPORTED,
+                    lastError = "unsupported",
+                )
+                return false
+            }
+            val bat = gateway.battery.value
+            if (bat != null && bat.percent < MIN_BATTERY_PERCENT) {
+                log("start refused: battery ${bat.percent}%")
+                _state.value = AutoCaptureState(
+                    mode = mode,
+                    phase = AutoCapturePhase.STOPPED,
+                    params = params.sanitized(),
+                    stopReason = AutoCaptureStopReason.BATTERY_LOW,
+                    lastError = "battery_${bat.percent}%",
+                )
+                return false
+            }
+
+            val sanitized = params.sanitized()
+            val token = ++sessionToken
+            recordingActive = false
+            val initialPhase = if (gateway.wifiTransferActive.value) {
+                AutoCapturePhase.PAUSED_TRANSFER
+            } else {
+                AutoCapturePhase.RUNNING
+            }
+            val startedAt = nowMs()
+            _state.value = AutoCaptureState(
+                mode = mode,
+                phase = initialPhase,
+                params = sanitized,
+                startedAtMs = startedAt,
+                count = 0,
+                stopReason = null,
+                lastError = null,
+            )
+            log("start mode=$mode interval=${sanitized.intervalSec}s clip=${sanitized.clipSec}s total=${sanitized.totalSec}s")
+            sessionJob = scope.launch {
+                runSession(token, mode, sanitized, startedAt)
+            }
+            return true
+        }
+    }
+
+    /** 実行中の自動撮影を手動停止する。録画中であれば安全に停止コマンドを送る。 */
+    fun stop() {
+        val job: Job?
+        val wasRecording: Boolean
+        synchronized(lock) {
+            if (!_state.value.isActive) return
+            sessionToken++
+            job = sessionJob
+            sessionJob = null
+            wasRecording = recordingActive
+            recordingActive = false
+            _state.value = _state.value.copy(
+                phase = AutoCapturePhase.IDLE,
+                stopReason = AutoCaptureStopReason.USER,
+            )
+        }
+        if (wasRecording) {
+            trySendVideoStop("user_stop")
+        }
+        job?.cancel()
+        log("stop reason=USER")
+    }
+
+    private suspend fun runSession(
+        token: Long,
+        mode: AutoCaptureMode,
+        params: AutoCaptureParams,
+        startedAtMs: Long,
+    ) = coroutineScope {
+        // 電池 20% 未満ガード
+        launch {
+            gateway.battery.collect { b ->
+                if (b != null && b.percent < MIN_BATTERY_PERCENT) {
+                    stopWithReason(
+                        token = token,
+                        reason = AutoCaptureStopReason.BATTERY_LOW,
+                        error = "battery_${b.percent}%",
+                        stopVideo = true,
+                    )
+                }
+            }
+        }
+
+        // ライブ開始ガード（ライブに譲って停止）
+        launch {
+            gateway.liveActive.collect { live ->
+                if (live) {
+                    stopWithReason(
+                        token = token,
+                        reason = AutoCaptureStopReason.LIVE_ACTIVE,
+                        error = "live_active",
+                        stopVideo = false,
+                    )
+                }
+            }
+        }
+
+        // 切断待機（5 分で断念）と Wi-Fi 転送中の一時停止・再開
+        launch {
+            var reconnectTimer: Job? = null
+            combine(gateway.connection, gateway.wifiTransferActive) { conn, transfer ->
+                conn to transfer
+            }.distinctUntilChanged().collect { (conn, transfer) ->
+                if (conn != ConnectionState.READY) {
+                    setPhaseIfActive(token, AutoCapturePhase.WAITING_RECONNECT)
+                    if (reconnectTimer?.isActive != true) {
+                        log("disconnected: waiting reconnect up to ${RECONNECT_TIMEOUT_MS / 1_000}s")
+                        reconnectTimer = launch {
+                            delay(RECONNECT_TIMEOUT_MS)
+                            stopWithReason(
+                                token = token,
+                                reason = AutoCaptureStopReason.RECONNECT_TIMEOUT,
+                                error = "reconnect_timeout",
+                                stopVideo = false,
+                            )
+                        }
+                    }
+                } else {
+                    if (reconnectTimer != null) {
+                        reconnectTimer?.cancel()
+                        reconnectTimer = null
+                        log("reconnected: resuming")
+                    }
+                    setPhaseIfActive(
+                        token,
+                        if (transfer) AutoCapturePhase.PAUSED_TRANSFER else AutoCapturePhase.RUNNING,
+                    )
+                }
+            }
+        }
+
+        // メインループ
+        when (mode) {
+            AutoCaptureMode.PHOTO_INTERVAL -> runPhotoInterval(token, params)
+            AutoCaptureMode.VIDEO_INTERVAL -> runVideoInterval(token, params)
+            AutoCaptureMode.INFINITE_VIDEO -> runInfiniteVideo(token, params, startedAtMs)
+        }
+    }
+
+    private suspend fun runPhotoInterval(token: Long, params: AutoCaptureParams) {
+        val intervalMs = params.intervalSec * 1_000L
+        while (isSessionCurrent(token)) {
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return
+            if (!gateway.capabilities.value.hasCamera) {
+                stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_camera")
+                return
+            }
+            if (canSendPhoto() && gateway.sendPhoto()) {
+                val n = incrementCount(token)
+                log("photo #$n")
+            } else {
+                log("photo skipped: gate closed")
+            }
+            delay(intervalMs)
+        }
+    }
+
+    private suspend fun runVideoInterval(token: Long, params: AutoCaptureParams) {
+        val intervalMs = params.intervalSec * 1_000L
+        while (isSessionCurrent(token)) {
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return
+            if (!gateway.capabilities.value.hasVideo) {
+                stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_video")
+                return
+            }
+            if (!startRecordingWithRetry(token)) {
+                stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "video_start_rejected")
+                return
+            }
+            awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = null)
+            val n = incrementCount(token)
+            log("video clip #$n finished")
+            delay(intervalMs)
+        }
+    }
+
+    private suspend fun runInfiniteVideo(token: Long, params: AutoCaptureParams, startedAtMs: Long) {
+        val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
+        while (isSessionCurrent(token)) {
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            if (!gateway.capabilities.value.hasVideo) {
+                stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_video")
+                return
+            }
+            if (!startRecordingWithRetry(token)) {
+                stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "video_start_rejected")
+                return
+            }
+            val effectiveClipSec = gateway.capabilities.value.recordSec?.takeIf { it > 0 } ?: params.clipSec
+            val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
+            val endedByTotal = awaitRecordingEnd(token, clipSec = effectiveClipSec, maxDurationMs = remainingMs)
+            val n = incrementCount(token)
+            log("infinite clip #$n finished endedByTotal=$endedByTotal")
+            if (endedByTotal || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+        }
+    }
+
+    /**
+     * 録画開始を送り、10 秒以内に録画状態になったことを確認する。
+     * 拒否（0x45 で video=false または 10 秒タイムアウト）は 10 秒間隔で最大 [MAX_VIDEO_START_RETRIES] 回再試行する。
+     */
+    private suspend fun startRecordingWithRetry(token: Long): Boolean {
+        for (attempt in 0..MAX_VIDEO_START_RETRIES) {
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return false
+            if (attempt > 0) {
+                log("video start retry $attempt/$MAX_VIDEO_START_RETRIES")
+            }
+            if (attemptStartVideo()) {
+                synchronized(lock) {
+                    if (token == sessionToken) recordingActive = true
+                }
+                return true
+            }
+            log("video start rejected (${attempt + 1}/${MAX_VIDEO_START_RETRIES + 1})")
+            if (attempt < MAX_VIDEO_START_RETRIES) {
+                delay(VIDEO_START_RETRY_DELAY_MS)
+            }
+        }
+        return false
+    }
+
+    private suspend fun attemptStartVideo(): Boolean = coroutineScope {
+        val confirmed = CompletableDeferred<Boolean>()
+        val eventWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            gateway.events.collect { ev ->
+                if (ev is G5Event.Action) {
+                    confirmed.complete(ev.state.video)
+                }
+            }
+        }
+        val captureWatcher = if (!gateway.optimisticVideoState) {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                gateway.capture.collect { c ->
+                    if (c.video && gateway.connection.value == ConnectionState.READY) {
+                        confirmed.complete(true)
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+        val sent = if (canSendVideo()) gateway.sendVideo(true) else false
+        if (!sent) {
+            eventWatcher.cancel()
+            captureWatcher?.cancel()
+            return@coroutineScope false
+        }
+
+        val poller = launch {
+            delay(START_CONFIRM_POLL_MS)
+            while (isActive && !confirmed.isCompleted) {
+                if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+                delay(START_CONFIRM_POLL_MS)
+            }
+        }
+
+        val ok = withTimeoutOrNull(VIDEO_START_TIMEOUT_MS) { confirmed.await() } == true
+        eventWatcher.cancel()
+        captureWatcher?.cancel()
+        poller.cancel()
+        ok
+    }
+
+    /**
+     * 録画終了を 3 系統で待つ:
+     * 1. `capture.video` が false になる（切断リセットは無視）
+     * 2. 0x45 応答（[G5Event.Action] の video=false）または 0x24 通知（[G5Commands.VIDEO_STOP]）
+     * 3. クリップ長 + 30 秒のタイムアウト（または無限録画の合計上限）→ 安全に `video(false)` を送る
+     *
+     * @return 無限録画の合計時間上限で打ち切った場合 true
+     */
+    private suspend fun awaitRecordingEnd(
+        token: Long,
+        clipSec: Int,
+        maxDurationMs: Long?,
+    ): Boolean = coroutineScope {
+        val clipTimeoutMs = (clipSec.coerceAtLeast(1) + VIDEO_END_GRACE_SEC) * 1_000L
+        val hitTotalLimit = maxDurationMs != null && maxDurationMs <= clipTimeoutMs
+        val effectiveTimeoutMs = if (hitTotalLimit) maxDurationMs!! else clipTimeoutMs
+
+        val ended = CompletableDeferred<Unit>()
+
+        // 系統 1: capture.video が true → false に落ちる（切断時のリセットは除外）
+        val captureJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            var seenRecording = gateway.capture.value.video
+            gateway.capture.collect { c ->
+                if (c.video) {
+                    seenRecording = true
+                } else if (seenRecording && gateway.connection.value == ConnectionState.READY) {
+                    ended.complete(Unit)
+                }
+            }
+        }
+
+        // 系統 2: 0x45 の状態変化（video=false）または 0x24 通知
+        val eventJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            gateway.events.collect { ev ->
+                when (ev) {
+                    is G5Event.Action -> if (!ev.state.video) ended.complete(Unit)
+                    is G5Event.Other -> if (ev.cmd == G5Commands.VIDEO_STOP) ended.complete(Unit)
+                    else -> Unit
+                }
+            }
+        }
+
+        // 自発通知に頼らず 0x45 を定期ポーリング
+        val pollJob = launch {
+            while (isActive && !ended.isCompleted) {
+                delay(RECORD_POLL_MS)
+                if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+            }
+        }
+
+        // 切断から READY 復帰したら即 0x45 を問い合わせて録画継続有無を確かめる
+        val reconnectPollJob = launch {
+            var wasReady = gateway.connection.value == ConnectionState.READY
+            gateway.connection.collect { conn ->
+                val isReady = conn == ConnectionState.READY
+                if (isReady && !wasReady && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+                wasReady = isReady
+            }
+        }
+
+        // 系統 3: タイムアウト / 合計時間上限
+        val finishedNormally = withTimeoutOrNull(effectiveTimeoutMs) {
+            ended.await()
+            true
+        } == true
+
+        captureJob.cancel()
+        eventJob.cancel()
+        pollJob.cancel()
+        reconnectPollJob.cancel()
+
+        synchronized(lock) {
+            if (token == sessionToken) recordingActive = false
+        }
+
+        if (!finishedNormally) {
+            val why = if (hitTotalLimit) "total_duration_reached" else "timeout_${clipTimeoutMs / 1_000}s"
+            log("video end $why: send video(false)")
+            trySendVideoStop(why)
+            return@coroutineScope hitTotalLimit
+        }
+        false
+    }
+
+    private suspend fun waitUntilReady() {
+        combine(gateway.connection, gateway.wifiTransferActive) { conn, transfer ->
+            conn == ConnectionState.READY && !transfer
+        }.first { it }
+    }
+
+    private fun canSendPhoto(): Boolean =
+        gateway.connection.value == ConnectionState.READY &&
+            gateway.capabilities.value.hasCamera &&
+            !gateway.wifiTransferActive.value
+
+    private fun canSendVideo(): Boolean =
+        gateway.connection.value == ConnectionState.READY &&
+            gateway.capabilities.value.hasVideo &&
+            !gateway.wifiTransferActive.value
+
+    private fun trySendVideoStop(why: String) {
+        if (canSendVideo()) {
+            gateway.sendVideo(false)
+            log("video(false) sent why=$why")
+        } else {
+            log("video(false) skipped why=$why conn=${gateway.connection.value} transfer=${gateway.wifiTransferActive.value}")
+        }
+    }
+
+    private fun isSessionCurrent(token: Long): Boolean = synchronized(lock) {
+        token == sessionToken && _state.value.isActive
+    }
+
+    private fun setPhaseIfActive(token: Long, phase: AutoCapturePhase) {
+        synchronized(lock) {
+            if (token == sessionToken && _state.value.isActive && _state.value.phase != phase) {
+                _state.value = _state.value.copy(phase = phase)
+            }
+        }
+    }
+
+    private fun incrementCount(token: Long): Int = synchronized(lock) {
+        if (token != sessionToken) return _state.value.count
+        val next = _state.value.count + 1
+        _state.value = _state.value.copy(count = next)
+        next
+    }
+
+    private fun stopWithReason(
+        token: Long,
+        reason: AutoCaptureStopReason,
+        error: String? = null,
+        stopVideo: Boolean = false,
+    ) {
+        val job: Job?
+        val shouldStopVideo: Boolean
+        synchronized(lock) {
+            if (token != sessionToken || !_state.value.isActive) return
+            sessionToken++
+            job = sessionJob
+            sessionJob = null
+            shouldStopVideo = stopVideo && recordingActive
+            recordingActive = false
+            _state.value = _state.value.copy(
+                phase = AutoCapturePhase.STOPPED,
+                stopReason = reason,
+                lastError = error ?: _state.value.lastError,
+            )
+        }
+        if (shouldStopVideo) {
+            trySendVideoStop(reason.name.lowercase())
+        }
+        log("stop reason=$reason error=$error")
+        job?.cancel()
+    }
+
+    companion object {
+        const val MIN_BATTERY_PERCENT = 20
+        const val RECONNECT_TIMEOUT_MS = 5 * 60_000L
+        const val VIDEO_START_TIMEOUT_MS = 10_000L
+        const val VIDEO_START_RETRY_DELAY_MS = 10_000L
+        const val MAX_VIDEO_START_RETRIES = 3
+        const val VIDEO_END_GRACE_SEC = 30
+        const val START_CONFIRM_POLL_MS = 3_000L
+        const val RECORD_POLL_MS = 5_000L
+    }
+}
+
+/**
+ * 自動撮影スケジューラのプロセス内 singleton facade。
+ * [G5ConnectionService] の scope で [start] を 1 回呼んで配線し、UI・通知からは
+ * [start] / [stop] / [state] を通じて操作・購読する。
+ */
+object AutoCaptureController {
+    private val lock = Any()
+    private val _state = MutableStateFlow(AutoCaptureState())
+    val state: StateFlow<AutoCaptureState> = _state.asStateFlow()
+
+    @Volatile private var engine: AutoCaptureEngine? = null
+    private var attachedScope: CoroutineScope? = null
+
+    /** 常駐サービスの scope で 1 回だけ呼ぶ（同一 scope に対して冪等）。 */
+    fun start(ctx: Context, scope: CoroutineScope) {
+        synchronized(lock) {
+            if (attachedScope === scope && engine != null) return
+            val appCtx = ctx.applicationContext
+            val client = G5.get(appCtx)
+            val gateway = G5AutoCaptureGateway(appCtx, client, scope)
+            val newEngine = AutoCaptureEngine(scope = scope, gateway = gateway)
+            engine = newEngine
+            attachedScope = scope
+            scope.launch {
+                newEngine.state.collect { _state.value = it }
+            }
+            G5Log.i("AUTOCAP controller attached")
+        }
+    }
+
+    fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
+        val eng = engine ?: run {
+            G5Log.i("AUTOCAP start refused: controller not started")
+            return false
+        }
+        val ok = eng.start(mode, params)
+        _state.value = eng.state.value
+        return ok
+    }
+
+    fun stop() {
+        val eng = engine ?: return
+        eng.stop()
+        _state.value = eng.state.value
+    }
+}
+
+/** 実機用 [AutoCaptureGateway]。送信は [CaptureController] と同じゲートを通す。 */
+private class G5AutoCaptureGateway(
+    context: Context,
+    private val client: G5Client,
+    scope: CoroutineScope,
+) : AutoCaptureGateway {
+    private val liveController = LiveController.get(context)
+
+    override val connection: StateFlow<ConnectionState> get() = client.connection
+    override val capabilities: StateFlow<Capabilities> get() = client.capabilities
+    override val battery: StateFlow<Battery?> get() = client.battery
+    override val capture: StateFlow<CaptureState> get() = client.capture
+    override val wifiTransferActive: StateFlow<Boolean> get() = client.wifiTransferActive
+    override val events: SharedFlow<G5Event> get() = client.events
+
+    override val liveActive: StateFlow<Boolean> = combine(
+        liveController.preview,
+        liveController.stream,
+        liveController.recording,
+    ) { p, s, r ->
+        isLiveActive(p, s, r)
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = isLiveActive(
+            liveController.preview.value,
+            liveController.stream.value,
+            liveController.recording.value,
+        ),
+    )
+
+    override val optimisticVideoState: Boolean = true
+
+    override fun sendPhoto(): Boolean {
+        if (client.connection.value != ConnectionState.READY) {
+            G5Log.i("AUTOCAP photo blocked: ${client.connection.value}")
+            return false
+        }
+        if (!client.capabilities.value.hasCamera) {
+            G5Log.i("AUTOCAP photo blocked: no camera")
+            return false
+        }
+        if (client.wifiTransferActive.value) {
+            G5Log.i("AUTOCAP photo blocked: wifi transfer")
+            return false
+        }
+        return CaptureController.takePhoto()
+    }
+
+    override fun sendVideo(start: Boolean): Boolean {
+        if (client.connection.value != ConnectionState.READY) {
+            G5Log.i("AUTOCAP video blocked: ${client.connection.value}")
+            return false
+        }
+        if (!client.capabilities.value.hasVideo) {
+            G5Log.i("AUTOCAP video blocked: no video")
+            return false
+        }
+        if (client.wifiTransferActive.value) {
+            G5Log.i("AUTOCAP video blocked: wifi transfer")
+            return false
+        }
+        InputEvents.noteAppCommand(if (start) G5Commands.VIDEO_START else G5Commands.VIDEO_STOP)
+        client.commands.video(start)
+        return true
+    }
+
+    override fun pollOnce() = client.pollOnce()
+
+    private fun isLiveActive(
+        preview: G5RtspClient.State,
+        stream: LiveStreamer.State,
+        recording: LiveRecorder.State,
+    ): Boolean =
+        preview is G5RtspClient.State.Connecting ||
+            preview is G5RtspClient.State.Playing ||
+            stream is LiveStreamer.State.Connecting ||
+            stream is LiveStreamer.State.Live ||
+            recording is LiveRecorder.State.Recording
+}

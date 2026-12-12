@@ -98,6 +98,29 @@ class G5AdbReceiver : BroadcastReceiver() {
             "timesync" -> g5.commands.syncTime()
             // グラス録画 1 本の長さ: --ei sec 600
             "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
+            // 自動撮影検証: 0x22 0x30（撮影・保存）を 1 回送る
+            "shot30" -> g5.commands.photo(sendToPhone = false)
+            // 自動撮影検証: 録画開始 → N 秒待つ → 録画停止（--ei sec N）
+            "recloop" -> {
+                val sec = i.getIntExtra("sec", 10).coerceIn(1, 3600)
+                G5Log.i("ADB recloop start sec=$sec")
+                g5.commands.video(start = true)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    {
+                        G5Log.i("ADB recloop stop")
+                        g5.commands.video(start = false)
+                    },
+                    sec * 1000L,
+                )
+            }
+            // 自動撮影検証: 録画長 0x02 に 3600 を送り、続けて 0x48（スイッチ状態）を問い合わせる
+            "recmax" -> {
+                g5.commands.dangerous.recordLength(3600)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { g5.commands.query(G5Commands.SWITCH_QUERY) },
+                    500L,
+                )
+            }
             // ライブ中（P2P 接続中）にグラスの HTTP コマンドを 1 つ送る: --es q "cmd=3014"。
             // 設定変更（2014 等）は利用者の許可を得てから。3007/3010/3011/3013/5001 は拒否
             "http" -> {
