@@ -16,6 +16,7 @@ import dev.dpvr.g5.core.AutoCaptureMode
 import dev.dpvr.g5.core.AutoCaptureParams
 import dev.dpvr.g5.core.AutoCapturePhase
 import dev.dpvr.g5.core.AutoCaptureState
+import dev.dpvr.g5.ui.home.AUTO_CAPTURE_BATTERY_STEPS
 import dev.dpvr.g5.ui.home.AUTO_CAPTURE_CLIP_STEPS
 import dev.dpvr.g5.ui.home.AUTO_CAPTURE_INTERVAL_STEPS
 import dev.dpvr.g5.ui.home.AUTO_CAPTURE_TOTAL_STEPS
@@ -81,11 +82,13 @@ class ScreenshotAutoCaptureTest {
             videoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 300),
             videoClipIdx = nearestStepIndex(AUTO_CAPTURE_CLIP_STEPS, 60),
             infiniteTotalIdx = nearestStepIndex(AUTO_CAPTURE_TOTAL_STEPS, 0),
+            batteryStopIdx = nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, 20),
             onSelectMode = {},
             onPhotoIntervalChange = {},
             onVideoIntervalChange = {},
             onVideoClipChange = {},
             onInfiniteTotalChange = {},
+            onBatteryStopChange = {},
             onDismiss = {},
             onStartClick = {},
             onStopClick = {},
@@ -107,11 +110,13 @@ class ScreenshotAutoCaptureTest {
             videoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 300),
             videoClipIdx = nearestStepIndex(AUTO_CAPTURE_CLIP_STEPS, 60),
             infiniteTotalIdx = nearestStepIndex(AUTO_CAPTURE_TOTAL_STEPS, 0),
+            batteryStopIdx = nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, 20),
             onSelectMode = {},
             onPhotoIntervalChange = {},
             onVideoIntervalChange = {},
             onVideoClipChange = {},
             onInfiniteTotalChange = {},
+            onBatteryStopChange = {},
             onDismiss = {},
             onStartClick = {},
             onStopClick = {},

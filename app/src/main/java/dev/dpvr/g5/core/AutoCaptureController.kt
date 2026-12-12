@@ -118,10 +118,27 @@ interface AutoCaptureGateway {
      */
     val optimisticVideoState: Boolean get() = false
 
+    /**
+     * 電池停止しきい値（%）。この値未満で自動撮影を停止する。0 は解除。
+     * 解除しても [AutoCaptureEngine.HARD_MIN_BATTERY_PERCENT] 以下では常に停止する（安全弁）。
+     * 実装は設定を購読して電池チェック時点の最新値を返す。
+     */
+    val minBatteryPercent: Int get() = AutoCaptureEngine.DEFAULT_MIN_BATTERY_PERCENT
+
     fun sendPhoto(): Boolean
     fun sendVideo(start: Boolean): Boolean
     fun pollOnce()
 }
+
+/**
+ * 電池残量 [percent]（%）で自動撮影を停止すべきか。開始拒否と実行中停止の共通判定。
+ *
+ * [thresholdPercent] 未満で停止する。0 は解除だが、電池が切れるとグラスが落ちて
+ * クリップが壊れるため、[AutoCaptureEngine.HARD_MIN_BATTERY_PERCENT] 以下では常に停止する。
+ */
+internal fun isBatteryStopRequired(percent: Int, thresholdPercent: Int): Boolean =
+    (thresholdPercent > 0 && percent < thresholdPercent) ||
+        percent <= AutoCaptureEngine.HARD_MIN_BATTERY_PERCENT
 
 /**
  * 自動撮影スケジューラの状態機械本体（Android 非依存）。
@@ -129,7 +146,8 @@ interface AutoCaptureGateway {
  * - 間隔写真: READY かつカメラあり・非転送中の間、[AutoCaptureParams.intervalSec] ごとに 0x22 0x30 を送る。
  * - 間隔動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ intervalSec 待機 → 反復。
  * - 無限録画: 録画開始 → 終了検知 → 即座に次の録画開始を反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
- * - ガード: 電池 20% 未満で停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
+ * - ガード: 電池が [AutoCaptureGateway.minBatteryPercent] 未満（既定 20%・0 は解除）で停止 /
+ *   1% 以下は設定に関係なく停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
  *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 3 モード排他。
  */
 class AutoCaptureEngine(
@@ -147,7 +165,8 @@ class AutoCaptureEngine(
     private var recordingActive: Boolean = false
 
     /**
-     * 自動撮影を開始する。実行中の他モードがある・ライブ中・未接続・能力不足・電池 20% 未満なら拒否して false。
+     * 自動撮影を開始する。実行中の他モードがある・ライブ中・未接続・能力不足・
+     * 電池が停止水準（設定しきい値未満、または 1% 以下）なら拒否して false。
      */
     fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
         synchronized(lock) {
@@ -182,7 +201,7 @@ class AutoCaptureEngine(
                 return false
             }
             val bat = gateway.battery.value
-            if (bat != null && bat.percent < MIN_BATTERY_PERCENT) {
+            if (bat != null && isBatteryStopRequired(bat.percent, gateway.minBatteryPercent)) {
                 log("start refused: battery ${bat.percent}%")
                 _state.value = AutoCaptureState(
                     mode = mode,
@@ -249,10 +268,10 @@ class AutoCaptureEngine(
         params: AutoCaptureParams,
         startedAtMs: Long,
     ) = coroutineScope {
-        // 電池 20% 未満ガード
+        // 電池停止ガード（設定しきい値未満・解除時も 1% 以下で停止）
         launch {
             gateway.battery.collect { b ->
-                if (b != null && b.percent < MIN_BATTERY_PERCENT) {
+                if (b != null && isBatteryStopRequired(b.percent, gateway.minBatteryPercent)) {
                     stopWithReason(
                         token = token,
                         reason = AutoCaptureStopReason.BATTERY_LOW,
@@ -622,7 +641,11 @@ class AutoCaptureEngine(
     }
 
     companion object {
-        const val MIN_BATTERY_PERCENT = 20
+        /** 電池停止しきい値の既定値（%）。 */
+        const val DEFAULT_MIN_BATTERY_PERCENT = 20
+
+        /** しきい値の設定に関係なく停止する電池残量（%、安全弁）。 */
+        const val HARD_MIN_BATTERY_PERCENT = 1
         const val RECONNECT_TIMEOUT_MS = 5 * 60_000L
         const val VIDEO_START_TIMEOUT_MS = 10_000L
         const val VIDEO_START_RETRY_DELAY_MS = 10_000L
@@ -687,6 +710,21 @@ private class G5AutoCaptureGateway(
     scope: CoroutineScope,
 ) : AutoCaptureGateway {
     private val liveController = LiveController.get(context)
+
+    /**
+     * 設定の電池停止しきい値のキャッシュ。[minBatteryPercent] は非 suspend のためその場では
+     * DataStore を読めないので、[SettingsRepository.settings] を購読して最新値に保つ。
+     */
+    @Volatile private var cachedMinBatteryPercent: Int = AutoCaptureEngine.DEFAULT_MIN_BATTERY_PERCENT
+
+    init {
+        val settings = SettingsRepository.get(context).settings
+        scope.launch {
+            settings.collect { cachedMinBatteryPercent = it.autoCaptureMinBatteryPercent }
+        }
+    }
+
+    override val minBatteryPercent: Int get() = cachedMinBatteryPercent
 
     override val connection: StateFlow<ConnectionState> get() = client.connection
     override val capabilities: StateFlow<Capabilities> get() = client.capabilities

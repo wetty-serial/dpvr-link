@@ -305,6 +305,9 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             currentRecordSec = caps.recordSec,
             onDismiss = { showAutoCapture = false },
             onModeSelected = { lastAutoCaptureMode = it },
+            onBatteryStopChange = { percent ->
+                scope.launch { settingsRepo.setAutoCaptureMinBatteryPercent(percent) }
+            },
             onStart = { mode, params, newRecordSec ->
                 if (newRecordSec != null) {
                     g5.commands.dangerous.recordLength(newRecordSec)

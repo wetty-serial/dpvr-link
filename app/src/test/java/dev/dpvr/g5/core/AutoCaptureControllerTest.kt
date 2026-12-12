@@ -28,6 +28,7 @@ class AutoCaptureControllerTest {
         initialBattery: Battery? = Battery(percent = 80, charging = false),
         initialCaps: Capabilities = Capabilities(hasCamera = true, hasVideo = true, recordSec = 60),
         override val optimisticVideoState: Boolean = false,
+        override var minBatteryPercent: Int = 20,
     ) : AutoCaptureGateway {
         override val connection = MutableStateFlow(ConnectionState.READY)
         override val capabilities = MutableStateFlow(initialCaps)
@@ -296,6 +297,76 @@ class AutoCaptureControllerTest {
         val eng = engine(gw)
 
         assertFalse(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 30)))
+        assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.BATTERY_LOW, eng.state.value.stopReason)
+        assertEquals(0, gw.photoCount)
+    }
+
+    @Test
+    fun batteryStopRuleUsesThresholdAndHardMin() {
+        // 既定 20%: 19 で停止・20 は継続
+        assertTrue(isBatteryStopRequired(percent = 19, thresholdPercent = 20))
+        assertFalse(isBatteryStopRequired(percent = 20, thresholdPercent = 20))
+
+        // しきい値 10%: 9 で停止・10 は継続
+        assertTrue(isBatteryStopRequired(percent = 9, thresholdPercent = 10))
+        assertFalse(isBatteryStopRequired(percent = 10, thresholdPercent = 10))
+
+        // 解除（0）: 2 は継続・1 以下は常に停止
+        assertFalse(isBatteryStopRequired(percent = 2, thresholdPercent = 0))
+        assertTrue(isBatteryStopRequired(percent = 1, thresholdPercent = 0))
+        assertTrue(isBatteryStopRequired(percent = 0, thresholdPercent = 0))
+    }
+
+    @Test
+    fun batteryThresholdTenStopsBelowTen() = runTest {
+        val gw = FakeGateway(initialBattery = Battery(percent = 15, charging = false), minBatteryPercent = 10)
+        val eng = engine(gw)
+
+        // しきい値 10% なら 15% で開始できる
+        assertTrue(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 60)))
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 10% ちょうどは継続
+        gw.battery.value = Battery(percent = 10, charging = false)
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 10% 未満で停止
+        gw.battery.value = Battery(percent = 9, charging = false)
+        runCurrent()
+        assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.BATTERY_LOW, eng.state.value.stopReason)
+    }
+
+    @Test
+    fun batteryThresholdZeroKeepsRunningAt2PercentAndStopsAt1Percent() = runTest {
+        val gw = FakeGateway(initialBattery = Battery(percent = 50, charging = false), minBatteryPercent = 0)
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 60)))
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 解除中は 2% でも継続する
+        gw.battery.value = Battery(percent = 2, charging = false)
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 解除中でも 1% は安全弁で停止する
+        gw.battery.value = Battery(percent = 1, charging = false)
+        runCurrent()
+        assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.BATTERY_LOW, eng.state.value.stopReason)
+    }
+
+    @Test
+    fun batteryThresholdZeroStillRefusesStartAt1Percent() = runTest {
+        val gw = FakeGateway(initialBattery = Battery(percent = 1, charging = false), minBatteryPercent = 0)
+        val eng = engine(gw)
+
+        assertFalse(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 60)))
         assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
         assertEquals(AutoCaptureStopReason.BATTERY_LOW, eng.state.value.stopReason)
         assertEquals(0, gw.photoCount)

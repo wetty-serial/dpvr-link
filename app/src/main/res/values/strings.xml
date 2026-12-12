@@ -438,7 +438,11 @@
     <string name="auto_capture_total_duration">合計時間</string>
     <string name="auto_capture_unlimited">無制限</string>
     <string name="auto_capture_stop">停止</string>
-    <string name="auto_capture_caution">電池 約 2%%/分・保存領域 約 3.8GB・電池 20%% で自動停止</string>
+    <string name="auto_capture_caution">電池 約 2%%/分・保存領域 約 3.8GB</string>
+    <string name="auto_capture_battery_stop">電池停止</string>
+    <string name="auto_capture_battery_off">解除</string>
+    <string name="auto_capture_battery_percent">%1$d%%</string>
+    <string name="auto_capture_battery_caution">設定値未満で停止・電池 1%% で強制停止</string>
     <string name="auto_capture_count_photos">%1$d枚</string>
     <string name="auto_capture_count_clips">%1$d本</string>
     <string name="auto_capture_chip">自動撮影・%1$s %2$s・%3$s</string>

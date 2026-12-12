@@ -60,6 +60,11 @@ internal val AUTO_CAPTURE_TOTAL_STEPS: List<Int> = listOf(
     900, 1800, 3600, 7200, 14400, 0,
 )
 
+/** 電池停止しきい値スライダー段階値（5〜50% + 解除=0）。1% 以下は設定に関係なく停止する。 */
+internal val AUTO_CAPTURE_BATTERY_STEPS: List<Int> = listOf(
+    5, 10, 15, 20, 30, 50, 0,
+)
+
 /** 設定値に最も近い段階値のインデックスを返す。 */
 internal fun nearestStepIndex(steps: List<Int>, value: Int): Int {
     if (steps.isEmpty()) return 0
@@ -116,6 +121,7 @@ internal fun AutoCaptureDialog(
     currentRecordSec: Int?,
     onDismiss: () -> Unit,
     onModeSelected: (AutoCaptureMode) -> Unit,
+    onBatteryStopChange: (Int) -> Unit,
     onStart: (mode: AutoCaptureMode, params: AutoCaptureParams, newRecordSec: Int?) -> Unit,
     onStop: () -> Unit,
 ) {
@@ -131,6 +137,9 @@ internal fun AutoCaptureDialog(
     }
     var infiniteTotalIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_TOTAL_STEPS, settings.autoInfiniteTotalSec))
+    }
+    var batteryStopIdx by remember {
+        mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, settings.autoCaptureMinBatteryPercent))
     }
     var pendingRecordSec by remember { mutableStateOf<Int?>(null) }
 
@@ -171,6 +180,7 @@ internal fun AutoCaptureDialog(
                 videoIntervalIdx = videoIntervalIdx,
                 videoClipIdx = videoClipIdx,
                 infiniteTotalIdx = infiniteTotalIdx,
+                batteryStopIdx = batteryStopIdx,
                 onSelectMode = {
                     mode = it
                     onModeSelected(it)
@@ -179,6 +189,10 @@ internal fun AutoCaptureDialog(
                 onVideoIntervalChange = { videoIntervalIdx = it },
                 onVideoClipChange = { videoClipIdx = it },
                 onInfiniteTotalChange = { infiniteTotalIdx = it },
+                onBatteryStopChange = {
+                    batteryStopIdx = it
+                    onBatteryStopChange(AUTO_CAPTURE_BATTERY_STEPS[it])
+                },
                 onDismiss = onDismiss,
                 onStartClick = {
                     val params = currentParams()
@@ -229,11 +243,13 @@ internal fun AutoCaptureDialogCard(
     videoIntervalIdx: Int,
     videoClipIdx: Int,
     infiniteTotalIdx: Int,
+    batteryStopIdx: Int,
     onSelectMode: (AutoCaptureMode) -> Unit,
     onPhotoIntervalChange: (Int) -> Unit,
     onVideoIntervalChange: (Int) -> Unit,
     onVideoClipChange: (Int) -> Unit,
     onInfiniteTotalChange: (Int) -> Unit,
+    onBatteryStopChange: (Int) -> Unit,
     onDismiss: () -> Unit,
     onStartClick: () -> Unit,
     onStopClick: () -> Unit,
@@ -312,8 +328,21 @@ internal fun AutoCaptureDialogCard(
                     }
                 }
 
+                StepSliderRow(
+                    label = stringResource(R.string.auto_capture_battery_stop),
+                    valueLabel = formatAutoCaptureBatteryPercent(AUTO_CAPTURE_BATTERY_STEPS[batteryStopIdx]),
+                    index = batteryStopIdx,
+                    lastIndex = AUTO_CAPTURE_BATTERY_STEPS.lastIndex,
+                    onIndexChange = onBatteryStopChange,
+                )
+
                 Text(
                     text = stringResource(R.string.auto_capture_caution),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.auto_capture_battery_caution),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -415,6 +444,13 @@ private fun StepSliderRow(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** 電池停止しきい値の表示（0 = 解除、それ以外は %）。 */
+@Composable
+internal fun formatAutoCaptureBatteryPercent(percent: Int): String = when {
+    percent <= 0 -> stringResource(R.string.auto_capture_battery_off)
+    else -> stringResource(R.string.auto_capture_battery_percent, percent)
 }
 
 /** 既存の settings_minutes / settings_seconds 表記に合わせて秒数を整形する。 */
