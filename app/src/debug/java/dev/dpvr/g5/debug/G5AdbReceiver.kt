@@ -173,6 +173,30 @@ class G5AdbReceiver : BroadcastReceiver() {
                     1_000L,
                 )
             }
+            // メディア出力先の切り替えが通常アプリから可能かを確かめる（MediaRouter2 のシステム経路）
+            "routeprobe" -> {
+                val sw = i.getStringExtra("to").orEmpty()
+                kotlin.concurrent.thread(name = "g5-routeprobe") {
+                    try {
+                        val router = android.media.MediaRouter2.getInstance(c)
+                        G5Log.i("ROUTE controller=${router.systemController}")
+                        router.routes.forEach { G5Log.i("ROUTE route id=${it.id} name=${it.name}") }
+                        G5Log.i("ROUTE selected=${router.systemController.selectedRoutes.map { it.id }}")
+                        val target = router.routes.firstOrNull {
+                            sw.isNotEmpty() && it.name.toString().contains(sw, ignoreCase = true)
+                        }
+                        if (target != null) {
+                            val sc = router.systemController
+                            val before = sc.selectedRoutes.map { it.id }
+                            runCatching { sc.selectRoute(target) }
+                                .onSuccess { G5Log.i("ROUTE select ${target.id} before=$before after=${sc.selectedRoutes.map { it.id }}") }
+                                .onFailure { G5Log.i("ROUTE select failed ${it.javaClass.simpleName}: ${it.message}") }
+                        }
+                    } catch (e: Exception) {
+                        G5Log.i("ROUTE err ${e.javaClass.simpleName}: ${e.message}")
+                    }
+                }
+            }
             "disconnect" -> g5.disconnect()
             else -> G5Log.i("ADB unknown op")
         }
