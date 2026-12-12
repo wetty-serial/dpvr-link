@@ -62,6 +62,10 @@ data class Settings(
     val autoVideoClipSec: Int = 60,
     /** 自動撮影（無限録画）の合計時間（秒、0 = 無制限）。 */
     val autoInfiniteTotalSec: Int = 0,
+    /** Gemini API キー（保存時は CryptoStore で暗号化）。 */
+    val geminiApiKey: String = "",
+    /** Gemini スタイル変換に使う画像モデル ID。 */
+    val geminiImageModel: String = SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL,
 )
 
 /**
@@ -127,6 +131,14 @@ class SettingsRepository private constructor(context: Context) {
 
     suspend fun setAutoInfiniteTotalSec(sec: Int) = store.edit { it[Keys.AUTO_INFINITE_TOTAL_SEC] = sec }
 
+    suspend fun setGeminiApiKey(key: String) = store.edit {
+        it[Keys.GEMINI_API_KEY] = if (key.isEmpty()) "" else CryptoStore.encrypt(key)
+    }
+
+    suspend fun setGeminiImageModel(model: String) = store.edit {
+        it[Keys.GEMINI_IMAGE_MODEL] = model.trim().ifEmpty { DEFAULT_GEMINI_IMAGE_MODEL }
+    }
+
     /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
     suspend fun setAction(input: String, action: GlassAction) = store.edit { prefs ->
         prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
@@ -152,6 +164,8 @@ class SettingsRepository private constructor(context: Context) {
         autoVideoIntervalSec = this[Keys.AUTO_VIDEO_INTERVAL_SEC] ?: 300,
         autoVideoClipSec = this[Keys.AUTO_VIDEO_CLIP_SEC] ?: 60,
         autoInfiniteTotalSec = this[Keys.AUTO_INFINITE_TOTAL_SEC] ?: 0,
+        geminiApiKey = CryptoStore.decrypt(this[Keys.GEMINI_API_KEY].orEmpty()),
+        geminiImageModel = this[Keys.GEMINI_IMAGE_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_GEMINI_IMAGE_MODEL,
     )
 
     private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
@@ -184,12 +198,16 @@ class SettingsRepository private constructor(context: Context) {
         val AUTO_VIDEO_INTERVAL_SEC = intPreferencesKey("auto_video_interval_sec")
         val AUTO_VIDEO_CLIP_SEC = intPreferencesKey("auto_video_clip_sec")
         val AUTO_INFINITE_TOTAL_SEC = intPreferencesKey("auto_infinite_total_sec")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_enc")
+        val GEMINI_IMAGE_MODEL = stringPreferencesKey("gemini_image_model")
     }
 
     @Serializable
     private data class StoredProfile(val name: String, val protocol: StreamProtocol, val url: String, val keyEnc: String)
 
     companion object {
+        const val DEFAULT_GEMINI_IMAGE_MODEL = "gemini-nano-banana-2.1"
+
         @Volatile private var instance: SettingsRepository? = null
 
         fun get(context: Context): SettingsRepository =

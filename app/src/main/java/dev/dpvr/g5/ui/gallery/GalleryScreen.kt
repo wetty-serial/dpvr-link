@@ -9,8 +9,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -54,6 +57,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,14 +95,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import coil3.ImageLoader
 import dev.dpvr.g5.R
+import dev.dpvr.g5.ai.GeminiImageClient
+import dev.dpvr.g5.ai.GeminiImagePreparer
+import dev.dpvr.g5.ai.GeminiImageResult
+import dev.dpvr.g5.ai.GeminiStylePreset
+import dev.dpvr.g5.ai.GeminiStyleSaver
+import dev.dpvr.g5.ai.GeminiStyleTransform
+import dev.dpvr.g5.core.SettingsRepository
+import io.github.wettyserial.g5.G5Log
 import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.edit.VideoExportPhase
 import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
 import dev.dpvr.g5.edit.VideoExportStatus
+import dev.dpvr.g5.ui.LocalAppNavigate
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.MediaThumbnail
 import dev.dpvr.g5.ui.rememberMediaImageLoader
+import dev.dpvr.g5.ui.settings.SettingsRoutes
 import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
@@ -144,6 +159,8 @@ fun GalleryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbarHostState.current
+    val navigate = LocalAppNavigate.current
+    val settingsRepository = remember { SettingsRepository.get(context) }
     val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
     val connection by g5.connection.collectAsStateWithLifecycle()
     val glassCount by g5.fileCount.collectAsStateWithLifecycle()
@@ -160,6 +177,10 @@ fun GalleryScreen(
     var deleteTarget by remember { mutableStateOf<LocalMedia?>(null) }
     var deleteOnGlasses by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var transformTarget by remember { mutableStateOf<LocalMedia?>(null) }
+    var transformPreset by remember { mutableStateOf<GeminiStylePreset?>(null) }
+    var transformCustomPrompt by remember { mutableStateOf("") }
+    var transforming by remember { mutableStateOf(false) }
 
     val transferring = transfer is G5WifiClient.TransferState.Connecting ||
         transfer is G5WifiClient.TransferState.Listing ||
@@ -187,6 +208,13 @@ fun GalleryScreen(
     val fetch = { G5WifiClient.fetchAll(context) }
     fun notify(@androidx.annotation.StringRes message: Int) {
         scope.launch { snackbar.showSnackbar(context.getString(message)) }
+    }
+    fun openTransform(item: LocalMedia) {
+        if (item.kind != GlassFile.Kind.PHOTO || transforming) return
+        preview = null
+        transformPreset = null
+        transformCustomPrompt = ""
+        transformTarget = item
     }
     // 書出完了で一覧を再読込＋Snackbar（設計 §3.1）。失敗も 1 回だけ知らせる。
     LaunchedEffect(export.phase, export.outputName) {
@@ -225,6 +253,7 @@ fun GalleryScreen(
             VideoExportStatus.clear()
         },
         onOpen = { preview = it },
+        onTransform = ::openTransform,
         modifier = modifier,
     )
 
@@ -247,6 +276,11 @@ fun GalleryScreen(
                     }
                 }
                 GlassFile.Kind.AUDIO -> null
+            },
+            onTransform = if (item.kind == GlassFile.Kind.PHOTO) {
+                { openTransform(item) }
+            } else {
+                null
             },
             onDismiss = { preview = null },
             onPlay = {
@@ -323,6 +357,110 @@ fun GalleryScreen(
             },
         )
     }
+
+    transformTarget?.let { target ->
+        StyleTransformSheet(
+            media = target,
+            loader = loader,
+            selectedPreset = transformPreset,
+            customPrompt = transformCustomPrompt,
+            running = transforming,
+            onSelectPreset = { transformPreset = it },
+            onCustomPromptChange = { transformCustomPrompt = it },
+            onDismiss = { if (!transforming) transformTarget = null },
+            onTransform = {
+                if (transforming) return@StyleTransformSheet
+                val prompt = GeminiStyleTransform.buildPrompt(transformPreset, transformCustomPrompt)
+                    ?: return@StyleTransformSheet
+                transforming = true
+                scope.launch {
+                    try {
+                        val settings = settingsRepository.current()
+                        if (settings.geminiApiKey.isBlank()) {
+                            transformTarget = null
+                            val action = snackbar.showSnackbar(
+                                message = context.getString(R.string.style_transform_error_no_key),
+                                actionLabel = context.getString(R.string.common_settings),
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (action == SnackbarResult.ActionPerformed) {
+                                navigate(SettingsRoutes.AI)
+                            }
+                            return@launch
+                        }
+                        val prepared = try {
+                            withContext(Dispatchers.IO) { GeminiImagePreparer.prepare(target.file) }
+                        } catch (e: Exception) {
+                            G5Log.i("GEMINI prepare failed: ${e.javaClass.simpleName}")
+                            transformTarget = null
+                            notify(R.string.style_transform_error_failed)
+                            return@launch
+                        }
+                        val client = GeminiImageClient(
+                            apiKey = settings.geminiApiKey,
+                            model = settings.geminiImageModel,
+                        )
+                        when (val result = client.transformImage(prepared.bytes, prepared.mimeType, prompt)) {
+                            is GeminiImageResult.Success -> {
+                                val saved = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        GeminiStyleSaver.save(context, target.file, result.imageBytes, result.mimeType)
+                                    }
+                                }.isSuccess
+                                transformTarget = null
+                                if (saved) {
+                                    refresh++
+                                    notify(R.string.style_transform_done)
+                                } else {
+                                    notify(R.string.edit_save_failed)
+                                }
+                            }
+                            is GeminiImageResult.Error.ApiKeyMissing -> {
+                                transformTarget = null
+                                val action = snackbar.showSnackbar(
+                                    message = context.getString(R.string.style_transform_error_no_key),
+                                    actionLabel = context.getString(R.string.common_settings),
+                                    duration = SnackbarDuration.Long,
+                                )
+                                if (action == SnackbarResult.ActionPerformed) {
+                                    navigate(SettingsRoutes.AI)
+                                }
+                            }
+                            is GeminiImageResult.Error.QuotaExceeded -> {
+                                G5Log.i("GEMINI quota exceeded: HTTP ${result.httpStatus}")
+                                transformTarget = null
+                                notify(R.string.style_transform_error_quota)
+                            }
+                            is GeminiImageResult.Error.NoImageReturned -> {
+                                G5Log.i("GEMINI no image returned")
+                                transformTarget = null
+                                notify(R.string.style_transform_error_no_image)
+                            }
+                            is GeminiImageResult.Error.NetworkError -> {
+                                G5Log.i("GEMINI network error")
+                                transformTarget = null
+                                notify(R.string.style_transform_error_network)
+                            }
+                            is GeminiImageResult.Error.HttpError -> {
+                                G5Log.i("GEMINI http error: HTTP ${result.httpStatus}")
+                                transformTarget = null
+                                notify(R.string.style_transform_error_failed)
+                            }
+                            is GeminiImageResult.Error.ParseError,
+                            is GeminiImageResult.Error.InvalidInput,
+                            -> {
+                                G5Log.i("GEMINI error: ${result.javaClass.simpleName}")
+                                transformTarget = null
+                                notify(R.string.style_transform_error_failed)
+                            }
+                        }
+                    } finally {
+                        transforming = false
+                    }
+                }
+            },
+        )
+    }
 }
 
 /** 状態を受け取るギャラリー本体。一覧・フィルタ・進捗バーまで。プレビュー等のダイアログは状態側に残す。 */
@@ -336,6 +474,7 @@ internal fun GalleryContent(
     onOpen: (LocalMedia) -> Unit,
     modifier: Modifier = Modifier,
     loader: ImageLoader = rememberMediaImageLoader(),
+    onTransform: (LocalMedia) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -419,6 +558,11 @@ internal fun GalleryContent(
                         loader = loader,
                         exportPercent = state.export?.takeIf { it.sourceName == item.file.name }?.percent,
                         onClick = { onOpen(item) },
+                        onLongClick = if (item.kind == GlassFile.Kind.PHOTO) {
+                            { onTransform(item) }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -569,15 +713,26 @@ private fun ExportProgress(state: VideoExportState, onCancel: () -> Unit) {
 }
 
 /** サムネイル 1 枚。動画はスクリム付きの再生アイコン、書出中は進捗バッジ、セル全体に種別＋ファイル名の読み上げ（§3 U9-④）。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaCell(media: LocalMedia, loader: ImageLoader, exportPercent: Int?, onClick: () -> Unit) {
+private fun MediaCell(
+    media: LocalMedia,
+    loader: ImageLoader,
+    exportPercent: Int?,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     val description = "${stringResource(media.kind.labelRes)} ${media.file.name}"
     Box(
         modifier = Modifier
             .aspectRatio(1f)
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .clearAndSetSemantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -626,6 +781,7 @@ private fun PreviewDialog(
     media: LocalMedia,
     loader: ImageLoader,
     onEdit: (() -> Unit)?,
+    onTransform: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onSave: () -> Unit,
@@ -692,6 +848,14 @@ private fun PreviewDialog(
                             icon = Icons.Outlined.Edit,
                             label = stringResource(R.string.common_edit),
                             onClick = onEdit,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (onTransform != null) {
+                        PreviewAction(
+                            icon = Icons.Outlined.AutoAwesome,
+                            label = stringResource(R.string.style_transform_action),
+                            onClick = onTransform,
                             modifier = Modifier.weight(1f),
                         )
                     }

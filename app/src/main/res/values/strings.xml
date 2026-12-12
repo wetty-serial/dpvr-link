@@ -455,4 +455,28 @@
     <string name="auto_capture_error_already_active">自動撮影実行中</string>
     <string name="auto_capture_error_failed">開始不可</string>
     <string name="auto_capture_record_length_confirm">録画長を %1$s に設定して開始しますか（本体の手動録画にも反映）</string>
+
+    <!-- Gemini スタイル変換（設計 §5.4） -->
+    <string name="settings_ai_gemini_section">Gemini</string>
+    <string name="settings_ai_gemini_api_key">Gemini APIキー</string>
+    <string name="settings_ai_gemini_image_model">画像モデル</string>
+    <string name="gemini_privacy_notice">写真は Google のサーバーで変換されます</string>
+    <string name="style_transform_title">スタイル変換</string>
+    <string name="style_transform_action">変換</string>
+    <string name="style_transform_running">変換中</string>
+    <string name="style_transform_custom_label">自由指定</string>
+    <string name="style_transform_done">変換完了</string>
+    <string name="style_transform_error_no_key">Gemini APIキー未設定</string>
+    <string name="style_transform_error_quota">利用上限超過</string>
+    <string name="style_transform_error_no_image">変換画像なし</string>
+    <string name="style_transform_error_network">通信失敗</string>
+    <string name="style_transform_error_failed">変換失敗</string>
+    <string name="style_preset_anime">アニメ</string>
+    <string name="style_preset_watercolor">水彩</string>
+    <string name="style_preset_oil_painting">油絵</string>
+    <string name="style_preset_sketch">スケッチ</string>
+    <string name="style_preset_3d">3D</string>
+    <string name="style_preset_film">フィルム</string>
+    <string name="style_preset_pixel">ピクセル</string>
+    <string name="style_preset_cyberpunk">サイバーパンク</string>
 </resources>
