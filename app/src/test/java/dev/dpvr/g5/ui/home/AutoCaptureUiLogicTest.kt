@@ -77,4 +77,23 @@ class AutoCaptureUiLogicTest {
         assertEquals(R.string.auto_capture_mode_video, autoCaptureModeLabelRes(AutoCaptureMode.VIDEO_INTERVAL))
         assertEquals(R.string.auto_capture_mode_infinite, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_VIDEO))
     }
+
+    @Test
+    fun audioPopupState_coversStoppedRecordingAndTransfer() {
+        // 停止中: recording=false, elapsed=0
+        val stopped = AudioCaptureSheetState(recording = false, elapsedSec = 0)
+        assertEquals(false, stopped.recording)
+        assertEquals(0, stopped.elapsedSec)
+
+        // 録音中: recording=true, elapsed>0
+        val recording = AudioCaptureSheetState(recording = true, elapsedSec = 125)
+        assertEquals(true, recording.recording)
+        assertEquals(125, recording.elapsedSec)
+        // formatAutoCaptureElapsed で整形できること
+        assertEquals("02:05", formatAutoCaptureElapsed(recording.elapsedSec))
+
+        // 転送中も recording の値には影響しない（UI 側で transferActive を優先表示）
+        val transferWhileRecording = AudioCaptureSheetState(recording = true, elapsedSec = 60)
+        assertEquals(true, transferWhileRecording.recording)
+    }
 }

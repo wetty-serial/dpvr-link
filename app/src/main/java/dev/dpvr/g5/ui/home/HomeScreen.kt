@@ -201,6 +201,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     var asked by rememberSaveable { mutableStateOf(false) }
     var showPairing by rememberSaveable { mutableStateOf(false) }
     var showAutoCapture by rememberSaveable { mutableStateOf(false) }
+    var showAudioCapturePopup by rememberSaveable { mutableStateOf(false) }
     var lastAutoCaptureMode by rememberSaveable { mutableStateOf(AutoCaptureMode.PHOTO_INTERVAL) }
     // ON_RESUME のたびに進め、権限・機器名・関連付けを読み直す（§1.2-8 / U7-②）
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -286,6 +287,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
         onToggleVideo = { CaptureController.toggleVideo() },
         onToggleAudio = { CaptureController.toggleAudioRec() },
         onOpenAutoCapture = { showAutoCapture = true },
+        onOpenAudioCapturePopup = { showAudioCapturePopup = true },
         modifier = modifier,
     )
     if (showPairing) {
@@ -339,6 +341,17 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             },
         )
     }
+    if (showAudioCapturePopup) {
+        AudioCapturePopup(
+            recording = capture.audio,
+            transferActive = transferActive,
+            onDismiss = { showAudioCapturePopup = false },
+            onStartStop = {
+                CaptureController.toggleAudioRec()
+                showAudioCapturePopup = false
+            },
+        )
+    }
 }
 
 /** 状態を受け取るホーム本体（スクリーンショット用に状態と副作用を分離）。 */
@@ -352,6 +365,7 @@ internal fun HomeContent(
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: () -> Unit = {},
+    onOpenAudioCapturePopup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val loader = rememberMediaImageLoader()
@@ -394,6 +408,7 @@ internal fun HomeContent(
                     onToggleVideo = onToggleVideo,
                     onToggleAudio = onToggleAudio,
                     onOpenAutoCapture = onOpenAutoCapture,
+                    onOpenAudioCapturePopup = onOpenAudioCapturePopup,
                 )
             }
         }
@@ -546,6 +561,7 @@ private fun CapturePanel(
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: () -> Unit,
+    onOpenAudioCapturePopup: () -> Unit = onOpenAutoCapture,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -618,7 +634,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "audio",
                         onClick = { tap(onToggleAudio) },
-                        onLongClick = { tap(onOpenAutoCapture) },
+                        onLongClick = { tap(onOpenAudioCapturePopup) },
                         modifier = Modifier.weight(1f),
                     )
                 }

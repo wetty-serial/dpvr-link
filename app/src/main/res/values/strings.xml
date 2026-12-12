@@ -460,6 +460,15 @@
     <string name="auto_capture_error_failed">開始不可</string>
     <string name="auto_capture_record_length_confirm">録画長を %1$s に設定して開始しますか（本体の手動録画にも反映）</string>
 
+    <!-- 録音ポップアップ（設計 2026-12-12） -->
+    <string name="audio_popup_title">録音</string>
+    <string name="audio_state_stopped">停止中</string>
+    <string name="audio_state_recording">録音中</string>
+    <string name="audio_state_transfer">転送中</string>
+    <string name="audio_popup_note">録音ファイルはグラス本体に保存されます</string>
+    <string name="audio_popup_transfer_blocked">転送中は開始できません</string>
+    <string name="audio_popup_status_recording">%1$s・%2$s</string>
+
     <!-- Gemini スタイル変換（設計 §5.4） -->
     <string name="settings_ai_gemini_section">Gemini</string>
     <string name="settings_ai_gemini_api_key">Gemini APIキー</string>
