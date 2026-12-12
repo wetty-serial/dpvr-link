@@ -12,14 +12,16 @@ class VolumeGuardTest {
     @Test
     fun enforcesOnlyWhenGlassesRaisedTheVolumeWhileMuted() {
         // 消音中にグラスのスワイプでメディア音量が入ったら上書きする
-        assertTrue(VolumeGuard.shouldEnforce(muted = true, ready = true, media = 5, sinceLastEnforceMs = 10_000))
-        // 既に 0 なら送らない
-        assertFalse(VolumeGuard.shouldEnforce(muted = true, ready = true, media = 0, sinceLastEnforceMs = 10_000))
+        assertTrue(VolumeGuard.shouldEnforce(true, true, media = 5, notification = 0, sinceLastEnforceMs = 10_000))
+        // 通知音（シャッター音の系統）が入っても上書きする
+        assertTrue(VolumeGuard.shouldEnforce(true, true, media = 0, notification = 3, sinceLastEnforceMs = 10_000))
+        // 既に両方 0 なら送らない
+        assertFalse(VolumeGuard.shouldEnforce(true, true, media = 0, notification = 0, sinceLastEnforceMs = 10_000))
         // 未接続・未取得では送らない
-        assertFalse(VolumeGuard.shouldEnforce(muted = true, ready = false, media = 5, sinceLastEnforceMs = 10_000))
-        assertFalse(VolumeGuard.shouldEnforce(muted = true, ready = true, media = null, sinceLastEnforceMs = 10_000))
+        assertFalse(VolumeGuard.shouldEnforce(true, false, media = 5, notification = 0, sinceLastEnforceMs = 10_000))
+        assertFalse(VolumeGuard.shouldEnforce(true, true, media = null, notification = null, sinceLastEnforceMs = 10_000))
         // 消音していなければ触らない
-        assertFalse(VolumeGuard.shouldEnforce(muted = false, ready = true, media = 5, sinceLastEnforceMs = 10_000))
+        assertFalse(VolumeGuard.shouldEnforce(false, true, media = 5, notification = 3, sinceLastEnforceMs = 10_000))
     }
 
     @Test
@@ -29,6 +31,7 @@ class VolumeGuardTest {
                 muted = true,
                 ready = true,
                 media = 5,
+                notification = 0,
                 sinceLastEnforceMs = VolumeGuard.ENFORCE_MIN_INTERVAL_MS - 1,
             ),
         )
@@ -37,6 +40,7 @@ class VolumeGuardTest {
                 muted = true,
                 ready = true,
                 media = 5,
+                notification = 0,
                 sinceLastEnforceMs = VolumeGuard.ENFORCE_MIN_INTERVAL_MS,
             ),
         )
@@ -50,6 +54,7 @@ class VolumeGuardTest {
                 muted = true,
                 ready = true,
                 media = 8,
+                notification = 0,
                 sinceLastEnforceMs = 60_000,
                 suppressed = true,
             ),

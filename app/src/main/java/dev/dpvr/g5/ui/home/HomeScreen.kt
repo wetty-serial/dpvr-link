@@ -85,6 +85,7 @@ import io.github.wettyserial.g5.state.Battery
 import io.github.wettyserial.g5.state.Capabilities
 import dev.dpvr.g5.core.AutoCaptureController
 import dev.dpvr.g5.core.AutoCaptureMode
+import dev.dpvr.g5.core.AutoCapturePhase
 import dev.dpvr.g5.core.AutoCaptureState
 import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.SettingsRepository
@@ -285,8 +286,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             // 能力未確定の間はグラスが黙って捨てるので「送信」を出さない
             if (caps.series == DeviceSeries.UNKNOWN) {
                 scope.launch { snackbar.showSnackbar(preparing) }
-            } else {
-                CaptureController.takePhoto()
+            } else if (CaptureController.takePhoto()) {
                 scope.launch { snackbar.showSnackbar(photoSent) }
             }
         },
@@ -296,12 +296,22 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             autoCaptureInitialMode = mode
             showAutoCapture = true
         },
+        onStopAutoCapture = { AutoCaptureController.stop() },
         onVolumeChange = { value ->
             VolumeGuard.setMedia(value)
             scope.launch { settingsRepo.setGlassVolumeMedia(value) }
         },
         onVolumeMutedChange = { muted ->
-            VolumeGuard.setMuted(muted, appSettings.glassVolumeMedia)
+            // 消音に入る直前の実値を覚える（グラス側のスワイプで変わった値を戻せるように）
+            val keepMedia = glassVolume?.media ?: appSettings.glassVolumeMedia
+            val keepNotify = glassVolume?.notification ?: appSettings.glassVolumeNotify
+            if (muted) {
+                scope.launch {
+                    settingsRepo.setGlassVolumeMedia(keepMedia)
+                    settingsRepo.setGlassVolumeNotify(keepNotify)
+                }
+            }
+            VolumeGuard.setMuted(muted, keepMedia, keepNotify)
             scope.launch { settingsRepo.setGlassVolumeMuted(muted) }
         },
         modifier = modifier,
@@ -338,10 +348,8 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
                         when (mode) {
                             AutoCaptureMode.PHOTO_INTERVAL ->
                                 settingsRepo.setAutoPhotoIntervalSec(params.intervalSec)
-                            AutoCaptureMode.CONTINUOUS_VIDEO -> {
-                                settingsRepo.setAutoVideoIntervalSec(params.intervalSec)
-                                settingsRepo.setAutoVideoClipSec(params.clipSec)
-                            }
+                            // 連続動画は間隔を持たない（intervalSec=0 を保存すると次回の初期値が壊れる）
+                            AutoCaptureMode.CONTINUOUS_VIDEO -> settingsRepo.setAutoVideoClipSec(params.clipSec)
                             AutoCaptureMode.INFINITE_VIDEO ->
                                 settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
                         }
@@ -370,6 +378,7 @@ internal fun HomeContent(
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: (AutoCaptureMode) -> Unit = {},
+    onStopAutoCapture: () -> Unit = {},
     onOpenAudioCapturePopup: () -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onVolumeMutedChange: (Boolean) -> Unit = {},
@@ -415,6 +424,7 @@ internal fun HomeContent(
                     onToggleVideo = onToggleVideo,
                     onToggleAudio = onToggleAudio,
                     onOpenAutoCapture = onOpenAutoCapture,
+                    onStopAutoCapture = onStopAutoCapture,
                 )
             }
         }
@@ -576,6 +586,7 @@ private fun CapturePanel(
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: (AutoCaptureMode) -> Unit,
+    onStopAutoCapture: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -596,15 +607,13 @@ private fun CapturePanel(
                     modifier = Modifier.weight(1f),
                 )
                 val activeMode = autoCapture.mode
-                if (autoCapture.isActive && activeMode != null) {
-                    val elapsedText = rememberAutoCaptureElapsedText(autoCapture)
-                    val modeText = stringResource(autoCaptureModeLabelRes(activeMode))
-                    val countText = formatAutoCaptureCount(context, activeMode, autoCapture.count)
+                if (!autoCapture.isActive) {
+                    // 長押しだけでは気づけないので、実行していないときは常設の入口を出す
                     Chip(
-                        text = stringResource(R.string.auto_capture_chip, modeText, countText, elapsedText),
-                        container = MaterialTheme.colorScheme.errorContainer,
-                        content = MaterialTheme.colorScheme.onErrorContainer,
-                        onClick = { onOpenAutoCapture(activeMode) },
+                        text = stringResource(R.string.auto_capture_entry),
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                        onClick = { onOpenAutoCapture(autoCapture.mode ?: AutoCaptureMode.PHOTO_INTERVAL) },
                     )
                 }
                 if (transferActive) {
@@ -613,6 +622,35 @@ private fun CapturePanel(
                         container = MaterialTheme.colorScheme.errorContainer,
                         content = MaterialTheme.colorScheme.onErrorContainer,
                     )
+                }
+            }
+            val activeMode = autoCapture.mode
+            if (autoCapture.isActive && activeMode != null) {
+                // 実行中は状態（モード・件数・経過・待機理由）と停止を 1 行で出す
+                val elapsedText = rememberAutoCaptureElapsedText(autoCapture)
+                val modeText = stringResource(autoCaptureModeLabelRes(activeMode))
+                val countText = formatAutoCaptureCount(context, activeMode, autoCapture.count)
+                val phaseText = when (autoCapture.phase) {
+                    AutoCapturePhase.PAUSED_TRANSFER -> stringResource(R.string.auto_capture_paused_transfer)
+                    AutoCapturePhase.WAITING_RECONNECT -> stringResource(R.string.auto_capture_waiting_reconnect)
+                    else -> null
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    Text(
+                        text = listOfNotNull(
+                            stringResource(R.string.auto_capture_chip, modeText, countText, elapsedText),
+                            phaseText,
+                        ).joinToString("・"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onStopAutoCapture) {
+                        Text(stringResource(R.string.auto_capture_stop))
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

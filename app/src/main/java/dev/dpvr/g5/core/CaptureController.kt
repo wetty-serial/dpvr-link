@@ -15,11 +15,30 @@ import io.github.wettyserial.g5.proto.G5Commands
  */
 object CaptureController {
 
+    /** 録画・録音の切替の最短間隔。連打で 0x23→0x24 を続けて送らないようにする。 */
+    private const val TOGGLE_DEBOUNCE_MS = 800L
+
+    private var lastToggleAt = 0L
+
+    private fun toggleAllowed(what: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastToggleAt < TOGGLE_DEBOUNCE_MS) {
+            G5Log.i("CAPTURE $what ignored: debounce")
+            return false
+        }
+        lastToggleAt = now
+        return true
+    }
+
     /** 撮影を送れたら true。未接続・カメラ無しは送らずに false（UI が「指示送信」を出さない）。 */
     fun takePhoto(): Boolean {
         if (!ready("photo")) return false
         if (!g5.capabilities.value.hasCamera) {
             G5Log.i("CAPTURE photo blocked: no camera")
+            return false
+        }
+        if (g5.wifiTransferActive.value) {
+            G5Log.i("CAPTURE photo blocked: wifi transfer")
             return false
         }
         InputEvents.noteAppCommand(G5Commands.PHOTO)
@@ -34,12 +53,17 @@ object CaptureController {
             G5Log.i("CAPTURE photo blocked: no camera")
             return false
         }
+        if (g5.wifiTransferActive.value) {
+            G5Log.i("CAPTURE photo blocked: wifi transfer")
+            return false
+        }
         InputEvents.noteAppCommand(G5Commands.PHOTO)
         g5.commands.photo(sendToPhone = true)
         return true
     }
 
     fun toggleVideo() {
+        if (!toggleAllowed("video")) return
         if (!ready("video")) return
         if (!g5.capabilities.value.hasVideo) {
             G5Log.i("CAPTURE video blocked: no video")
@@ -55,6 +79,7 @@ object CaptureController {
     }
 
     fun toggleAudioRec() {
+        if (!toggleAllowed("audio")) return
         if (!ready("audio")) return
         if (!g5.capabilities.value.hasAudioRecord) {
             G5Log.i("CAPTURE audio blocked: no audio record")

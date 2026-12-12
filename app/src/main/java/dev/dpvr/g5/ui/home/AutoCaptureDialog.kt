@@ -88,14 +88,18 @@ internal fun nearestStepIndex(steps: List<Int>, value: Int): Int {
     return bestIdx
 }
 
-/** 動画系モードで 1 本の長さが現在の録画長（0x02）を超える場合だけ、設定すべき録画長（秒）を返す。 */
+/**
+ * 動画系モードで 1 本の長さが現在の録画長（0x02）と違う場合に、設定すべき録画長（秒）を返す。
+ *
+ * 連続動画のクリップ長はグラス側の 0x02 で決まる（アプリは停止を待つだけ）。0x02 がクリップ長より
+ * 長いままだと 1 本がクリップ長＋30 秒の打ち切りまで続き、選んだ長さにならない（実機 2026-12-12）。
+ */
 internal fun requiredRecordLengthSec(
     mode: AutoCaptureMode,
     clipSec: Int,
     currentRecordSec: Int?,
 ): Int? = when (mode) {
-    AutoCaptureMode.CONTINUOUS_VIDEO ->
-        if (currentRecordSec != null && clipSec > currentRecordSec) clipSec else null
+    AutoCaptureMode.CONTINUOUS_VIDEO -> if (currentRecordSec != clipSec) clipSec else null
     AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureMode.INFINITE_VIDEO -> null
 }
 
@@ -125,7 +129,8 @@ internal fun AutoCaptureDialog(
     onStart: (mode: AutoCaptureMode, params: AutoCaptureParams, newRecordSec: Int?) -> Unit,
     onStop: () -> Unit,
 ) {
-    var mode by remember { mutableStateOf(state.mode ?: initialMode) }
+    // 停止中は押したボタンのモードを選ぶ（前回のモードが残ると「録画」長押しで間隔写真が開く）
+    var mode by remember { mutableStateOf(if (state.isActive) state.mode ?: initialMode else initialMode) }
     var photoIntervalIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, settings.autoPhotoIntervalSec))
     }

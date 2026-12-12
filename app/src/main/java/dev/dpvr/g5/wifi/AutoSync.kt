@@ -124,6 +124,15 @@ object AutoSync {
         }
         if (kinds.isEmpty()) return
         if (g5.connection.value != ConnectionState.READY) return
+        // 自動撮影・録画の最中に Wi-Fi を立てると、転送が終わるまで自動撮影が止まる（実機 2026-12-12）。
+        if (dev.dpvr.g5.core.AutoCaptureController.state.value.isActive) {
+            log("skip $reason: auto capture active")
+            return
+        }
+        if (g5.capture.value.video || g5.capture.value.audio) {
+            log("skip $reason: recording")
+            return
+        }
         val now = System.currentTimeMillis()
         if (now - lastRunAt < COOLDOWN_MS) { log("skip $reason: cooldown"); return }
         if (battery != null && battery.percent < MIN_BATTERY) {
@@ -148,7 +157,8 @@ object AutoSync {
         lastRunAt = now
         log("start $reason kinds=$kinds remote=$remote synced=$synced")
         // 結果を見届ける（失敗だけ通知する。成功は静かに）
-        val end = withTimeoutOrNull(60 * 60_000L) {
+        // 転送が固まったまま 1 時間 wifiTransferActive を立てない（自動撮影が止まる）。15 分で見切る
+        val end = withTimeoutOrNull(15 * 60_000L) {
             G5WifiClient.transfer.drop(1).first {
                 it is G5WifiClient.TransferState.Done || it is G5WifiClient.TransferState.Failed ||
                     it is G5WifiClient.TransferState.Idle

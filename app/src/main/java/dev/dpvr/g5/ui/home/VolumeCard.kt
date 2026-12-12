@@ -16,9 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ui.theme.Spacing
@@ -64,9 +69,15 @@ internal fun VolumeCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // ドラッグ中はローカル値で追い、指を離したときだけ 1 回送る（BLE とデータ保存の連射を避ける）
+            var dragValue by remember { mutableStateOf<Int?>(null) }
             Slider(
-                value = shown.toFloat(),
-                onValueChange = { onMediaChange(it.toInt()) },
+                value = (dragValue ?: shown).toFloat(),
+                onValueChange = { dragValue = it.roundToInt() },
+                onValueChangeFinished = {
+                    dragValue?.let { onMediaChange(it) }
+                    dragValue = null
+                },
                 valueRange = 0f..GLASS_VOLUME_MAX.toFloat(),
                 steps = GLASS_VOLUME_MAX - 1,
                 enabled = connected && !muted,

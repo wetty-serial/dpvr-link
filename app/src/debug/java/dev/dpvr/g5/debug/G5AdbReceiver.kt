@@ -165,13 +165,46 @@ class G5AdbReceiver : BroadcastReceiver() {
                 val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
                 kotlinx.coroutines.runBlocking {
                     repo.setGlassVolumeMuted(on)
-                    dev.dpvr.g5.core.VolumeGuard.setMuted(on, repo.current().glassVolumeMedia)
+                    val cur = repo.current()
+                    dev.dpvr.g5.core.VolumeGuard.setMuted(on, cur.glassVolumeMedia, cur.glassVolumeNotify)
                 }
                 G5Log.i("ADB mute on=$on")
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
                     { g5.commands.query(G5Commands.VOLUME) },
                     1_000L,
                 )
+            }
+            // 自動撮影の検証: --es mode photo|video|infinite|stop / --ei interval 10 / --ei clip 15 / --ei total 0
+            "autocap" -> {
+                val mode = i.getStringExtra("mode").orEmpty()
+                val ac = dev.dpvr.g5.core.AutoCaptureController
+                when (mode) {
+                    "stop" -> { ac.stop(); G5Log.i("ADB autocap stop") }
+                    "photo" -> G5Log.i(
+                        "ADB autocap photo=" + ac.start(
+                            dev.dpvr.g5.core.AutoCaptureMode.PHOTO_INTERVAL,
+                            dev.dpvr.g5.core.AutoCaptureParams(intervalSec = i.getIntExtra("interval", 10)),
+                        ),
+                    )
+                    "video" -> {
+                        // 実機の UI 経路に合わせて録画長 0x02 を先に送る
+                        val clip = i.getIntExtra("clip", 15)
+                        g5.commands.dangerous.recordLength(clip)
+                        G5Log.i(
+                        "ADB autocap video=" + ac.start(
+                            dev.dpvr.g5.core.AutoCaptureMode.CONTINUOUS_VIDEO,
+                            dev.dpvr.g5.core.AutoCaptureParams(intervalSec = 0, clipSec = clip),
+                        ),
+                        )
+                    }
+                    "infinite" -> G5Log.i(
+                        "ADB autocap infinite=" + ac.start(
+                            dev.dpvr.g5.core.AutoCaptureMode.INFINITE_VIDEO,
+                            dev.dpvr.g5.core.AutoCaptureParams(clipSec = i.getIntExtra("clip", 15), totalSec = i.getIntExtra("total", 0)),
+                        ),
+                    )
+                    else -> G5Log.i("ADB autocap state=${ac.state.value}")
+                }
             }
             // メディア出力先の切り替えが通常アプリから可能かを確かめる（MediaRouter2 のシステム経路）
             "routeprobe" -> {

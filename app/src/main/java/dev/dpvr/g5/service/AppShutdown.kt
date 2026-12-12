@@ -34,6 +34,8 @@ object AppShutdown {
         val app = ctx.applicationContext
         G5Log.i("SHUTDOWN start")
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_STOPPED, true).apply()
+        // 自動撮影が録画中なら 0x24 を送ってから止める（グラスが録りっぱなしになるのを防ぐ）
+        runCatching { dev.dpvr.g5.core.AutoCaptureController.stop() }
         runCatching {
             val live = LiveController.get(app)
             live.stopRecording()

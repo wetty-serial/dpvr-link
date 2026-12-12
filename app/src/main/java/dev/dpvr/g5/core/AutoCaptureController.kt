@@ -373,7 +373,8 @@ class AutoCaptureEngine(
             awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = null)
             val n = incrementCount(token)
             log("continuous clip #$n finished")
-            // 間隔なし: すぐ次のクリップへ（waitUntilReady が接続を待つ）
+            // 間隔なし。ただしグラスがファイルを閉じるまで少し置く（連続 0x23 で 2 本目が弾かれる）
+            delay(AutoCaptureEngine.CLIP_GAP_MS)
         }
     }
 
@@ -403,6 +404,7 @@ class AutoCaptureEngine(
             val endedByTotal = awaitRecordingEnd(token, clipSec = effectiveClipSec, maxDurationMs = remainingMs)
             val n = incrementCount(token)
             log("infinite clip #$n finished endedByTotal=$endedByTotal")
+            if (!endedByTotal) delay(AutoCaptureEngine.CLIP_GAP_MS)
             if (endedByTotal || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
                 stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
                 return
@@ -437,10 +439,13 @@ class AutoCaptureEngine(
 
     private suspend fun attemptStartVideo(): Boolean = coroutineScope {
         val confirmed = CompletableDeferred<Boolean>()
+        // 送信直後の 0x45 は録画が始まる前の値（video=false）で届くことがある。実機 2026-12-12:
+        // 0x23 の応答 01（受理）の直後に届いた古い Action で「拒否」と誤判定し、連続動画が 1 本も回らなかった。
+        // 受理の判定は video=true の観測だけにし、失敗はタイムアウトに任せる。
         val eventWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
             gateway.events.collect { ev ->
-                if (ev is G5Event.Action) {
-                    confirmed.complete(ev.state.video)
+                if (ev is G5Event.Action && ev.state.video) {
+                    confirmed.complete(true)
                 }
             }
         }
@@ -498,6 +503,13 @@ class AutoCaptureEngine(
         val effectiveTimeoutMs = if (hitTotalLimit) maxDurationMs!! else clipTimeoutMs
 
         val ended = CompletableDeferred<Unit>()
+        /** 録画中の状態を一度でも観測したか。届いた古い Action(video=false) で即終了しないための門。 */
+        val seenRecordingFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        /** 録画開始からの経過。開始直後に届く古い 0x45 で「終了」と誤認しないための下限に使う。 */
+        val recordStartedAt = nowMs()
+        fun endIfLongEnough() {
+            if (nowMs() - recordStartedAt >= AutoCaptureEngine.MIN_RECORDING_MS) ended.complete(Unit)
+        }
 
         // 系統 1: capture.video が true → false に落ちる（切断時のリセットは除外）
         val captureJob = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -505,8 +517,9 @@ class AutoCaptureEngine(
             gateway.capture.collect { c ->
                 if (c.video) {
                     seenRecording = true
+                    seenRecordingFlag.set(true)
                 } else if (seenRecording && gateway.connection.value == ConnectionState.READY) {
-                    ended.complete(Unit)
+                    endIfLongEnough()
                 }
             }
         }
@@ -515,8 +528,12 @@ class AutoCaptureEngine(
         val eventJob = launch(start = CoroutineStart.UNDISPATCHED) {
             gateway.events.collect { ev ->
                 when (ev) {
-                    is G5Event.Action -> if (!ev.state.video) ended.complete(Unit)
-                    is G5Event.Other -> if (ev.cmd == G5Commands.VIDEO_STOP) ended.complete(Unit)
+                    is G5Event.Action -> if (ev.state.video) {
+                        seenRecordingFlag.set(true)
+                    } else if (seenRecordingFlag.get()) {
+                        endIfLongEnough()
+                    }
+                    is G5Event.Other -> if (ev.cmd == G5Commands.VIDEO_STOP) endIfLongEnough()
                     else -> Unit
                 }
             }
@@ -568,10 +585,15 @@ class AutoCaptureEngine(
         false
     }
 
+    /**
+     * 接続が戻って転送が終わるまで待つ。ただし転送が固まったまま（実機 2026-12-12: P2P の
+     * 再接続ループで wifiTransferActive が戻らない）でも自動撮影を止めっぱなしにしないため、
+     * 転送待ちは [PAUSE_MAX_MS] で打ち切って再開する。
+     */
     private suspend fun waitUntilReady() {
-        combine(gateway.connection, gateway.wifiTransferActive) { conn, transfer ->
-            conn == ConnectionState.READY && !transfer
-        }.first { it }
+        gateway.connection.first { it == ConnectionState.READY }
+        val finished = withTimeoutOrNull(PAUSE_MAX_MS) { gateway.wifiTransferActive.first { !it } }
+        if (finished == null) log("resume despite transfer: pause capped ${PAUSE_MAX_MS / 1_000}s")
     }
 
     private fun canSendPhoto(): Boolean =
@@ -648,11 +670,17 @@ class AutoCaptureEngine(
         const val HARD_MIN_BATTERY_PERCENT = 1
         const val RECONNECT_TIMEOUT_MS = 5 * 60_000L
         const val VIDEO_START_TIMEOUT_MS = 10_000L
-        const val VIDEO_START_RETRY_DELAY_MS = 10_000L
+        const val VIDEO_START_RETRY_DELAY_MS = 4_000L
         const val MAX_VIDEO_START_RETRIES = 3
         const val VIDEO_END_GRACE_SEC = 30
         const val START_CONFIRM_POLL_MS = 3_000L
         const val RECORD_POLL_MS = 5_000L
+        /** Wi-Fi 転送待ちの上限。これを超えたら転送が固まっているとみなして自動撮影を再開する。 */
+        const val PAUSE_MAX_MS = 45_000L
+        /** 録画開始直後の古い 0x45（video=false）で終了と誤認しないための最短録画時間。 */
+        const val MIN_RECORDING_MS = 3_000L
+        /** クリップの切れ目。グラスがファイルを閉じるのを待ってから次の 0x23 を送る。 */
+        const val CLIP_GAP_MS = 1_500L
     }
 }
 
@@ -680,15 +708,37 @@ object AutoCaptureController {
             engine = newEngine
             attachedScope = scope
             scope.launch {
-                newEngine.state.collect { _state.value = it }
+                newEngine.state.collect {
+                    _state.value = it
+                    // 画面消灯・スリープ中も delay と BLE 送信を進める（実機 2026-12-12: 無いと止まる）
+                    if (it.isActive) acquireWakeLock(appCtx) else releaseWakeLock()
+                }
             }
             G5Log.i("AUTOCAP controller attached")
+        }
+    }
+
+    /** 常駐サービスの破棄時に呼ぶ。古い scope の engine を残すと start しても何も動かない。 */
+    fun detach(scope: CoroutineScope) {
+        synchronized(lock) {
+            if (attachedScope !== scope) return
+            engine?.stop()
+            engine = null
+            attachedScope = null
+            _state.value = AutoCaptureState()
+            releaseWakeLock()
+            G5Log.i("AUTOCAP controller detached")
         }
     }
 
     fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
         val eng = engine ?: run {
             G5Log.i("AUTOCAP start refused: controller not started")
+            return false
+        }
+        if (attachedScope?.isActive != true) {
+            G5Log.i("AUTOCAP start refused: scope inactive")
+            detach(attachedScope ?: return false)
             return false
         }
         val ok = eng.start(mode, params)
@@ -700,6 +750,30 @@ object AutoCaptureController {
         val eng = engine ?: return
         eng.stop()
         _state.value = eng.state.value
+        releaseWakeLock()
+    }
+
+    @Volatile private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    /** 自動撮影の実行中だけ PARTIAL_WAKE_LOCK を取る（取りっぱなしにしない）。 */
+    private fun acquireWakeLock(ctx: Context) {
+        synchronized(lock) {
+            if (wakeLock?.isHeld == true) return
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
+            val wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "g5:autocapture")
+            runCatching { wl.acquire(6 * 60 * 60 * 1000L) }
+                .onSuccess { wakeLock = wl; G5Log.i("AUTOCAP wakelock on") }
+                .onFailure { G5Log.i("ERR AUTOCAP wakelock ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        synchronized(lock) {
+            val wl = wakeLock ?: return
+            wakeLock = null
+            runCatching { if (wl.isHeld) wl.release() }
+            G5Log.i("AUTOCAP wakelock off")
+        }
     }
 }
 

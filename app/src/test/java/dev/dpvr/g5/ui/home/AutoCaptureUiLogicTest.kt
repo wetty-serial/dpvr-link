@@ -37,11 +37,12 @@ class AutoCaptureUiLogicTest {
     }
 
     @Test
-    fun requiredRecordLengthSec_triggersOnlyWhenVideoIntervalExceedsCurrent() {
+    fun requiredRecordLengthSec_setsClipLengthWheneverItDiffers() {
+        // 連続動画のクリップ長はグラス側の 0x02 で決まるので、短くするときも送る（実機 2026-12-12）
+        assertEquals(30, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 30, currentRecordSec = 60))
         assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = 60))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 60, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 30, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = null))
+        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = null))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.PHOTO_INTERVAL, clipSec = 180, currentRecordSec = 60))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.INFINITE_VIDEO, clipSec = 180, currentRecordSec = 60))
     }

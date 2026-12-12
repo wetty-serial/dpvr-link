@@ -140,7 +140,9 @@ class AutoCaptureControllerTest {
         gw.capture.value = CaptureState(video = false)
         runCurrent()
         assertEquals(1, eng.state.value.count)
-        // 連続動画: 間隔なしですぐ次クリップ開始
+        // 連続動画: 間隔なし。ただしグラスがファイルを閉じるまで CLIP_GAP_MS だけ置いて次クリップ
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
         assertEquals(listOf(true, true), gw.videoCommands)
 
         eng.stop()
@@ -166,6 +168,8 @@ class AutoCaptureControllerTest {
         gw.events.tryEmit(G5Event.Action(actionState(video = false)))
         runCurrent()
         assertEquals(1, eng.state.value.count)
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
         assertEquals(listOf(true, true), gw.videoCommands)
 
         // 2 本目: 0x24 通知（VIDEO_STOP）で終了検知 → すぐ次クリップ開始
@@ -192,6 +196,9 @@ class AutoCaptureControllerTest {
         // 90s 到達で安全のため video(false) を送って 1 本完了 → すぐ次クリップ開始
         advanceTimeBy(1_000)
         runCurrent()
+        assertEquals(1, eng.state.value.count)
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
         assertEquals(listOf(true, false, true), gw.videoCommands)
         assertEquals(1, eng.state.value.count)
     }
@@ -210,6 +217,8 @@ class AutoCaptureControllerTest {
         gw.capture.value = CaptureState(video = false)
         runCurrent()
         assertEquals(1, eng.state.value.count)
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
         assertEquals(listOf(true, true), gw.videoCommands)
 
         // 2 本目終了（120s）→ 即座に 3 本目開始
@@ -217,6 +226,8 @@ class AutoCaptureControllerTest {
         gw.capture.value = CaptureState(video = false)
         runCurrent()
         assertEquals(2, eng.state.value.count)
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
         assertEquals(listOf(true, true, true), gw.videoCommands)
 
         // 3 本目は合計時間（180s）でタイムアウト打ち切り: 安全停止として video(false) を送って停止し、4 本目は開始しない
@@ -240,6 +251,8 @@ class AutoCaptureControllerTest {
         repeat(4) {
             advanceTimeBy(60_000)
             gw.capture.value = CaptureState(video = false)
+            runCurrent()
+            advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
             runCurrent()
         }
 

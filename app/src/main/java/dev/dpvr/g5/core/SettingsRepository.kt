@@ -70,6 +70,8 @@ data class Settings(
     val geminiImageModel: String = SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL,
     /** グラス本体のメディア音量（0〜16）。消音中も値を覚えておく。 */
     val glassVolumeMedia: Int = 8,
+    /** グラス本体の通知音（シャッター音・ビープ。0〜15）。消音中も値を覚えておく。 */
+    val glassVolumeNotify: Int = 1,
     /** グラス本体を消音（メディア音量 0 を維持）する。 */
     val glassVolumeMuted: Boolean = false,
 )
@@ -155,7 +157,12 @@ class SettingsRepository private constructor(context: Context) {
         it[Keys.GLASS_VOLUME_MEDIA] = value.coerceIn(0, 16)
     }
 
-    /** グラスの消音（true の間はメディア音量 0 を維持する）。 */
+    /** グラスの通知音（シャッター音・ビープ。0〜15）。 */
+    suspend fun setGlassVolumeNotify(value: Int) = store.edit {
+        it[Keys.GLASS_VOLUME_NOTIFY] = value.coerceIn(0, 15)
+    }
+
+    /** グラスの消音（true の間はメディア音量と通知音を 0 に保つ）。 */
     suspend fun setGlassVolumeMuted(muted: Boolean) = store.edit { it[Keys.GLASS_VOLUME_MUTED] = muted }
 
     /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
@@ -187,6 +194,7 @@ class SettingsRepository private constructor(context: Context) {
         geminiApiKey = CryptoStore.decrypt(this[Keys.GEMINI_API_KEY].orEmpty()),
         geminiImageModel = this[Keys.GEMINI_IMAGE_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_GEMINI_IMAGE_MODEL,
         glassVolumeMedia = (this[Keys.GLASS_VOLUME_MEDIA] ?: 8).coerceIn(0, 16),
+        glassVolumeNotify = (this[Keys.GLASS_VOLUME_NOTIFY] ?: 1).coerceIn(0, 15),
         glassVolumeMuted = this[Keys.GLASS_VOLUME_MUTED] ?: false,
     )
 
@@ -224,6 +232,7 @@ class SettingsRepository private constructor(context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_enc")
         val GEMINI_IMAGE_MODEL = stringPreferencesKey("gemini_image_model")
         val GLASS_VOLUME_MEDIA = intPreferencesKey("glass_volume_media")
+        val GLASS_VOLUME_NOTIFY = intPreferencesKey("glass_volume_notify")
         val GLASS_VOLUME_MUTED = booleanPreferencesKey("glass_volume_muted")
     }
 
