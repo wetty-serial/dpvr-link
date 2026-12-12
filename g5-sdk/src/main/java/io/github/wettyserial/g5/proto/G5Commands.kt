@@ -28,6 +28,7 @@ object G5Commands {
     const val TIME_SYNC = 0x59      // [年-2000, 月, 日, 時, 分, 秒]（接続時に送る）
     const val RECORD_LENGTH = 0x02  // [秒 上位, 下位]（グラス録画 1 本の長さ。利用者許可 2026-12-08）
     const val REBOOT = 0x60         // DATA 00。BT 再起動・ISP は電源断（設定画面の「再起動」からだけ送る）
+    const val VOLUME_SET = 0x70     // [対象, 値]（グラス本体の音量。利用者許可 2026-12-12）
 
     // 通知・応答
     const val WIFI_SSID = 0x25
@@ -110,6 +111,12 @@ object G5Commands {
     }
 
     internal fun downloadDone(a: Int, b: Int) = G5Frame.encode(DOWNLOAD_DONE, byteArrayOf(a.toByte(), b.toByte()))
+
+    /** 操作系: 音量設定（0x70）。通知・通話は 0〜15、メディアだけ 0〜16。 */
+    internal fun volumeSet(target: VolumeTarget, value: Int): ByteArray {
+        require(value in 0..target.max) { "volume $value out of 0..${target.max} for $target" }
+        return G5Frame.encode(VOLUME_SET, byteArrayOf(target.code.toByte(), value.toByte()))
+    }
 
     const val MODE_AP = 0x30
     const val MODE_P2P = 0x31

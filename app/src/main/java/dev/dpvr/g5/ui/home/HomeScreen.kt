@@ -88,6 +88,7 @@ import dev.dpvr.g5.core.AutoCaptureMode
 import dev.dpvr.g5.core.AutoCaptureState
 import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.core.VolumeGuard
 import dev.dpvr.g5.core.autoCaptureModeLabelRes
 import dev.dpvr.g5.core.formatAutoCaptureCount
 import io.github.wettyserial.g5.state.CaptureState
@@ -169,6 +170,8 @@ internal data class HomeUiState(
     val caps: Capabilities = Capabilities(),
     val transferActive: Boolean = false,
     val autoCapture: AutoCaptureState = AutoCaptureState(),
+    val volumeMedia: Int = 8,
+    val volumeMuted: Boolean = false,
     val recent: List<LocalMedia> = emptyList(),
     val permissionsMissing: Boolean = false,
     val blePermissionsMissing: Boolean = false,
@@ -193,6 +196,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
     val transferActive by g5.wifiTransferActive.collectAsStateWithLifecycle()
     val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
     val autoCapture by AutoCaptureController.state.collectAsStateWithLifecycle()
+    val glassVolume by g5.volume.collectAsStateWithLifecycle()
     val settingsRepo = remember(context) { SettingsRepository.get(context) }
     val appSettings by settingsRepo.settings.collectAsStateWithLifecycle()
 
@@ -254,6 +258,8 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             caps = caps,
             transferActive = transferActive,
             autoCapture = autoCapture,
+            volumeMedia = if (appSettings.glassVolumeMuted) 0 else glassVolume?.media ?: appSettings.glassVolumeMedia,
+            volumeMuted = appSettings.glassVolumeMuted,
             recent = recent,
             permissionsMissing = missing.isNotEmpty(),
             blePermissionsMissing = missing.any { it in BLE_PERMISSIONS },
@@ -289,6 +295,14 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
         onOpenAutoCapture = { mode ->
             autoCaptureInitialMode = mode
             showAutoCapture = true
+        },
+        onVolumeChange = { value ->
+            VolumeGuard.setMedia(value)
+            scope.launch { settingsRepo.setGlassVolumeMedia(value) }
+        },
+        onVolumeMutedChange = { muted ->
+            VolumeGuard.setMuted(muted, appSettings.glassVolumeMedia)
+            scope.launch { settingsRepo.setGlassVolumeMuted(muted) }
         },
         modifier = modifier,
     )
@@ -357,6 +371,8 @@ internal fun HomeContent(
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: (AutoCaptureMode) -> Unit = {},
     onOpenAudioCapturePopup: () -> Unit = {},
+    onVolumeChange: (Int) -> Unit = {},
+    onVolumeMutedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val loader = rememberMediaImageLoader()
@@ -401,6 +417,15 @@ internal fun HomeContent(
                     onOpenAutoCapture = onOpenAutoCapture,
                 )
             }
+        }
+        item {
+            VolumeCard(
+                media = state.volumeMedia,
+                muted = state.volumeMuted,
+                connected = state.connection == ConnectionState.READY,
+                onMediaChange = onVolumeChange,
+                onMutedChange = onVolumeMutedChange,
+            )
         }
         if (state.caps.hasCamera || state.caps.series == DeviceSeries.UNKNOWN) {
             item { RecentMedia(recent = state.recent, loader = loader, onShowAll = onShowAll) }

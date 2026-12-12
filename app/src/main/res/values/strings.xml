@@ -16,6 +16,9 @@
     <string name="capture_audio">録音</string>
     <string name="capture_audio_stop">録音停止</string>
     <string name="transferring">転送中</string>
+    <string name="volume_title">音量</string>
+    <string name="volume_mute">消音</string>
+    <string name="volume_muted_value">消音</string>
     <string name="media_latest">最新</string>
     <string name="media_all">全件表示</string>
     <string name="media_empty">メディアなし</string>

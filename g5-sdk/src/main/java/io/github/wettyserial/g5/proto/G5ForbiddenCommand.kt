@@ -15,7 +15,6 @@ enum class G5ForbiddenCommand(val cmd: Int, val meaning: String, val reason: Str
     SETTING_62(0x62, "設定変更", "効果が実機で未確認"),
     OTA_WIFI(0x63, "Wi-Fi OTA 開始", "ファーム書き換え。失敗すると起動しなくなる恐れ"),
     OTA_ISP_VERSION(0x65, "ISP 版数の書き込み", "OTA の一部。版数が実体と食い違う"),
-    SETTING_70(0x70, "設定変更", "効果が実機で未確認"),
     SETTING_VOICE_COMMAND(0x72, "音声コマンドの有効/無効", "本体の音声操作・AI 呼び出しが止まる"),
     ;
 

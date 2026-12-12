@@ -13,12 +13,12 @@ import java.io.File
  */
 class G5CommandsSafetyTest {
 
-    // 禁止リストの正本は G5ForbiddenCommand。0x60（再起動）と 0x02（録画長）は利用者の明示許可で除外済み
+    // 禁止リストの正本は G5ForbiddenCommand。0x60（再起動）・0x02（録画長）・0x70（音量）は利用者の明示許可で除外済み
     private val forbidden = G5ForbiddenCommand.entries.map { it.cmd }.toSet()
 
     @Test
     fun forbiddenListMatches() {
-        assertEquals(setOf(0x01, 0x04, 0x14, 0x61, 0x62, 0x63, 0x65, 0x70, 0x72), forbidden)
+        assertEquals(setOf(0x01, 0x04, 0x14, 0x61, 0x62, 0x63, 0x65, 0x72), forbidden)
     }
 
     @Test
@@ -58,6 +58,7 @@ class G5CommandsSafetyTest {
             G5Commands.liveStart(G5Commands.MODE_AP),
             G5Commands.liveStart(G5Commands.MODE_P2P),
             G5Commands.downloadDone(0x30, 0x01),
+            G5Commands.volumeSet(VolumeTarget.MEDIA, 0),
         ) + G5Commands.statusFrames() + G5Commands.QUERY_SAFE.map { G5Commands.query(it) }
 
         for (frame in frames) {

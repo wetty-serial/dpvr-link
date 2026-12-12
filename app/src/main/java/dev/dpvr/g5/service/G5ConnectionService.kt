@@ -167,6 +167,8 @@ class G5ConnectionService : Service() {
         // 自動撮影スケジューラ（間隔写真・間隔動画・無限録画）と常駐通知
         dev.dpvr.g5.core.AutoCaptureController.start(this, scope)
         dev.dpvr.g5.core.AutoCaptureNotifier.start(this, scope)
+        // 消音チェック中の音量上書き（グラスのスワイプで戻されてもメディア音量 0 を維持する）
+        dev.dpvr.g5.core.VolumeGuard.start(this, scope)
         scope.launch {
             val tree = SettingsRepository.get(this@G5ConnectionService).current().exportTreeUri
             if (tree.isNotEmpty()) dev.dpvr.g5.wifi.MediaExport.copyLibraryAsync(this@G5ConnectionService, tree)

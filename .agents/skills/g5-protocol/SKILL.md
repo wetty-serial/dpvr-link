@@ -13,7 +13,7 @@ description: DPVR G5 の BLE コマンド（AB55/AC55 フレーム、aa13/aa14/a
 | 読取 | 0x17 0x40 0x45 0x48 0x55 0x64 0x66 0x69 0x71 | 自由に送ってよい。adb 検証口の `op query` は `G5Commands.QUERY_SAFE` だけ通す |
 | 操作 | 0x22 0x23/0x24 0x34 0x39 0x44 0x59 0x67 0x30–0x33 など | 送る前にグラスの持ち主に「何を送るか」を伝える |
 | 許可済み | 0x02（録画長）0x60（再起動） | アプリの設定画面（確認ダイアログ）からだけ送る |
-| 禁止 | 0x01 0x04 0x14 0x61 0x62 0x63 0x65 0x70 0x72 | 工場出荷・OTA・設定変更。持ち主が明示するまで送らない。`G5Commands` に定数も関数も置かない |
+| 禁止 | 0x01 0x04 0x14 0x61 0x62 0x63 0x65 0x72 | 工場出荷・OTA・設定変更。持ち主が明示するまで送らない。`G5Commands` に定数も関数も置かない |
 
 禁止リストの正本は `g5-sdk/src/main/java/io/github/wettyserial/g5/proto/G5ForbiddenCommand.kt`（番号・意味・禁止理由の定義だけ。送信関数は作らない）。送信口 `G5BleTransport.send` は実行時にも拒否してログ `BLOCKED cmd=0x..` を出す。`g5-sdk/src/test/java/io/github/wettyserial/g5/proto/G5CommandsSafetyTest.kt` が定数・送信関数・ソース走査・送信口の拒否を検査する。グラスの HTTP は `G5WifiClient.httpCommand` だけが公開で、`FORBIDDEN_HTTP_CMDS`（3007 3010 3011 3013 4004 5001）を拒否する。禁止を許可へ移すときは、持ち主の明示許可を得てから enum から外し、理由を残す。
 

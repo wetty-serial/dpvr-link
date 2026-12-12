@@ -10,12 +10,14 @@ import io.github.wettyserial.g5.ble.G5Link
 import io.github.wettyserial.g5.ble.G5Pairing
 import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.proto.G5FileSync
+import io.github.wettyserial.g5.proto.VolumeTarget
 import io.github.wettyserial.g5.state.ActionState
 import io.github.wettyserial.g5.state.Battery
 import io.github.wettyserial.g5.state.Capabilities
 import io.github.wettyserial.g5.state.CaptureState
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.GlassRepository
+import io.github.wettyserial.g5.state.VolumeState
 import io.github.wettyserial.g5.state.WearState
 import io.github.wettyserial.g5.state.parseBatteryStatus
 import io.github.wettyserial.g5.wifi.G5WifiClient
@@ -68,6 +70,8 @@ class G5Client internal constructor(private val app: Context) {
     val capabilities: StateFlow<Capabilities> get() = GlassRepository.capabilities
     /** Wi-Fi 転送中（このあいだ録画・録音は控える）。 */
     val wifiTransferActive: StateFlow<Boolean> get() = GlassRepository.wifiTransferActive
+    /** グラス本体の音量（0x69）。まだ届いていなければ null。 */
+    val volume: StateFlow<VolumeState?> get() = GlassRepository.volume
 
     /** 画面が前面の間だけ 0x45 / 0x40 を定期的に問い合わせる（呼んだ数だけ [stopPolling]）。 */
     fun startPolling() = GlassRepository.startPolling()
@@ -144,6 +148,8 @@ class G5Client internal constructor(private val app: Context) {
         }
         /** グラスの時計を合わせる（接続時にも自動で送る）。 */
         fun syncTime(now: LocalDateTime = LocalDateTime.now()) = G5BleTransport.send(G5Commands.timeSync(now))
+        /** グラス本体の音量を設定する（0x70、操作系）。値は対象ごとの上限に丸める。 */
+        fun volume(target: VolumeTarget, value: Int) = GlassRepository.setVolume(target, value)
         /** 電池・版・案件名などをまとめて読む（読取専用）。 */
         fun status() { G5Commands.statusFrames().forEach { G5BleTransport.send(it) }; G5BleTransport.readBattery() }
         /** 読取専用コマンドを 1 つ（[G5Commands.QUERY_SAFE] 以外は IllegalArgumentException）。 */

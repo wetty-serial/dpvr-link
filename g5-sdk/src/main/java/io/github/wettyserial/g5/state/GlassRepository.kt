@@ -5,6 +5,7 @@ import io.github.wettyserial.g5.ble.G5BleTransport
 import io.github.wettyserial.g5.ble.G5BleTransport.LinkState
 import io.github.wettyserial.g5.proto.Frame
 import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.proto.VolumeTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +93,9 @@ internal object GlassRepository {
     val fileCount: StateFlow<Int> = _fileCount.asStateFlow()
     private val _capabilities = MutableStateFlow(Capabilities())
     val capabilities: StateFlow<Capabilities> = _capabilities.asStateFlow()
+    /** グラス本体の音量（0x69）。まだ届いていなければ null。 */
+    private val _volume = MutableStateFlow<VolumeState?>(null)
+    val volume: StateFlow<VolumeState?> = _volume.asStateFlow()
     /** Wi-Fi 転送中は録画・録音をブロックする */
     private val _wifiTransferActive = MutableStateFlow(false)
     val wifiTransferActive: StateFlow<Boolean> = _wifiTransferActive.asStateFlow()
@@ -176,6 +180,21 @@ internal object GlassRepository {
         _capabilities.update { it.copy(recordSec = sec) }
     }
 
+    /** グラス本体の音量を設定する（0x70）。値は対象ごとの上限に丸める。 */
+    fun setVolume(target: VolumeTarget, value: Int) {
+        if (_connection.value != ConnectionState.READY) return
+        G5BleTransport.send(G5Commands.volumeSet(target, value.coerceIn(0, target.max)))
+        _volume.update { current ->
+            when (target) {
+                VolumeTarget.NOTIFY -> current?.copy(notification = value.coerceIn(0, target.max))
+                    ?: VolumeState(value.coerceIn(0, target.max), 0, 0)
+                VolumeTarget.MEDIA -> current?.withMedia(value) ?: VolumeState(0, value.coerceIn(0, target.max), 0)
+                VolumeTarget.CALL -> current?.copy(call = value.coerceIn(0, target.max))
+                    ?: VolumeState(0, 0, value.coerceIn(0, target.max))
+            }
+        }
+    }
+
     fun setWifiTransferActive(active: Boolean) {
         _wifiTransferActive.value = active
     }
@@ -231,6 +250,8 @@ internal object GlassRepository {
                 lastSyncAt = nowMs()
                 _fileCount.value = ((frame.data[0].toInt() and 0xFF) shl 8) or (frame.data[1].toInt() and 0xFF)
             }
+            // 0x69 は問い合わせの応答と、グラスのスワイプで音量が変わったときの自発通知の両方で来る
+            G5Commands.VOLUME -> VolumeState.parse(frame.data)?.let { _volume.value = it }
         }
         probe?.accept(frame)
         val waiter = synchronized(lock) {
@@ -303,6 +324,7 @@ internal object GlassRepository {
         G5Commands.FILE_COUNT_QUERY,
         G5Commands.ACTION_SYNC_QUERY,
         G5Commands.VOICE_CMD_QUERY,
+        G5Commands.VOLUME,
         G5Commands.BATTERY,
     )
 

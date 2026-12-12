@@ -143,6 +143,36 @@ class G5AdbReceiver : BroadcastReceiver() {
             "mic" -> dev.dpvr.g5.service.G5ConnectionService.mic(c, i.getIntExtra("sec", 5).coerceIn(1, 300))
             // 入力プローブ（設計書 §5.4）: N 秒間（既定 60）PROBE ログを出す
             "inputprobe" -> dev.dpvr.g5.input.InputEvents.startProbe(c, i.getIntExtra("sec", 60).coerceIn(1, 600))
+            // グラス本体の音量設定（0x70）: --ei target 1（0通知/1メディア/2通話） --ei value 0。直後に 0x69 で読み直す
+            "volume" -> {
+                val target = i.getIntExtra("target", 1)
+                val value = i.getIntExtra("value", 0)
+                val t = io.github.wettyserial.g5.proto.VolumeTarget.entries.firstOrNull { it.code == target }
+                if (t == null) {
+                    G5Log.i("ADB volume refused target=$target")
+                } else {
+                    G5Log.i("ADB volume target=$t value=$value")
+                    g5.commands.volume(t, value)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        { g5.commands.query(G5Commands.VOLUME) },
+                        1_000L,
+                    )
+                }
+            }
+            // 消音の切り替え（設定を保存し、その場で 0x70 を送る）: --ez on true
+            "mute" -> {
+                val on = i.getBooleanExtra("on", true)
+                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
+                kotlinx.coroutines.runBlocking {
+                    repo.setGlassVolumeMuted(on)
+                    dev.dpvr.g5.core.VolumeGuard.setMuted(on, repo.current().glassVolumeMedia)
+                }
+                G5Log.i("ADB mute on=$on")
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { g5.commands.query(G5Commands.VOLUME) },
+                    1_000L,
+                )
+            }
             "disconnect" -> g5.disconnect()
             else -> G5Log.i("ADB unknown op")
         }

@@ -39,6 +39,6 @@ release は `./gradlew :app:assembleRelease`（R8 有効、debug と同じ証明
 3. 切断: GATT 切断 → close → SDK の G5Link が 2→5→15→30→60 秒のバックオフで autoConnect。BT OFF で捨て、ON で張り直す。
 
 ## 安全と配線
-- 禁止 CMD（0x01 0x04 0x14 0x61 0x62 0x63 0x65 0x70 0x72）は `G5ForbiddenCommand` に定義だけ置き、送信関数は作らない。送信口でも拒否する。再起動 0x60・録画長 0x02 は `commands.dangerous` に隔離。
+- 禁止 CMD（0x01 0x04 0x14 0x61 0x62 0x63 0x65 0x72）は `G5ForbiddenCommand` に定義だけ置き、送信関数は作らない。送信口でも拒否する。再起動 0x60・録画長 0x02 は `commands.dangerous` に隔離。音量 0x70 は利用者許可（2026-12-12）で `commands.volume` から送る。
 - release は R8（minify + resource shrink）。keep 規則は `app/proguard-rules.pro`（kotlinx.serialization / OkHttp / org.webrtc / com.pedro）。署名は当面 debug.keystore（`TODO: 配布前に専用鍵へ`）。
 - 配信先 URL・トークンは同梱せず設定画面から入力し、トークンは Android Keystore で暗号化して保存する。

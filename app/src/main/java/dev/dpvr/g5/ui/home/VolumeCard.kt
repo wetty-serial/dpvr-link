@@ -1,0 +1,94 @@
+package dev.dpvr.g5.ui.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import dev.dpvr.g5.R
+import dev.dpvr.g5.ui.theme.Spacing
+
+/**
+ * スライダーの段数。仕様書のメディア音量は 0〜16 だが、実機（2026-12-12）は 11〜16 を受け付けず
+ * 10 で頭打ちになるため、UI は 0〜10 にする（それ以上は動かしても何も起きない）。
+ */
+internal const val GLASS_VOLUME_MAX = 10
+
+/**
+ * ホームの音量カード。グラス本体のメディア音量をスライダーで決め、
+ * チェックを入れると消音（0）を維持する。消音中はスライダーを触らせない。
+ */
+@Composable
+internal fun VolumeCard(
+    media: Int,
+    muted: Boolean,
+    connected: Boolean,
+    onMediaChange: (Int) -> Unit,
+    onMutedChange: (Boolean) -> Unit,
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        val shown = media.coerceIn(0, GLASS_VOLUME_MAX)
+        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Icon(
+                    imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                    contentDescription = null,
+                    tint = if (muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.volume_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = if (muted) stringResource(R.string.volume_muted_value) else shown.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Slider(
+                value = shown.toFloat(),
+                onValueChange = { onMediaChange(it.toInt()) },
+                valueRange = 0f..GLASS_VOLUME_MAX.toFloat(),
+                steps = GLASS_VOLUME_MAX - 1,
+                enabled = connected && !muted,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = muted,
+                        enabled = connected,
+                        role = Role.Checkbox,
+                        onValueChange = onMutedChange,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Checkbox(checked = muted, onCheckedChange = null, enabled = connected)
+                Text(
+                    text = stringResource(R.string.volume_mute),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
