@@ -56,11 +56,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -196,7 +194,7 @@ fun AppScaffold(
     LaunchedEffect(Unit) {
         val saved = SettingsRepository.get(context).current()
         if (g5.pairing.association() == null && !saved.firstRunDone && !saved.firstRunStarted) {
-            nav.navigate(FirstRunRoutes.ROOT) { launchSingleTop = true }
+            nav.navigateSingleTop(FirstRunRoutes.ROOT)
         }
     }
     // ショートカット（撮影・AI）の結果はどのタブでも取りこぼさないようここで出す
@@ -257,11 +255,9 @@ fun AppScaffold(
                             actions = {
                                 if (isTab) {
                                     ConnectionIndicator(connection) {
-                                        nav.navigate(SettingsRoutes.DEVICE) { launchSingleTop = true }
+                                        nav.navigateSingleTop(SettingsRoutes.DEVICE)
                                     }
-                                    IconButton(onClick = {
-                                        nav.navigate(SettingsRoutes.ROOT) { launchSingleTop = true }
-                                    }) {
+                                    IconButton(onClick = { nav.navigateSingleTop(SettingsRoutes.ROOT) }) {
                                         Icon(
                                             Icons.Outlined.OutlinedSettings,
                                             contentDescription = stringResource(R.string.common_settings),
@@ -296,9 +292,7 @@ fun AppScaffold(
             ) { innerPadding ->
                 CompositionLocalProvider(
                     LocalSnackbarHostState provides snackbarHostState,
-                    LocalAppNavigate provides { target ->
-                        nav.navigate(target) { launchSingleTop = true }
-                    },
+                    LocalAppNavigate provides { target -> nav.navigateSingleTop(target) },
                     LocalAppFab provides fab,
                 ) {
                     Box(
@@ -318,9 +312,7 @@ fun AppScaffold(
                             composable(Tab.Home.route) {
                                 HomeScreen(
                                     onShowAll = { nav.navigateTab(Tab.Gallery) },
-                                    onFirstRunResume = {
-                                        nav.navigate(FirstRunRoutes.ROOT) { launchSingleTop = true }
-                                    },
+                                    onFirstRunResume = { nav.navigateSingleTop(FirstRunRoutes.ROOT) },
                                 )
                             }
                             composable(FirstRunRoutes.ROOT) {
@@ -345,7 +337,7 @@ fun AppScaffold(
                                                     duration = SnackbarDuration.Short,
                                                 )
                                                 if (result == SnackbarResult.ActionPerformed) {
-                                                    nav.navigate(SettingsRoutes.AI) { launchSingleTop = true }
+                                                    nav.navigateSingleTop(SettingsRoutes.AI)
                                                 }
                                             } else {
                                                 hermesSendTargets = selected
@@ -356,28 +348,20 @@ fun AppScaffold(
                                 )
                             }
                             composable(Tab.Ai.route) {
-                                AiScreen(onOpenSettings = {
-                                    nav.navigate(SettingsRoutes.ROOT) { launchSingleTop = true }
-                                })
+                                AiScreen(onOpenSettings = { nav.navigateSingleTop(SettingsRoutes.ROOT) })
                             }
                             composable(SettingsRoutes.ROOT) {
                                 // 連打で同じ画面が積み上がらないよう singleTop
-                                SettingsScreen(onNavigate = { target ->
-                                    nav.navigate(target) { launchSingleTop = true }
-                                })
+                                SettingsScreen(onNavigate = { target -> nav.navigateSingleTop(target) })
                             }
                             composable(SettingsRoutes.DEVICE) { DeviceSettingsScreen() }
                             composable(SettingsRoutes.SYNC) { SyncSettingsScreen() }
                             composable(SettingsRoutes.CAPTURE) { CaptureSettingsScreen() }
                             composable(SettingsRoutes.DETAIL) {
-                                DetailSettingsScreen(onNavigate = { target ->
-                                    nav.navigate(target) { launchSingleTop = true }
-                                })
+                                DetailSettingsScreen(onNavigate = { target -> nav.navigateSingleTop(target) })
                             }
                             composable(SettingsRoutes.ACTIONS) {
-                                ActionSettingsScreen(onInputTest = {
-                                    nav.navigate(SettingsRoutes.INPUT_TEST) { launchSingleTop = true }
-                                })
+                                ActionSettingsScreen(onInputTest = { nav.navigateSingleTop(SettingsRoutes.INPUT_TEST) })
                             }
                             composable(SettingsRoutes.INPUT_TEST) { InputTestScreen() }
                             composable(SettingsRoutes.STREAMS) { StreamSettingsScreen() }
@@ -428,20 +412,22 @@ fun AppScaffold(
 /** TopAppBar 右の接続状態インジケータ。タップで機器設定へ（§1.2-8 / §3 U4-②）。 */
 @Composable
 private fun ConnectionIndicator(connection: ConnectionState, onClick: () -> Unit) {
-    val icon = when (connection) {
-        ConnectionState.READY -> Icons.Filled.BluetoothConnected
-        ConnectionState.CONNECTING -> Icons.AutoMirrored.Filled.BluetoothSearching
-        ConnectionState.DISCONNECTED -> Icons.Filled.BluetoothDisabled
-    }
-    val label = when (connection) {
-        ConnectionState.READY -> R.string.status_connected
-        ConnectionState.CONNECTING -> R.string.status_connecting
-        ConnectionState.DISCONNECTED -> R.string.status_disconnected
-    }
-    val tint: Color = when (connection) {
-        ConnectionState.READY -> MaterialTheme.colorScheme.primary
-        ConnectionState.CONNECTING -> MaterialTheme.colorScheme.tertiary
-        ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
+    val (icon, label, tint) = when (connection) {
+        ConnectionState.READY -> Triple(
+            Icons.Filled.BluetoothConnected,
+            R.string.status_connected,
+            MaterialTheme.colorScheme.primary,
+        )
+        ConnectionState.CONNECTING -> Triple(
+            Icons.AutoMirrored.Filled.BluetoothSearching,
+            R.string.status_connecting,
+            MaterialTheme.colorScheme.tertiary,
+        )
+        ConnectionState.DISCONNECTED -> Triple(
+            Icons.Filled.BluetoothDisabled,
+            R.string.status_disconnected,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     IconButton(onClick = onClick) {
         Icon(icon, contentDescription = stringResource(label), tint = tint)
@@ -453,10 +439,11 @@ private fun ConnectionIndicator(connection: ConnectionState, onClick: () -> Unit
  * （`%` を含むファイル名が壊れる）。ディレクトリ区切りは落として素の名前だけ通す。
  */
 private fun NavBackStackEntry.fileNameArg(): String =
-    File(argumentFileName().orEmpty()).name
+    File(arguments?.getString(EditRoutes.ARG_NAME).orEmpty()).name
 
-private fun NavBackStackEntry.argumentFileName(): String? =
-    arguments?.getString(EditRoutes.ARG_NAME)
+private fun NavHostController.navigateSingleTop(route: String) {
+    navigate(route) { launchSingleTop = true }
+}
 
 private fun NavHostController.navigateTab(tab: Tab) {
     navigate(tab.route) {

@@ -1,8 +1,8 @@
 package dev.dpvr.g5.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -25,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +48,7 @@ import dev.dpvr.g5.input.effectiveAction
 import dev.dpvr.g5.input.syncInputMapping
 import dev.dpvr.g5.ui.theme.Spacing
 
-private data class InputGroup(val title: Int, val events: List<InputEvent>)
+private data class InputGroup(@StringRes val title: Int, val events: List<InputEvent>)
 
 /**
  * 実機プローブ（SPEC §6/§8）で到達した入力だけを出す。
@@ -64,7 +62,8 @@ private val GROUPS = listOf(
     InputGroup(
         R.string.settings_input_group_touch,
         listOf(InputEvent.SWIPE_FORWARD, InputEvent.SWIPE_BACK),
-    ),    InputGroup(
+    ),
+    InputGroup(
         R.string.settings_input_group_wear,
         listOf(InputEvent.WEAR_ON, InputEvent.WEAR_OFF),
     ),
@@ -77,17 +76,6 @@ private val TAP_EVENTS = listOf(
     InputEvent.MEDIA_PLAY_PAUSE_DOUBLE,
     InputEvent.MEDIA_PLAY_PAUSE_TRIPLE,
     InputEvent.MEDIA_PLAY_PAUSE_LONG,
-)
-
-private val ACTIONS = listOf(
-    GlassAction.NONE,
-    GlassAction.TAKE_PHOTO,
-    GlassAction.TOGGLE_VIDEO,
-    GlassAction.TOGGLE_AUDIO_REC,
-    GlassAction.INVOKE_AI,
-    GlassAction.TOGGLE_LIVE_VIEW,
-    GlassAction.TOGGLE_STREAM,
-    GlassAction.TOGGLE_LIVE_RECORD,
 )
 
 /** 操作割当: 入力種別ごとの動作選択と入力テストへの入口。 */
@@ -142,18 +130,11 @@ internal fun ActionSettingsContent(
             item { SettingsSectionHeader(group.title) }
             if (group.title == R.string.settings_input_group_touch) {
                 item {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_input_tap_capture)) },
-                        supportingContent = { Text(stringResource(R.string.settings_input_tap_conflict)) },
-                        trailingContent = {
-                            // 行全体で切り替える（スイッチと行で別々のセマンティクスにしない）
-                            Switch(checked = settings.tapCapture, onCheckedChange = null)
-                        },
-                        modifier = Modifier.toggleable(
-                            value = settings.tapCapture,
-                            role = Role.Switch,
-                            onValueChange = onTapCapture,
-                        ),
+                    SwitchItem(
+                        title = R.string.settings_input_tap_capture,
+                        hint = R.string.settings_input_tap_conflict,
+                        checked = settings.tapCapture,
+                        onChange = onTapCapture,
                     )
                     HorizontalDivider()
                 }
@@ -206,7 +187,7 @@ private fun ActionDialog(
         title = { Text(inputLabel(event)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ACTIONS.forEach { action ->
+                GlassAction.entries.forEach { action ->
                     // §3 U12-②: 選択行は 48dp 以上を明示する。
                     Row(
                         modifier = Modifier

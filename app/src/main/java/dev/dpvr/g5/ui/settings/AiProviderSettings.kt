@@ -32,12 +32,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.AiProvider
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.ui.LocalSnackbarHostState
+import dev.dpvr.g5.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,12 +45,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+private data class OpenAiPreset(val name: String, val url: String, val model: String)
+
 /** よく使う OpenAI 互換の接続先（名前・URL・既定モデル）。 */
 private val OPENAI_PRESETS = listOf(
-    Triple("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-    Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
-    Triple("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+    OpenAiPreset("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    OpenAiPreset("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    OpenAiPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
 )
+
+private val MODEL_ID_REGEX = Regex("\"id\"\\s*:")
+private val testHttpClient by lazy {
+    OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+}
 
 /**
  * AI 設定。接続先は OpenAI 互換 API（誰でも）と Hermes（上級者向けスイッチ ON のときだけ選べる）。
@@ -67,13 +74,13 @@ fun AiSettingsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
         if (settings.advancedEnabled) {
             SingleChoiceSegmentedButtonRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             ) {
-                listOf(AiProvider.OPENAI, AiProvider.HERMES).forEachIndexed { i, p ->
+                AiProvider.entries.forEachIndexed { i, p ->
                     SegmentedButton(
                         selected = provider == p,
                         onClick = { scope.launch { repository.setAiProvider(p) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        shape = SegmentedButtonDefaults.itemShape(i, AiProvider.entries.size),
                         label = {
                             Text(stringResource(if (p == AiProvider.OPENAI) R.string.ai_provider_openai else R.string.ai_provider_hermes))
                         },
@@ -106,13 +113,13 @@ private fun OpenAiSettingsSection(modifier: Modifier = Modifier) {
     val dirty = url.trim() != settings.openAiBaseUrl || key.trim() != settings.openAiKey ||
         model.trim() != settings.openAiModel || stt.trim() != settings.openAiSttModel
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.lg)) {
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            OPENAI_PRESETS.forEach { (name, presetUrl, presetModel) ->
-                AssistChip(onClick = { url = presetUrl; model = presetModel }, label = { Text(name) })
+            OPENAI_PRESETS.forEach { preset ->
+                AssistChip(onClick = { url = preset.url; model = preset.model }, label = { Text(preset.name) })
             }
         }
         OutlinedTextField(
@@ -128,22 +135,22 @@ private fun OpenAiSettingsSection(modifier: Modifier = Modifier) {
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
         )
         OutlinedTextField(
             value = model, onValueChange = { model = it },
             label = { Text(stringResource(R.string.ai_openai_model)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
         )
         OutlinedTextField(
             value = stt, onValueChange = { stt = it },
             label = { Text(stringResource(R.string.ai_openai_stt_model)) },
             supportingText = { Text(stringResource(R.string.ai_openai_stt_hint)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
         )
-        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(top = Spacing.lg), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Button(
                 enabled = dirty && !testing,
                 onClick = {
@@ -159,20 +166,23 @@ private fun OpenAiSettingsSection(modifier: Modifier = Modifier) {
                     testing = true
                     result = null
                     scope.launch {
-                        result = testOpenAi(url.trim(), key.trim())
-                        testing = false
+                        try {
+                            result = testOpenAi(url.trim(), key.trim())
+                        } finally {
+                            testing = false
+                        }
                     }
                 },
             ) { Text(stringResource(if (testing) R.string.settings_ai_testing else R.string.settings_ai_test)) }
         }
         result?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Spacing.md))
         }
         Text(
             stringResource(R.string.ai_openai_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
+            modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.xl),
         )
     }
 }
@@ -180,14 +190,13 @@ private fun OpenAiSettingsSection(modifier: Modifier = Modifier) {
 /** `GET {base}/models` で疎通確認。成功ならモデル数、失敗なら HTTP コードと本文先頭を返す。 */
 private suspend fun testOpenAi(baseUrl: String, key: String): String = withContext(Dispatchers.IO) {
     runCatching {
-        val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
         val req = Request.Builder().url(baseUrl.trimEnd('/') + "/models").apply {
             if (key.isNotBlank()) header("Authorization", "Bearer $key")
         }.build()
-        client.newCall(req).execute().use { res ->
+        testHttpClient.newCall(req).execute().use { res ->
             val body = res.body?.string().orEmpty()
             if (res.isSuccessful) {
-                val n = Regex("\"id\"\\s*:").findAll(body).count()
+                val n = MODEL_ID_REGEX.findAll(body).count()
                 "接続成功（モデル $n 件）"
             } else {
                 "接続失敗 HTTP ${res.code}: ${body.take(200)}"

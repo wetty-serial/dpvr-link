@@ -34,7 +34,6 @@ fun CaptureSettingsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val repository = remember { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsStateWithLifecycle()
-    val caps by g5.capabilities.collectAsStateWithLifecycle()
     val connection by g5.connection.collectAsStateWithLifecycle()
     val glassVolume by g5.volume.collectAsStateWithLifecycle()
 
@@ -78,11 +77,11 @@ private fun BatteryStopItem(percent: Int, onChange: (Int) -> Unit) {
         supportingContent = { Text(stringResource(R.string.auto_capture_battery_caution)) },
         trailingContent = {
             Box {
-                TextButton(onClick = { open = true }) { Text(batteryLabel(current)) }
+                TextButton(onClick = { open = true }) { Text(batteryStopLabel(current)) }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     AUTO_CAPTURE_BATTERY_STEPS.forEach { step ->
                         DropdownMenuItem(
-                            text = { Text(batteryLabel(step)) },
+                            text = { Text(batteryStopLabel(step)) },
                             onClick = { open = false; onChange(step) },
                         )
                     }
@@ -91,8 +90,3 @@ private fun BatteryStopItem(percent: Int, onChange: (Int) -> Unit) {
         },
     )
 }
-
-@Composable
-private fun batteryLabel(percent: Int): String =
-    if (percent <= 0) stringResource(R.string.auto_capture_battery_off)
-    else stringResource(R.string.auto_capture_battery_percent, percent)

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,7 +20,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Cast
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +46,16 @@ import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.wifi.G5WifiClient
 import kotlinx.coroutines.launch
 
+private enum class MaintenanceDialog(
+    @StringRes val title: Int,
+    @StringRes val message: Int,
+    @StringRes val confirm: Int,
+) {
+    CAMERA_STOP(R.string.settings_camera_stop, R.string.settings_camera_stop_confirm, R.string.settings_camera_stop),
+    REBOOT(R.string.settings_reboot, R.string.settings_reboot_confirm, R.string.settings_reboot),
+    SHUTDOWN(R.string.settings_shutdown, R.string.settings_shutdown_confirm, R.string.settings_shutdown),
+}
+
 /** 詳細設定: 配信先・機器詳細・機器保守・上級者向け機能の切り替え。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,9 +71,7 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
     val liveStream by live.stream.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
-    var showCameraStop by rememberSaveable { mutableStateOf(false) }
-    var showReboot by rememberSaveable { mutableStateOf(false) }
-    var showShutdown by rememberSaveable { mutableStateOf(false) }
+    var confirmDialog by rememberSaveable { mutableStateOf<MaintenanceDialog?>(null) }
     var capInfo by remember { mutableStateOf<CapInfo?>(null) }
 
     val cameraStop = cameraStopPlan(
@@ -76,38 +82,25 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
             liveStream is LiveStreamer.State.Reconnecting,
     )
 
-    fun stopCamera() {
-        showCameraStop = false
+    fun runMaintenance(@StringRes doneMessage: Int, action: () -> Unit) {
+        confirmDialog = null
         val ok = runCatching {
             live.stopRecording()
             live.stopStream()
             live.stopPreview()
-            G5WifiClient.powerDownCamera()
+            action()
         }.isSuccess
         scope.launch {
             snackbar.showSnackbar(
-                context.getString(if (ok) R.string.settings_camera_stop_done else R.string.settings_camera_stop_failed),
+                context.getString(if (ok) doneMessage else R.string.settings_camera_stop_failed),
             )
         }
     }
 
-    fun reboot() {
-        showReboot = false
-        val ok = runCatching {
-            live.stopRecording()
-            live.stopStream()
-            live.stopPreview()
-            g5.commands.dangerous.reboot()
-        }.isSuccess
-        scope.launch {
-            snackbar.showSnackbar(
-                context.getString(if (ok) R.string.settings_reboot_done else R.string.settings_camera_stop_failed),
-            )
-        }
-    }
-
+    fun stopCamera() = runMaintenance(R.string.settings_camera_stop_done) { G5WifiClient.powerDownCamera() }
+    fun reboot() = runMaintenance(R.string.settings_reboot_done) { g5.commands.dangerous.reboot() }
     fun shutdown() {
-        showShutdown = false
+        confirmDialog = null
         AppShutdown.shutdown(context)
         context.findActivity()?.finishAndRemoveTask()
     }
@@ -166,7 +159,7 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
                 supportingContent = { Text(stringResource(R.string.settings_camera_stop_hint)) },
                 trailingContent = {
                     FilledTonalButton(
-                        onClick = { if (cameraStop.needsConfirm) showCameraStop = true else stopCamera() },
+                        onClick = { if (cameraStop.needsConfirm) confirmDialog = MaintenanceDialog.CAMERA_STOP else stopCamera() },
                         enabled = cameraStop.enabled,
                     ) { Text(stringResource(R.string.settings_camera_stop)) }
                 },
@@ -178,7 +171,7 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
                 supportingContent = { Text(stringResource(R.string.settings_reboot_hint)) },
                 trailingContent = {
                     FilledTonalButton(
-                        onClick = { showReboot = true },
+                        onClick = { confirmDialog = MaintenanceDialog.REBOOT },
                         enabled = connection == ConnectionState.READY,
                     ) { Text(stringResource(R.string.settings_reboot)) }
                 },
@@ -189,7 +182,7 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
                 headlineContent = { Text(stringResource(R.string.settings_shutdown)) },
                 supportingContent = { Text(stringResource(R.string.settings_shutdown_hint)) },
                 trailingContent = {
-                    FilledTonalButton(onClick = { showShutdown = true }) {
+                    FilledTonalButton(onClick = { confirmDialog = MaintenanceDialog.SHUTDOWN }) {
                         Text(stringResource(R.string.settings_shutdown))
                     }
                 },
@@ -217,44 +210,24 @@ fun DetailSettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modi
         )
     }
 
-    if (showReboot) {
+    confirmDialog?.let { dialog ->
         AlertDialog(
-            onDismissRequest = { showReboot = false },
-            title = { Text(stringResource(R.string.settings_reboot)) },
-            text = { Text(stringResource(R.string.settings_reboot_confirm)) },
+            onDismissRequest = { confirmDialog = null },
+            title = { Text(stringResource(dialog.title)) },
+            text = { Text(stringResource(dialog.message)) },
             confirmButton = {
-                TextButton(onClick = { reboot() }) { Text(stringResource(R.string.settings_reboot)) }
+                TextButton(
+                    onClick = {
+                        when (dialog) {
+                            MaintenanceDialog.CAMERA_STOP -> stopCamera()
+                            MaintenanceDialog.REBOOT -> reboot()
+                            MaintenanceDialog.SHUTDOWN -> shutdown()
+                        }
+                    },
+                ) { Text(stringResource(dialog.confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { showReboot = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-
-    if (showShutdown) {
-        AlertDialog(
-            onDismissRequest = { showShutdown = false },
-            title = { Text(stringResource(R.string.settings_shutdown)) },
-            text = { Text(stringResource(R.string.settings_shutdown_confirm)) },
-            confirmButton = {
-                TextButton(onClick = { shutdown() }) { Text(stringResource(R.string.settings_shutdown)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showShutdown = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
-
-    if (showCameraStop) {
-        AlertDialog(
-            onDismissRequest = { showCameraStop = false },
-            title = { Text(stringResource(R.string.settings_camera_stop)) },
-            text = { Text(stringResource(R.string.settings_camera_stop_confirm)) },
-            confirmButton = {
-                TextButton(onClick = { stopCamera() }) { Text(stringResource(R.string.settings_camera_stop)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCameraStop = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { confirmDialog = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

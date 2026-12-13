@@ -2,7 +2,6 @@ package dev.dpvr.g5.ui.settings
 
 import dev.dpvr.g5.g5
 
-import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.AiMode
-import io.github.wettyserial.g5.state.ConnectionState
+import dev.dpvr.g5.core.AiProvider
 import dev.dpvr.g5.core.GlassAction
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.InputEvent
@@ -84,8 +83,8 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
     val connection by g5.connection.collectAsStateWithLifecycle()
     val caps by g5.capabilities.collectAsStateWithLifecycle()
     val settings by remember { SettingsRepository.get(context) }.settings.collectAsStateWithLifecycle()
-    var deviceName by remember { mutableStateOf(associationName(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { deviceName = associationName(context) }
+    var deviceName by remember { mutableStateOf(associationName()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { deviceName = associationName() }
 
     val none = stringResource(R.string.settings_summary_unset)
     val deviceSummary = stringResource(
@@ -109,7 +108,7 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
         assignedActionCount(settings.actionMap),
     )
     val detailSummary = stringResource(R.string.settings_summary_detail, settings.streamProfiles.size)
-    val aiSummary = if (settings.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES) {
+    val aiSummary = if (settings.effectiveAiProvider == AiProvider.HERMES) {
         stringResource(
             R.string.settings_summary_join,
             urlHost(settings.hermesBaseUrl).ifBlank { none },
@@ -139,14 +138,6 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
         modifier = modifier,
     )
 }
-
-@Composable
-private fun batteryStopLabel(percent: Int): String =
-    if (percent <= 0) {
-        stringResource(R.string.auto_capture_battery_off)
-    } else {
-        stringResource(R.string.auto_capture_battery_percent, percent)
-    }
 
 /** 状態を受け取る設定トップ本体（スクリーンショット用）。 */
 @Composable
@@ -240,18 +231,9 @@ internal fun assignedActionCount(actionMap: Map<String, GlassAction>): Int =
     InputEvent.entries.count { effectiveAction(it, actionMap) != GlassAction.NONE }
 
 /** 関連付け済みの機器名（未関連付けは空）。 */
-private fun associationName(context: Context): String =
+private fun associationName(): String =
     g5.pairing.association()?.displayName?.toString()?.takeIf { it.isNotBlank() }
         ?: g5.pairing.bondedDevice()?.name.orEmpty()
-
-@Composable
-private fun connectionLabel(state: ConnectionState): String = stringResource(
-    when (state) {
-        ConnectionState.READY -> R.string.status_connected
-        ConnectionState.CONNECTING -> R.string.status_connecting
-        ConnectionState.DISCONNECTED -> R.string.status_disconnected
-    },
-)
 
 /** 接続先 URL のホスト部（表示用）。URL 未設定・解析不能なら空。 */
 private fun urlHost(url: String): String {

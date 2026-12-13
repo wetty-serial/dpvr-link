@@ -62,10 +62,10 @@ class ScreenshotAutoCaptureTest {
     }
 
     @Test
-    fun autoCapturePhotoDark() = shot("auto-capture-photo", dark = true) { PhotoDialog() }
+    fun autoCapturePhotoDark() = shot("auto-capture-photo", dark = true) { DialogCard() }
 
     @Test
-    fun autoCapturePhotoLight() = shot("auto-capture-photo", dark = false) { PhotoDialog() }
+    fun autoCapturePhotoLight() = shot("auto-capture-photo", dark = false) { DialogCard() }
 
     @Test
     fun autoCaptureRunningDark() = shot("auto-capture-running", dark = true) { RunningDialog() }
@@ -74,30 +74,8 @@ class ScreenshotAutoCaptureTest {
     fun autoCaptureRunningLight() = shot("auto-capture-running", dark = false) { RunningDialog() }
 
     @Composable
-    private fun PhotoDialog() {
-        AutoCaptureDialogCard(
-            state = AutoCaptureState(),
-            selectedMode = AutoCaptureMode.PHOTO_INTERVAL,
-            photoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 60),
-            videoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 300),
-            videoClipIdx = nearestStepIndex(AUTO_CAPTURE_CLIP_STEPS, 60),
-            infiniteTotalIdx = nearestStepIndex(AUTO_CAPTURE_TOTAL_STEPS, 0),
-            batteryStopIdx = nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, 20),
-            onSelectMode = {},
-            onPhotoIntervalChange = {},
-            onVideoIntervalChange = {},
-            onVideoClipChange = {},
-            onInfiniteTotalChange = {},
-            onBatteryStopChange = {},
-            onDismiss = {},
-            onStartClick = {},
-            onStopClick = {},
-        )
-    }
-
-    @Composable
     private fun RunningDialog() {
-        AutoCaptureDialogCard(
+        DialogCard(
             state = AutoCaptureState(
                 mode = AutoCaptureMode.PHOTO_INTERVAL,
                 phase = AutoCapturePhase.RUNNING,
@@ -105,6 +83,17 @@ class ScreenshotAutoCaptureTest {
                 startedAtMs = 1_000L,
                 count = 12,
             ),
+            fixedElapsedSec = 745,
+        )
+    }
+
+    @Composable
+    private fun DialogCard(
+        state: AutoCaptureState = AutoCaptureState(),
+        fixedElapsedSec: Int? = null,
+    ) {
+        AutoCaptureDialogCard(
+            state = state,
             selectedMode = AutoCaptureMode.PHOTO_INTERVAL,
             photoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 60),
             videoIntervalIdx = nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, 300),
@@ -120,7 +109,7 @@ class ScreenshotAutoCaptureTest {
             onDismiss = {},
             onStartClick = {},
             onStopClick = {},
-            fixedElapsedSec = 745,
+            fixedElapsedSec = fixedElapsedSec,
         )
     }
 }

@@ -1,8 +1,5 @@
 package dev.dpvr.g5.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,20 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -106,28 +94,11 @@ fun McpSettingsScreen(modifier: Modifier = Modifier) {
             )
         }
         item {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_section_mcp)) },
-                supportingContent = {
-                    Text(
-                        stringResource(
-                            if (settings.mcpEnabled) R.string.settings_mcp_on else R.string.settings_mcp_off,
-                        ),
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = settings.mcpEnabled,
-                        onCheckedChange = null,
-                    )
-                },
-                modifier = Modifier.toggleable(
-                    value = settings.mcpEnabled,
-                    role = Role.Switch,
-                    onValueChange = { on ->
-                        repository.persist("mcpEnabled") { setMcpEnabled(on) }
-                    },
-                ),
+            SwitchItem(
+                title = R.string.settings_section_mcp,
+                hint = if (settings.mcpEnabled) R.string.settings_mcp_on else R.string.settings_mcp_off,
+                checked = settings.mcpEnabled,
+                onChange = { on -> repository.persist("mcpEnabled") { setMcpEnabled(on) } },
             )
             HorizontalDivider()
         }
@@ -149,17 +120,13 @@ fun McpSettingsScreen(modifier: Modifier = Modifier) {
                 body = if (hasToken) displayedToken else stringResource(R.string.settings_mcp_token_unset),
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                 headerTrailing = {
-                    IconButton(
+                    PasswordVisibilityButton(
+                        visible = tokenVisible,
+                        onToggle = { tokenVisible = !tokenVisible },
                         enabled = hasToken,
-                        onClick = { tokenVisible = !tokenVisible },
-                    ) {
-                        Icon(
-                            imageVector = if (tokenVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = stringResource(
-                                if (tokenVisible) R.string.settings_mcp_hide else R.string.settings_mcp_show,
-                            ),
-                        )
-                    }
+                        showLabel = R.string.settings_mcp_show,
+                        hideLabel = R.string.settings_mcp_hide,
+                    )
                 },
                 actions = {
                     FilledTonalButton(
@@ -257,9 +224,4 @@ private fun McpInfoCard(
             }
         }
     }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), text))
 }

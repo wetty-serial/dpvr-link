@@ -1,5 +1,6 @@
 package dev.dpvr.g5.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,9 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -20,8 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -125,10 +122,9 @@ internal fun HermesSettingsSection(modifier: Modifier = Modifier) {
             baseUrl = url.trim(),
             // 全角・改行の混入は trim で落とし、それでも駄目なら PROTOCOL として返る（P0-02）。
             token = token.trim(),
-            authMode = if (settings.authMode == AuthMode.BEARER) {
-                HermesAuthMode.BEARER
-            } else {
-                HermesAuthMode.SESSION_TOKEN
+            authMode = when (settings.authMode) {
+                AuthMode.BEARER -> HermesAuthMode.BEARER
+                AuthMode.SESSION_TOKEN -> HermesAuthMode.SESSION_TOKEN
             },
             profile = settings.hermesProfile.ifBlank { null },
         )
@@ -139,10 +135,11 @@ internal fun HermesSettingsSection(modifier: Modifier = Modifier) {
                 val profilesResult = client.testConnection()
                 val statusResult = if (profilesResult.isOk) client.voiceLiveStatus() else null
                 profiles = profilesResult.valueOrNull().orEmpty()
-                outcome = if (profilesResult.errorOrNull() != null) {
+                val error = profilesResult.errorOrNull()
+                outcome = if (error != null) {
                     TestOutcome(
                         ok = false,
-                        reason = profilesResult.errorOrNull()?.message,
+                        reason = error.message,
                         live = null,
                         liveReason = null,
                     )
@@ -233,15 +230,10 @@ internal fun AiSettingsContent(
                     PasswordVisualTransformation()
                 },
                 trailingIcon = {
-                    // §3 U12-①: 表示切替に読み上げ用の説明を付ける。
-                    IconButton(onClick = actions.onToggleTokenVisible) {
-                        Icon(
-                            imageVector = if (state.tokenVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = stringResource(
-                                if (state.tokenVisible) R.string.password_hide else R.string.password_show,
-                            ),
-                        )
-                    }
+                    PasswordVisibilityButton(
+                        visible = state.tokenVisible,
+                        onToggle = actions.onToggleTokenVisible,
+                    )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -372,65 +364,65 @@ internal fun AiSettingsContent(
                         modifier = Modifier.padding(Spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
-                        Row {
-                            Text(
-                                text = stringResource(R.string.settings_ai_test),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (result.ok) {
-                                        R.string.settings_ai_result_ok
-                                    } else {
-                                        R.string.settings_ai_result_failed
-                                    },
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (result.ok) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
+                        OutcomeRow(
+                            label = R.string.settings_ai_test,
+                            status = stringResource(
+                                if (result.ok) R.string.settings_ai_result_ok else R.string.settings_ai_result_failed,
+                            ),
+                            statusColor = if (result.ok) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                            detail = result.reason,
+                        )
+                        OutcomeRow(
+                            label = R.string.settings_ai_mode_live,
+                            status = stringResource(
+                                when (result.live) {
+                                    true -> R.string.settings_ai_live_yes
+                                    false -> R.string.settings_ai_live_no
+                                    null -> R.string.settings_value_none
                                 },
-                            )
-                        }
-                        result.reason?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row {
-                            Text(
-                                text = stringResource(R.string.settings_ai_mode_live),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = when (result.live) {
-                                    true -> stringResource(R.string.settings_ai_live_yes)
-                                    false -> stringResource(R.string.settings_ai_live_no)
-                                    null -> stringResource(R.string.settings_value_none)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = when (result.live) {
-                                    true -> MaterialTheme.colorScheme.primary
-                                    false -> MaterialTheme.colorScheme.error
-                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                        result.liveReason?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                            ),
+                            statusColor = when (result.live) {
+                                true -> MaterialTheme.colorScheme.primary
+                                false -> MaterialTheme.colorScheme.error
+                                null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            detail = result.liveReason,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OutcomeRow(
+    @StringRes label: Int,
+    status: String,
+    statusColor: Color,
+    detail: String?,
+) {
+    Row {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodyMedium,
+            color = statusColor,
+        )
+    }
+    detail?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            text = it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

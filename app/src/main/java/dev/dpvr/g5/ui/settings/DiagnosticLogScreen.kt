@@ -1,7 +1,5 @@
 package dev.dpvr.g5.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -10,7 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -33,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ui.LocalSnackbarHostState
+import dev.dpvr.g5.ui.theme.Spacing
 import io.github.wettyserial.g5.G5Log
 import kotlinx.coroutines.launch
 
@@ -55,8 +54,7 @@ fun DiagnosticLogScreen(modifier: Modifier = Modifier) {
             headlineContent = { Text(stringResource(R.string.settings_info_log_copy)) },
             leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
             modifier = Modifier.clickable(enabled = lines.isNotEmpty()) {
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), logText))
+                copyToClipboard(context, logText)
                 scope.launch { snackbar.showSnackbar(copiedMessage) }
             },
         )
@@ -73,9 +71,9 @@ fun DiagnosticLogScreen(modifier: Modifier = Modifier) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
             ) {
-                itemsIndexed(lines) { _, line ->
+                items(lines) { line ->
                     Text(
                         line,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),

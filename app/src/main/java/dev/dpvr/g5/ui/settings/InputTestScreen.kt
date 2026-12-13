@@ -43,8 +43,10 @@ private sealed interface Received {
 /** 生ログ `TAP key=85 action=down` を分解したもの。解析できなければ null。 */
 internal data class RawKey(val code: Int, val down: Boolean)
 
+private val KEY_CODE_REGEX = Regex("key=(\\d+)")
+
 internal fun parseKeyLine(line: String): RawKey? {
-    val code = Regex("key=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+    val code = KEY_CODE_REGEX.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return null
     val down = when {
         line.contains("action=down") -> true
         line.contains("action=up") -> false

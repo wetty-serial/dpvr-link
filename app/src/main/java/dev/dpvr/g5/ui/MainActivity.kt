@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
 
     /** 関連付け済みかつ BLE 権限ありのときだけ常駐サービスを起こす。 */
     private fun startServiceIfConfigured() {
-        val association = g5.pairing.association() ?: return
+        if (g5.pairing.association() == null) return
         if (missingPermissions(BLE_PERMISSIONS).isNotEmpty()) return
         g5.pairing.onAssociated()
     }

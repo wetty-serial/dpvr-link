@@ -20,14 +20,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -146,10 +143,9 @@ fun StreamSettingsScreen(modifier: Modifier = Modifier) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val indexToDelete = index
                         deleting = NO_EDITOR
                         val updated = repository.settings.value.streamProfiles.toMutableList()
-                        if (indexToDelete in updated.indices) updated.removeAt(indexToDelete)
+                        if (index in updated.indices) updated.removeAt(index)
                         repository.persist("streams") { setStreamProfiles(updated) }
                         scope.launch { snackbar.showSnackbar(deletedMessage) }
                     },
@@ -235,15 +231,10 @@ private fun StreamEditDialog(
                         PasswordVisualTransformation()
                     },
                     trailingIcon = {
-                        // §3 U12-①: 表示切替に読み上げ用の説明を付ける。
-                        IconButton(onClick = { keyVisible = !keyVisible }) {
-                            Icon(
-                                imageVector = if (keyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = stringResource(
-                                    if (keyVisible) R.string.password_hide else R.string.password_show,
-                                ),
-                            )
-                        }
+                        PasswordVisibilityButton(
+                            visible = keyVisible,
+                            onToggle = { keyVisible = !keyVisible },
+                        )
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

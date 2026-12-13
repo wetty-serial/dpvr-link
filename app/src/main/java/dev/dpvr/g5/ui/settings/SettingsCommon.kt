@@ -17,7 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.dp
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.GlassAction

@@ -16,7 +16,6 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.ChatMessage
 import dev.dpvr.g5.ai.ChatRole
-import dev.dpvr.g5.ai.LiveTranscriptFragment
 import dev.dpvr.g5.core.AiMode
 import dev.dpvr.g5.core.AuthMode
 import io.github.wettyserial.g5.state.Battery
@@ -31,8 +30,6 @@ import dev.dpvr.g5.core.StreamProtocol
 import io.github.wettyserial.g5.state.WearState
 import dev.dpvr.g5.input.InputEvent
 import io.github.wettyserial.g5.rtsp.G5RtspClient
-import dev.dpvr.g5.stream.LiveRecorder
-import dev.dpvr.g5.stream.LiveStreamer
 import dev.dpvr.g5.ui.ai.AiActions
 import dev.dpvr.g5.ui.ai.AiScreenContent
 import dev.dpvr.g5.ui.ai.AiUiState
@@ -55,6 +52,7 @@ import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
 import java.io.File
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,7 +77,7 @@ class ScreenshotTest {
     val compose = createComposeRule()
 
     /** サムネイル用のダミー画像を先に作る（画像の読み込みは非同期なので、撮影前にファイルが要る）。 */
-    @org.junit.Before
+    @Before
     fun prepareMedia() {
         fakeMedia()
         recentMedia()
@@ -152,26 +150,17 @@ class ScreenshotTest {
     fun liveStoppedLight() = shot("live-stopped", dark = false) { Live(LiveUiState()) }
 
     @Test
-    fun livePlayingDark() = shot("live-playing", dark = true) {
-        Live(
-            LiveUiState(
-                preview = G5RtspClient.State.Playing(width = 480, height = 640, fps = 30),
-                profiles = listOf(YouTube),
-                selected = YouTube,
-            ),
-        )
-    }
+    fun livePlayingDark() = shot("live-playing", dark = true) { Live(playingLiveState) }
 
     @Test
-    fun livePlayingLight() = shot("live-playing", dark = false) {
-        Live(
-            LiveUiState(
-                preview = G5RtspClient.State.Playing(width = 480, height = 640, fps = 30),
-                profiles = listOf(YouTube),
-                selected = YouTube,
-            ),
+    fun livePlayingLight() = shot("live-playing", dark = false) { Live(playingLiveState) }
+
+    private val playingLiveState
+        get() = LiveUiState(
+            preview = G5RtspClient.State.Playing(width = 480, height = 640, fps = 30),
+            profiles = listOf(YouTube),
+            selected = YouTube,
         )
-    }
 
     @Composable
     private fun Live(state: LiveUiState) {
@@ -246,7 +235,7 @@ class ScreenshotTest {
                 configured = configured,
                 mode = AiMode.CHAINED,
                 messages = if (configured) conversation() else emptyList(),
-                captions = if (configured) emptyList<LiveTranscriptFragment>() else emptyList(),
+                captions = emptyList(),
             ),
             draft = "",
             actions = AiActions(),
@@ -292,7 +281,6 @@ class ScreenshotTest {
     @Composable
     private fun Actions() {
         ActionSettingsContent(
-            // 既定割当のまま（actionMap 空）＋タップ割当 ON
             settings = Settings(
                 tapCapture = true,
                 actionMap = mapOf(
@@ -343,8 +331,8 @@ class ScreenshotTest {
     fun settingsStreamsLight() = shot("settings-streams", dark = false) { Streams() }
 
     @Composable
-    private fun Streams(list: List<StreamProfile> = listOf(YouTube, Twitch)) {
-        StreamSettingsContent(profiles = list, onAdd = {}, onEdit = {})
+    private fun Streams() {
+        StreamSettingsContent(profiles = listOf(YouTube, Twitch), onAdd = {}, onEdit = {})
     }
 
     private val YouTube = StreamProfile("YouTube", StreamProtocol.RTMP, "rtmp://a.rtmp.youtube.com/live2", "key")

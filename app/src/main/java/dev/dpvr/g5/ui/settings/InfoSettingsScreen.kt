@@ -1,7 +1,5 @@
 package dev.dpvr.g5.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,8 +56,7 @@ fun InfoSettingsScreen(modifier: Modifier = Modifier) {
                 headlineContent = { Text(stringResource(R.string.settings_info_log_copy)) },
                 leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                 modifier = Modifier.clickable(enabled = lines.isNotEmpty()) {
-                    context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), logText))
+                    copyToClipboard(context, logText)
                     scope.launch { snackbar.showSnackbar(copiedMessage) }
                 },
             )

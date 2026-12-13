@@ -17,9 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,17 +35,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.dpvr.g5.R
 import dev.dpvr.g5.g5
 import dev.dpvr.g5.ui.LocalSnackbarHostState
-import dev.dpvr.g5.ui.findActivity
 import dev.dpvr.g5.ui.home.BLE_PERMISSIONS
-import dev.dpvr.g5.ui.home.PairingDialog
 import dev.dpvr.g5.ui.home.SETUP_PERMISSIONS
 import dev.dpvr.g5.ui.home.missingPermissions
 import dev.dpvr.g5.ui.theme.Spacing
-import kotlinx.coroutines.launch
 
 /** 機器接続: 登録状態・機種名・権限状態・登録／解除。 */
 @Composable
-// 権限は MainActivity の起動時に一括要求する。端末専用アプリなので実行時チェックは起動時の要求に寄せる。
 @SuppressLint("MissingPermission")
 fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -61,16 +54,6 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val permissionMessage = stringResource(R.string.setup_permission_grant)
 
-    fun showPermissionDenied() {
-        scope.launch {
-            val result = snackbar.showSnackbar(
-                message = permissionMessage,
-                actionLabel = context.getString(R.string.setup_app_settings),
-            )
-            if (result == SnackbarResult.ActionPerformed) openAppSettings(context)
-        }
-    }
-
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
@@ -78,7 +61,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
         if (granted.values.all { it }) {
             showPairing = true
         } else {
-            showPermissionDenied()
+            scope.showPermissionDeniedSnackbar(context, snackbar, permissionMessage)
         }
     }
 
@@ -112,21 +95,11 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(bottom = Spacing.xl),
     ) {
         item {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_association)) },
-                trailingContent = {
-                    Text(
-                        text = stringResource(
-                            if (associated) R.string.settings_associated else R.string.settings_unassociated,
-                        ),
-                        color = if (associated) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                },
+            StatusValueItem(
+                R.string.settings_association,
+                associated,
+                R.string.settings_associated,
+                R.string.settings_unassociated,
             )
             HorizontalDivider()
         }
@@ -156,22 +129,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
         item { SettingsSectionHeader(R.string.settings_permission) }
         permissions.forEach { (label, granted) ->
             item {
-                ListItem(
-                    headlineContent = { Text(stringResource(label)) },
-                    trailingContent = {
-                        Text(
-                            text = stringResource(
-                                if (granted) R.string.settings_permission_granted else R.string.settings_permission_missing,
-                            ),
-                            color = if (granted) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                )
+                StatusValueItem(label, granted, R.string.settings_permission_granted, R.string.settings_permission_missing)
             }
         }
         item {
@@ -197,14 +155,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     }
 
     if (showPairing) {
-        PairingDialog(
-            onDismiss = { showPairing = false },
-            onStart = {
-                showPairing = false
-                runCatching { context.findActivity()?.let { g5.pairing.associate(it) } }
-                    .onFailure { scope.launch { snackbar.showSnackbar(context.getString(R.string.failed)) } }
-            },
-        )
+        PairingConfirmDialog(onDismiss = { showPairing = false })
     }
 
     if (showUnbind) {
