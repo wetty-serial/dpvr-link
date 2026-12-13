@@ -8,7 +8,6 @@ package io.github.wettyserial.g5.proto
  * 出典はベンダーのプロトコル仕様書（docs/SPEC.md §5）。いずれも実機では送っていない。
  */
 enum class G5ForbiddenCommand(val cmd: Int, val meaning: String, val reason: String) {
-    SETTING_LED(0x01, "設定変更（LED など）", "グラスの設定を書き換え、公式アプリの表示と食い違う"),
     SETTING_WEAR_DETECT(0x04, "設定変更（装着検知）", "装着検知を切ると自動同期・入力判定が狂う"),
     FACTORY_RESET(0x14, "工場出荷", "ボンド・設定・内部ファイルが消える"),
     SETTING_PORTRAIT(0x61, "設定変更（縦撮り）", "撮影向きが変わり、公式アプリの設定と食い違う"),
