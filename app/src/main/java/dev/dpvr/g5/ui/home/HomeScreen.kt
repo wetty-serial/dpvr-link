@@ -362,8 +362,10 @@ fun HomeScreen(
                             }
                             // 連続動画は間隔を持たない（intervalSec=0 を保存すると次回の初期値が壊れる）
                             AutoCaptureMode.CONTINUOUS_VIDEO -> settingsRepo.setAutoVideoClipSec(params.clipSec)
-                            AutoCaptureMode.INFINITE_VIDEO ->
+                            AutoCaptureMode.INFINITE_VIDEO -> {
+                                settingsRepo.setAutoVideoClipSec(params.clipSec)
                                 settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
+                            }
                             AutoCaptureMode.INFINITE_AUDIO -> {
                                 settingsRepo.setAutoAudioSegmentSec(params.segmentSec)
                                 settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
@@ -707,7 +709,7 @@ private fun CaptureGroup(
                     active = capture.video,
                     enabled = enabled,
                     onClick = { tap(onToggleVideo) },
-                    onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.CONTINUOUS_VIDEO) } },
+                    onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_VIDEO) } },
                     modifier = Modifier.weight(1f),
                 )
             } else {

@@ -106,9 +106,9 @@ internal fun requiredRecordLengthSec(
 ): Int? = when (mode) {
     AutoCaptureMode.VIDEO_INTERVAL,
     AutoCaptureMode.CONTINUOUS_VIDEO,
+    AutoCaptureMode.INFINITE_VIDEO,
     -> if (currentRecordSec != clipSec) clipSec else null
     AutoCaptureMode.PHOTO_INTERVAL,
-    AutoCaptureMode.INFINITE_VIDEO,
     AutoCaptureMode.INFINITE_AUDIO,
     -> null
 }
@@ -140,7 +140,10 @@ internal fun AutoCaptureDialog(
     onStop: () -> Unit,
 ) {
     // 停止中は押したボタンのモードを選ぶ（前回のモードが残ると「録画」長押しで間隔写真が開く）
-    var mode by remember { mutableStateOf(if (state.isActive) state.mode ?: initialMode else initialMode) }
+    // 連続動画は連続録画（INFINITE_VIDEO）に統合した（2026-12-13）。古い呼び出しは連続録画として開く
+    var mode by remember {
+        mutableStateOf((if (state.isActive) state.mode ?: initialMode else initialMode).let { if (it == AutoCaptureMode.CONTINUOUS_VIDEO) AutoCaptureMode.INFINITE_VIDEO else it })
+    }
     var photoIntervalIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, settings.autoPhotoIntervalSec))
     }
@@ -310,7 +313,7 @@ internal fun AutoCaptureDialogCard(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
-                    AutoCaptureMode.entries.forEach { m ->
+                    AutoCaptureMode.entries.filter { it != AutoCaptureMode.CONTINUOUS_VIDEO }.forEach { m ->
                         FilterChip(
                             selected = selectedMode == m,
                             onClick = { onSelectMode(m) },
@@ -365,6 +368,13 @@ internal fun AutoCaptureDialogCard(
                         )
                     }
                     AutoCaptureMode.INFINITE_VIDEO -> {
+                        StepSliderRow(
+                            label = stringResource(R.string.auto_capture_clip_length),
+                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_CLIP_STEPS[videoClipIdx]),
+                            index = videoClipIdx,
+                            lastIndex = AUTO_CAPTURE_CLIP_STEPS.lastIndex,
+                            onIndexChange = onVideoClipChange,
+                        )
                         StepSliderRow(
                             label = stringResource(R.string.auto_capture_total_duration),
                             valueLabel = formatAutoCaptureDuration(
