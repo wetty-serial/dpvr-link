@@ -28,6 +28,7 @@ object G5Commands {
     const val LIVE = 0x67           // 0x30 AP / 0x31 P2P
     const val DOWNLOAD_DONE = 0x44  // 30 00 / 30 01 / 31 n
     const val TIME_SYNC = 0x59      // [年-2000, 月, 日, 時, 分, 秒]（接続時に送る）
+    const val LED_BRIGHTNESS = 0x01 // 0x30 低 / 0x31 中 / 0x32 高（消灯の値は仕様に無い。利用者許可 2026-12-13）
     const val RECORD_LENGTH = 0x02  // [秒 上位, 下位]（グラス録画 1 本の長さ。利用者許可 2026-12-08）
     const val REBOOT = 0x60         // DATA 00。BT 再起動・ISP は電源断（設定画面の「再起動」からだけ送る）
     const val VOLUME_SET = 0x70     // [対象, 値]（グラス本体の音量。利用者許可 2026-12-12）
@@ -103,6 +104,11 @@ object G5Commands {
     )
 
     /** グラス録画 1 本の長さ（秒, 1〜65535。65535 まで受理・保持を実機で確認 2026-12-13）。 */
+    internal fun ledBrightness(level: Int): ByteArray {
+        require(level in 0x30..0x32) { "led level 0x%02X out of 0x30..0x32".format(level) }
+        return G5Frame.encode(LED_BRIGHTNESS, byteArrayOf(level.toByte()))
+    }
+
     internal fun recordLength(sec: Int): ByteArray {
         require(sec in 1..0xFFFF)
         return G5Frame.encode(RECORD_LENGTH, byteArrayOf((sec shr 8).toByte(), (sec and 0xFF).toByte()))

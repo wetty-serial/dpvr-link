@@ -172,6 +172,8 @@ class G5Client internal constructor(private val app: Context) {
         fun reboot() = G5BleTransport.send(G5Commands.reboot())
         /** グラス録画 1 本の長さ（0x02、秒）。 */
         fun recordLength(sec: Int) = GlassRepository.setRecordLength(sec)
+        /** LED の明るさ（0x01）。0x30 低 / 0x31 中 / 0x32 高。 */
+        fun ledBrightness(level: Int) = G5BleTransport.send(G5Commands.ledBrightness(level))
     }
 
     private fun toEvent(cmd: Int, data: ByteArray): G5Event {

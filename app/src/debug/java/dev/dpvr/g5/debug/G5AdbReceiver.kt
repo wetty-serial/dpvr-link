@@ -142,6 +142,12 @@ class G5AdbReceiver : BroadcastReceiver() {
                 G5Log.i("ADB aiopenai provider=${repo.settings.value.effectiveAiProvider} model=${repo.settings.value.openAiModel}")
             }
             // グラス録画 1 本の長さ: --ei sec 600
+            // 設定: LED 明るさ --ei level 0x30|0x31|0x32（利用者許可 2026-12-13）
+            "led" -> {
+                val level = i.getIntExtra("level", -1)
+                if (level in 0x30..0x32) g5.commands.dangerous.ledBrightness(level)
+                else G5Log.i("ADB led refused level=$level")
+            }
             "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
             // 自動撮影検証: 0x22 0x30（撮影・保存）を 1 回送る
             "shot30" -> g5.commands.photo(sendToPhone = false)
