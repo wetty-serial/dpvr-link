@@ -269,7 +269,9 @@ class ScreenshotTest {
                     "DPVR G5",
                 ),
                 actions = stringResource(R.string.settings_summary_count, 3),
-                streams = stringResource(R.string.settings_summary_count, 1),
+                sync = stringResource(R.string.settings_summary_count, 2),
+                capture = stringResource(R.string.settings_summary_count, 1),
+                detail = stringResource(R.string.settings_summary_count, 1),
                 ai = stringResource(
                     R.string.settings_summary_join,
                     "hermes.example.com",

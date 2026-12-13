@@ -157,6 +157,7 @@ fun GalleryScreen(
     onEditPhoto: ((LocalMedia) -> Unit)? = null,
     onEditVideo: ((LocalMedia) -> Unit)? = null,
     onSendToHermes: ((List<LocalMedia>) -> Unit)? = null,
+    showHermes: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -257,6 +258,7 @@ fun GalleryScreen(
             VideoExportStatus.clear()
         },
         onOpen = { preview = it },
+        showHermes = showHermes,
         onToggleSelect = { item ->
             selectedPaths = GallerySelection.toggle(selectedPaths, item.file.absolutePath)
         },
@@ -453,6 +455,7 @@ internal fun GalleryContent(
     onShareSelected: () -> Unit = {},
     onDeleteSelected: () -> Unit = {},
     onSendSelectedToHermes: () -> Unit = {},
+    showHermes: Boolean = true,
 ) {
     val selectionMode = state.selectedPaths.isNotEmpty()
     Column(modifier = modifier.fillMaxSize()) {
@@ -579,12 +582,14 @@ internal fun GalleryContent(
                         onClick = onShareSelected,
                         modifier = Modifier.weight(1f),
                     )
-                    PreviewAction(
-                        icon = Icons.AutoMirrored.Outlined.Send,
-                        label = stringResource(R.string.gallery_hermes),
-                        onClick = onSendSelectedToHermes,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (showHermes) {
+                        PreviewAction(
+                            icon = Icons.AutoMirrored.Outlined.Send,
+                            label = stringResource(R.string.gallery_hermes),
+                            onClick = onSendSelectedToHermes,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     PreviewAction(
                         icon = Icons.Outlined.Delete,
                         label = stringResource(R.string.delete),

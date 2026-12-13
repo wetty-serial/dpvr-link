@@ -178,6 +178,7 @@ internal data class HomeUiState(
     val blePermissionsMissing: Boolean = false,
     val permanentlyDenied: Boolean = false,
     val associated: Boolean = true,
+    val firstRunResume: Boolean = false,
 )
 
 /**
@@ -187,7 +188,11 @@ internal data class HomeUiState(
 @Composable
 // 権限はセットアップカードから要求する。端末専用アプリなので、画面側の実行時チェックはカードの表示条件に寄せる。
 @SuppressLint("MissingPermission")
-fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(
+    onShowAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFirstRunResume: () -> Unit = {},
+) {
     val context = LocalContext.current
     val connection by g5.connection.collectAsStateWithLifecycle()
     val battery by g5.battery.collectAsStateWithLifecycle()
@@ -266,6 +271,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             blePermissionsMissing = missing.any { it in BLE_PERMISSIONS },
             permanentlyDenied = permanentlyDenied,
             associated = associated,
+            firstRunResume = appSettings.firstRunStarted && !appSettings.firstRunDone,
         ),
         onShowAll = onShowAll,
         onPermission = {
@@ -314,6 +320,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
             VolumeGuard.setMuted(muted, keepMedia, keepNotify)
             scope.launch { settingsRepo.setGlassVolumeMuted(muted) }
         },
+        onFirstRunResume = onFirstRunResume,
         modifier = modifier,
     )
     if (showPairing) {
@@ -393,6 +400,7 @@ internal fun HomeContent(
     onOpenAudioCapturePopup: () -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onVolumeMutedChange: (Boolean) -> Unit = {},
+    onFirstRunResume: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val loader = rememberMediaImageLoader()
@@ -401,6 +409,41 @@ internal fun HomeContent(
         contentPadding = PaddingValues(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
+        if (state.firstRunResume) {
+            item {
+                Card(
+                    onClick = onFirstRunResume,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.first_run_resume),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.first_run_resume_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.first_run_next),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
         if (!state.associated || state.permissionsMissing) {
             item {
                 SetupCard(

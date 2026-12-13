@@ -1,40 +1,35 @@
 package dev.dpvr.g5.ui.settings
 
-import io.github.wettyserial.g5.G5Log
-
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.BuildConfig
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ui.LocalSnackbarHostState
-import kotlinx.coroutines.launch
 import dev.dpvr.g5.ui.theme.Spacing
+import io.github.wettyserial.g5.G5Log
+import kotlinx.coroutines.launch
 
-/** 情報: バージョン・ライセンス・診断ログ。 */
+/** アプリ情報: バージョン・ライセンス・診断ログコピー（本文は展開しない）。 */
 @Composable
 fun InfoSettingsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -42,11 +37,7 @@ fun InfoSettingsScreen(modifier: Modifier = Modifier) {
     val licenses = stringArrayResource(R.array.settings_licenses)
     val snackbar = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
-    val copiedMessage = stringResource(R.string.settings_copied)
-    // §3 U11-⑤: 入れ子スクロールをやめ、新しい 50 行だけを並べる（全件はコピーで取る）。
-    // G5Log.lines は先頭が最新なので takeLast だと最古が出てしまう。
-    val shown = remember(lines) { lines.take(LOG_LINES_VISIBLE) }
-    val shownText = remember(shown) { shown.joinToString("\n") }
+    val copiedMessage = stringResource(R.string.settings_info_log_copy_done)
     val logText = remember(lines) { lines.joinToString("\n") }
 
     LazyColumn(
@@ -63,50 +54,16 @@ fun InfoSettingsScreen(modifier: Modifier = Modifier) {
             HorizontalDivider()
         }
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_info_log),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    enabled = lines.isNotEmpty(),
-                    onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), logText))
-                        scope.launch { snackbar.showSnackbar(copiedMessage) }
-                    },
-                ) { Text(stringResource(R.string.settings_copy)) }
-            }
-        }
-        item {
-            if (shown.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.settings_info_log_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                )
-            } else {
-                Text(
-                    text = shownText,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-                )
-            }
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_info_log_copy)) },
+                leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                modifier = Modifier.clickable(enabled = lines.isNotEmpty()) {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), logText))
+                    scope.launch { snackbar.showSnackbar(copiedMessage) }
+                },
+            )
+            HorizontalDivider()
         }
     }
 }
-
-/** 画面に出すログ行数（先頭＝最新から）。 */
-private const val LOG_LINES_VISIBLE = 50

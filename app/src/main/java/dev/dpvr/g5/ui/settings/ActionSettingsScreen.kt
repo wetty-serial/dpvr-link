@@ -106,6 +106,7 @@ fun ActionSettingsScreen(onInputTest: () -> Unit, modifier: Modifier = Modifier)
         onTapCapture = { on -> repository.persist("tapCapture") { setTapCapture(on) } },
         onEdit = { event -> editingId = event.id },
         modifier = modifier,
+        showInputTest = settings.advancedEnabled,
     )
 
     editing?.let { event ->
@@ -131,21 +132,12 @@ internal fun ActionSettingsContent(
     onTapCapture: (Boolean) -> Unit,
     onEdit: (InputEvent) -> Unit,
     modifier: Modifier = Modifier,
+    showInputTest: Boolean = false,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = Spacing.xl),
     ) {
-        item {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_input_test)) },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                },
-                modifier = Modifier.clickable(onClick = onInputTest),
-            )
-            HorizontalDivider()
-        }
         GROUPS.forEach { group ->
             item { SettingsSectionHeader(group.title) }
             if (group.title == R.string.settings_input_group_touch) {
@@ -183,6 +175,18 @@ internal fun ActionSettingsContent(
                         )
                     },
                     modifier = Modifier.clickable { onEdit(event) },
+                )
+                HorizontalDivider()
+            }
+        }
+        if (showInputTest) {
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_input_test)) },
+                    trailingContent = {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    },
+                    modifier = Modifier.clickable(onClick = onInputTest),
                 )
                 HorizontalDivider()
             }

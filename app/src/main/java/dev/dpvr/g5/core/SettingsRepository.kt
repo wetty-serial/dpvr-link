@@ -78,6 +78,12 @@ data class Settings(
     val mcpEnabled: Boolean = false,
     /** MCP 連携の Bearer トークン（保存時は CryptoStore で暗号化）。 */
     val mcpToken: String = "",
+    /** 上級者向け機能（AI連携・MCP連携・入力テスト・診断ログ）を表示する。 */
+    val advancedEnabled: Boolean = false,
+    /** 初回セットアップを完了した。 */
+    val firstRunDone: Boolean = false,
+    /** 初回セットアップを途中まで進めた（ホームのバナーから再開）。 */
+    val firstRunStarted: Boolean = false,
 )
 
 /**
@@ -187,6 +193,30 @@ class SettingsRepository private constructor(context: Context) {
         prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
     }
 
+    /** 上級者向け機能の表示切り替え。 */
+    suspend fun setAdvancedEnabled(on: Boolean) = store.edit { it[Keys.ADVANCED_ENABLED] = on }
+
+    /** 初回セットアップの完了。完了したら再開バナーは出さない。 */
+    suspend fun setFirstRunDone(done: Boolean) = store.edit { prefs ->
+        prefs[Keys.FIRST_RUN_DONE] = done
+        if (done) prefs[Keys.FIRST_RUN_STARTED] = false
+    }
+
+    /** 初回セットアップの途中離脱（ホームの再開バナー用）。 */
+    suspend fun setFirstRunStarted(started: Boolean) = store.edit { it[Keys.FIRST_RUN_STARTED] = started }
+
+    /**
+     * 上級者向け機能の移行（1 回だけ）。既に Hermes の URL を設定している、または MCP 連携が ON の
+     * 利用者は、機能を隠さないよう自動で ON にする。未設定の利用者は既定の OFF のまま。
+     */
+    suspend fun migrateAdvancedOnce() = store.edit { prefs ->
+        if (prefs[Keys.ADVANCED_MIGRATED] == true) return@edit
+        if (!prefs[Keys.HERMES_URL].isNullOrBlank() || prefs[Keys.MCP_ENABLED] == true) {
+            prefs[Keys.ADVANCED_ENABLED] = true
+        }
+        prefs[Keys.ADVANCED_MIGRATED] = true
+    }
+
     private fun Preferences.toSettings() = Settings(
         hermesBaseUrl = this[Keys.HERMES_URL].orEmpty(),
         hermesToken = CryptoStore.decrypt(this[Keys.HERMES_TOKEN].orEmpty()),
@@ -215,6 +245,9 @@ class SettingsRepository private constructor(context: Context) {
         locationLog = this[Keys.LOCATION_LOG] ?: false,
         mcpEnabled = this[Keys.MCP_ENABLED] ?: false,
         mcpToken = CryptoStore.decrypt(this[Keys.MCP_TOKEN].orEmpty()),
+        advancedEnabled = this[Keys.ADVANCED_ENABLED] ?: false,
+        firstRunDone = this[Keys.FIRST_RUN_DONE] ?: false,
+        firstRunStarted = this[Keys.FIRST_RUN_STARTED] ?: false,
     )
 
     private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
@@ -255,6 +288,10 @@ class SettingsRepository private constructor(context: Context) {
         val LOCATION_LOG = booleanPreferencesKey("location_log")
         val MCP_ENABLED = booleanPreferencesKey("mcp_enabled")
         val MCP_TOKEN = stringPreferencesKey("mcp_token_enc")
+        val ADVANCED_ENABLED = booleanPreferencesKey("advanced_enabled")
+        val ADVANCED_MIGRATED = booleanPreferencesKey("advanced_migrated")
+        val FIRST_RUN_DONE = booleanPreferencesKey("first_run_done")
+        val FIRST_RUN_STARTED = booleanPreferencesKey("first_run_started")
     }
 
     @Serializable

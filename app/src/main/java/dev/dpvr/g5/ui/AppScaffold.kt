@@ -82,6 +82,8 @@ import dev.dpvr.g5.ui.ai.AiScreen
 import dev.dpvr.g5.ui.edit.EditRoutes
 import dev.dpvr.g5.ui.edit.PhotoEditScreen
 import dev.dpvr.g5.ui.edit.VideoEditScreen
+import dev.dpvr.g5.ui.firstrun.FirstRunRoutes
+import dev.dpvr.g5.ui.firstrun.FirstRunScreen
 import dev.dpvr.g5.ui.gallery.GalleryScreen
 import dev.dpvr.g5.ui.gallery.HermesSendSheet
 import dev.dpvr.g5.wifi.LocalMedia
@@ -90,6 +92,8 @@ import dev.dpvr.g5.ui.home.HomeScreen
 import dev.dpvr.g5.ui.live.LiveScreen
 import dev.dpvr.g5.ui.settings.ActionSettingsScreen
 import dev.dpvr.g5.ui.settings.AiSettingsScreen
+import dev.dpvr.g5.ui.settings.CaptureSettingsScreen
+import dev.dpvr.g5.ui.settings.DetailSettingsScreen
 import dev.dpvr.g5.ui.settings.DeviceSettingsScreen
 import dev.dpvr.g5.ui.settings.InfoSettingsScreen
 import dev.dpvr.g5.ui.settings.InputTestScreen
@@ -97,6 +101,7 @@ import dev.dpvr.g5.ui.settings.McpSettingsScreen
 import dev.dpvr.g5.ui.settings.SettingsRoutes
 import dev.dpvr.g5.ui.settings.SettingsScreen
 import dev.dpvr.g5.ui.settings.StreamSettingsScreen
+import dev.dpvr.g5.ui.settings.SyncSettingsScreen
 
 /**
  * 画面ごとの FAB の置き場。AppScaffold の Scaffold スロットに置くので、Snackbar と重ならない。
@@ -140,22 +145,28 @@ fun AppScaffold(
     val route = backStackEntry?.destination?.route
     val caps by g5.capabilities.collectAsStateWithLifecycle()
     val connection by g5.connection.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val appSettings by remember { SettingsRepository.get(context) }.settings.collectAsStateWithLifecycle()
+    val advanced = appSettings.advancedEnabled
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val fab = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var hermesSendTargets by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     // 能力判定前(UNKNOWN)は全タブ、カメラ無しと判定できたらライブ/ギャラリーを隠す（§2.3）
+    // AI タブは上級者向け機能が ON のときだけ出す
     val tabs = Tab.entries.filter {
-        it == Tab.Home || it == Tab.Ai || caps.hasCamera || caps.series == DeviceSeries.UNKNOWN
+        it == Tab.Home || (it == Tab.Ai && advanced) || caps.hasCamera || caps.series == DeviceSeries.UNKNOWN
     }
     val isTab = tabs.any { it.route == route }
     val isSettings = SettingsRoutes.isSettings(route)
+    // 初回設定は専用の全画面（バーを持たない）
+    val isFirstRun = route == FirstRunRoutes.ROOT
     // 編集画面は専用 Scaffold（TopAppBar・NavigationBar）を持つため共通バーを隠す（設計 §3.1）
     val isEdit = EditRoutes.isEdit(route)
     // 消費後に startDestination が変わって NavHost が再構築されないよう初回値を固定する
     val startRoute = remember {
         initialRoute?.takeIf { it.isNotBlank() }
-            ?: if (pendingAction == AppShortcut.AI) Tab.Ai.route else Tab.Home.route
+            ?: if (pendingAction == AppShortcut.AI && advanced) Tab.Ai.route else Tab.Home.route
     }
     val title = if (isSettings) {
         stringResource(SettingsRoutes.title(route))
@@ -172,17 +183,23 @@ fun AppScaffold(
     LaunchedEffect(pendingAction) {
         val action = pendingAction ?: return@LaunchedEffect
         onConsumePendingAction()
-        if (action == AppShortcut.AI && nav.currentDestination?.route != Tab.Ai.route) {
+        if (action == AppShortcut.AI && advanced && nav.currentDestination?.route != Tab.Ai.route) {
             nav.navigateTab(Tab.Ai)
         }
     }
     // 能力確定でタブが減ったとき、今いるタブが消えていたらホームへ戻す（脱出不能にしない）
     LaunchedEffect(tabs, route) {
-        if (route != null && !isTab && !isSettings && !isEdit) nav.navigateTab(Tab.Home)
+        if (route != null && !isTab && !isSettings && !isEdit && !isFirstRun) nav.navigateTab(Tab.Home)
+    }
+    // 未登録かつ初回未完了なら専用の初回設定を一度だけ開く（登録済みの既存利用者には出さない）
+    LaunchedEffect(Unit) {
+        val saved = SettingsRepository.get(context).current()
+        if (g5.pairing.association() == null && !saved.firstRunDone && !saved.firstRunStarted) {
+            nav.navigate(FirstRunRoutes.ROOT) { launchSingleTop = true }
+        }
     }
     // ショートカット（撮影・AI）の結果はどのタブでも取りこぼさないようここで出す
     val notice by ShortcutNotice.message.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     LaunchedEffect(notice) {
         val message = notice ?: return@LaunchedEffect
         ShortcutNotice.consume()
@@ -223,7 +240,7 @@ fun AppScaffold(
                 },
                 floatingActionButton = { fab.value?.invoke() },
                 topBar = {
-                    if (!isEdit) {
+                    if (!isEdit && !isFirstRun) {
                         TopAppBar(
                             title = { Text(title) },
                             navigationIcon = {
@@ -256,7 +273,7 @@ fun AppScaffold(
                     }
                 },
                 bottomBar = {
-                    if (isTab && !wide) {
+                    if (isTab && !wide && !isFirstRun) {
                         NavigationBar {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
@@ -298,7 +315,15 @@ fun AppScaffold(
                                 .fillMaxSize(),
                         ) {
                             composable(Tab.Home.route) {
-                                HomeScreen(onShowAll = { nav.navigateTab(Tab.Gallery) })
+                                HomeScreen(
+                                    onShowAll = { nav.navigateTab(Tab.Gallery) },
+                                    onFirstRunResume = {
+                                        nav.navigate(FirstRunRoutes.ROOT) { launchSingleTop = true }
+                                    },
+                                )
+                            }
+                            composable(FirstRunRoutes.ROOT) {
+                                FirstRunScreen(onFinished = { nav.popBackStack() })
                             }
                             composable(Tab.Live.route) { LiveScreen() }
                             composable(Tab.Gallery.route) {
@@ -326,6 +351,7 @@ fun AppScaffold(
                                             }
                                         }
                                     },
+                                    showHermes = advanced,
                                 )
                             }
                             composable(Tab.Ai.route) {
@@ -340,6 +366,13 @@ fun AppScaffold(
                                 })
                             }
                             composable(SettingsRoutes.DEVICE) { DeviceSettingsScreen() }
+                            composable(SettingsRoutes.SYNC) { SyncSettingsScreen() }
+                            composable(SettingsRoutes.CAPTURE) { CaptureSettingsScreen() }
+                            composable(SettingsRoutes.DETAIL) {
+                                DetailSettingsScreen(onNavigate = { target ->
+                                    nav.navigate(target) { launchSingleTop = true }
+                                })
+                            }
                             composable(SettingsRoutes.ACTIONS) {
                                 ActionSettingsScreen(onInputTest = {
                                     nav.navigate(SettingsRoutes.INPUT_TEST) { launchSingleTop = true }
@@ -381,7 +414,7 @@ fun AppScaffold(
                         actionLabel = context.getString(R.string.tab_ai),
                         duration = SnackbarDuration.Long,
                     )
-                    if (result == SnackbarResult.ActionPerformed) {
+                    if (result == SnackbarResult.ActionPerformed && advanced) {
                         nav.navigateTab(Tab.Ai)
                     }
                 }

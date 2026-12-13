@@ -1,8 +1,10 @@
 package dev.dpvr.g5.ui.ai
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -45,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -147,7 +150,22 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
         if (granted) {
             action?.invoke()
         } else {
-            scope.launch { snackbar.showSnackbar(micDenied) }
+            scope.launch {
+                val result = snackbar.showSnackbar(
+                    message = micDenied,
+                    actionLabel = context.getString(R.string.setup_app_settings),
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", context.packageName, null),
+                            ),
+                        )
+                    }
+                }
+            }
         }
     }
     // RECORD_AUDIO を確認してから実行する（§3 U10-⑥: ライブ開始も同じ関門を通す）。

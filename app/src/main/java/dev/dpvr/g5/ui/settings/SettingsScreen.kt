@@ -12,10 +12,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,7 +35,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,21 +60,25 @@ private data class SettingsEntry(
 /** 設定トップの各行に出す要約。 [SettingsScreen] が現在値から組み立てる。 */
 internal data class SettingsSummaries(
     val device: String = "",
+    val sync: String = "",
+    val capture: String = "",
     val actions: String = "",
-    val streams: String = "",
+    val detail: String = "",
     val ai: String = "",
     val version: String = "",
     val mcp: String = "",
+    val advanced: Boolean = false,
 )
 
 /**
- * 設定のルート一覧。各行がサブ画面へ遷移し、要約行に現在値（接続状態・割当数・配信先数・
- * 接続先・版）を出す。
+ * 設定のルート一覧。上級者向け機能が OFF のときは、AI連携・MCP連携・入力テスト・
+ * 診断ログ表示を出さない（すべて隠す）。
  */
 @Composable
 fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val connection by g5.connection.collectAsStateWithLifecycle()
+    val caps by g5.capabilities.collectAsStateWithLifecycle()
     val settings by remember { SettingsRepository.get(context) }.settings.collectAsStateWithLifecycle()
     var deviceName by remember { mutableStateOf(associationName(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { deviceName = associationName(context) }
@@ -82,11 +89,22 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
         connectionLabel(connection),
         deviceName.ifBlank { none },
     )
+    val syncCount = listOf(settings.autoSyncPhotos, settings.autoSyncVideos).count { it }
+    val syncSummary = stringResource(
+        R.string.settings_summary_sync,
+        syncCount,
+        folderLabel(settings.exportTreeUri) ?: none,
+    )
+    val captureSummary = stringResource(
+        R.string.settings_summary_capture,
+        caps.recordSec?.let { recordLengthLabel(it) } ?: none,
+        batteryStopLabel(settings.autoCaptureMinBatteryPercent),
+    )
     val actionSummary = stringResource(
         R.string.settings_summary_count,
         assignedActionCount(settings.actionMap),
     )
-    val streamSummary = stringResource(R.string.settings_summary_count, settings.streamProfiles.size)
+    val detailSummary = stringResource(R.string.settings_summary_detail, settings.streamProfiles.size)
     val aiSummary = stringResource(
         R.string.settings_summary_join,
         urlHost(settings.hermesBaseUrl).ifBlank { none },
@@ -100,16 +118,27 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
     SettingsContent(
         summaries = SettingsSummaries(
             device = deviceSummary,
+            sync = syncSummary,
+            capture = captureSummary,
             actions = actionSummary,
-            streams = streamSummary,
+            detail = detailSummary,
             ai = aiSummary,
             version = BuildConfig.VERSION_NAME,
             mcp = mcpSummary,
+            advanced = settings.advancedEnabled,
         ),
         onNavigate = onNavigate,
         modifier = modifier,
     )
 }
+
+@Composable
+private fun batteryStopLabel(percent: Int): String =
+    if (percent <= 0) {
+        stringResource(R.string.auto_capture_battery_off)
+    } else {
+        stringResource(R.string.auto_capture_battery_percent, percent)
+    }
 
 /** 状態を受け取る設定トップ本体（スクリーンショット用）。 */
 @Composable
@@ -120,9 +149,10 @@ internal fun SettingsContent(
 ) {
     val entries = listOf(
         SettingsEntry(R.string.settings_section_device, SettingsRoutes.DEVICE, Icons.Outlined.Devices, summaries.device),
+        SettingsEntry(R.string.settings_section_sync_save, SettingsRoutes.SYNC, Icons.Outlined.Sync, summaries.sync),
+        SettingsEntry(R.string.settings_section_capture, SettingsRoutes.CAPTURE, Icons.Outlined.CameraAlt, summaries.capture),
         SettingsEntry(R.string.settings_section_actions, SettingsRoutes.ACTIONS, Icons.Outlined.TouchApp, summaries.actions),
-        SettingsEntry(R.string.settings_section_streams, SettingsRoutes.STREAMS, Icons.Outlined.Cast, summaries.streams),
-        SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
+        SettingsEntry(R.string.settings_section_detail, SettingsRoutes.DETAIL, Icons.Outlined.Settings, summaries.detail),
         SettingsEntry(R.string.settings_section_info, SettingsRoutes.INFO, Icons.Outlined.Info, summaries.version),
     )
     LazyColumn(
@@ -130,45 +160,63 @@ internal fun SettingsContent(
         contentPadding = PaddingValues(vertical = Spacing.sm),
     ) {
         items(entries, key = { it.route }) { entry ->
-            ListItem(
-                headlineContent = { Text(stringResource(entry.title)) },
-                supportingContent = {
-                    Text(
-                        text = entry.summary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                leadingContent = { Icon(entry.icon, contentDescription = null) },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                },
-                modifier = Modifier.clickable { onNavigate(entry.route) },
-            )
+            EntryRow(entry, onNavigate)
             HorizontalDivider()
         }
-        item {
-            SettingsSectionHeader(R.string.settings_group_advanced)
-        }
-        item(key = SettingsRoutes.MCP) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_section_mcp)) },
-                supportingContent = {
-                    Text(
-                        text = summaries.mcp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                leadingContent = { Icon(Icons.Outlined.Hub, contentDescription = null) },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                },
-                modifier = Modifier.clickable { onNavigate(SettingsRoutes.MCP) },
-            )
-            HorizontalDivider()
+        if (summaries.advanced) {
+            item {
+                SettingsSectionHeader(R.string.settings_group_advanced)
+            }
+            item(key = SettingsRoutes.AI) {
+                EntryRow(
+                    SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
+                    onNavigate,
+                )
+                HorizontalDivider()
+            }
+            item(key = SettingsRoutes.MCP) {
+                EntryRow(
+                    SettingsEntry(R.string.settings_section_mcp, SettingsRoutes.MCP, Icons.Outlined.Hub, summaries.mcp),
+                    onNavigate,
+                )
+                HorizontalDivider()
+            }
+            item(key = SettingsRoutes.INPUT_TEST) {
+                EntryRow(
+                    SettingsEntry(R.string.settings_input_test, SettingsRoutes.INPUT_TEST, Icons.Outlined.Keyboard, ""),
+                    onNavigate,
+                )
+                HorizontalDivider()
+            }
+            item(key = SettingsRoutes.DIAGNOSTIC) {
+                EntryRow(
+                    SettingsEntry(
+                        R.string.settings_section_diagnostic,
+                        SettingsRoutes.DIAGNOSTIC,
+                        Icons.Outlined.BugReport,
+                        "",
+                    ),
+                    onNavigate,
+                )
+                HorizontalDivider()
+            }
         }
     }
+}
+
+@Composable
+private fun EntryRow(entry: SettingsEntry, onNavigate: (String) -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(entry.title)) },
+        supportingContent = entry.summary.takeIf { it.isNotEmpty() }?.let {
+            { Text(text = it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        leadingContent = { Icon(entry.icon, contentDescription = null) },
+        trailingContent = {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        },
+        modifier = Modifier.clickable { onNavigate(entry.route) },
+    )
 }
 
 /**

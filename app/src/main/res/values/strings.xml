@@ -8,7 +8,7 @@
     <string name="battery_percent">%1$d%%</string>
     <string name="wear_worn">装着</string>
     <string name="wear_not_worn">未装着</string>
-    <string name="associate">関連付け</string>
+    <string name="associate">機器登録</string>
     <string name="capture_panel">操作</string>
     <string name="capture_photo">撮影</string>
     <string name="capture_video">録画</string>
@@ -109,18 +109,18 @@
 
     <!-- 設定（T9） -->
     <string name="settings_title">設定</string>
-    <string name="settings_section_device">機器</string>
+    <string name="settings_section_device">機器接続</string>
     <string name="settings_section_actions">操作割当</string>
     <string name="settings_section_streams">配信先</string>
-    <string name="settings_section_ai">AI</string>
-    <string name="settings_section_info">情報</string>
+    <string name="settings_section_ai">AI連携</string>
+    <string name="settings_section_info">アプリ情報</string>
     <string name="settings_value_none">—</string>
 
-    <string name="settings_association">関連付け</string>
-    <string name="settings_associated">関連付け済</string>
-    <string name="settings_unassociated">未関連付け</string>
-    <string name="settings_unbind">解除</string>
-    <string name="settings_unbind_message">Android の設定で DPVR の登録を解除してください。アプリからは解除できません。</string>
+    <string name="settings_association">機器登録</string>
+    <string name="settings_associated">登録済</string>
+    <string name="settings_unassociated">未登録</string>
+    <string name="settings_unbind">登録解除</string>
+    <string name="settings_unbind_message">Android の Bluetooth設定で「DPVR」を選び、登録を削除してください。アプリからは解除できません。</string>
     <string name="settings_camera_stop">カメラ停止</string>
     <string name="settings_camera_stop_hint">グラスのカメラと Wi-Fi の電源を切る</string>
     <string name="settings_camera_stop_confirm">録画・配信を止めて、カメラを停止しますか</string>
@@ -138,9 +138,9 @@
     <string name="settings_series">シリーズ</string>
     <string name="settings_project">型番</string>
     <string name="settings_customer">製造元</string>
-    <string name="settings_bt_version">BT版</string>
-    <string name="settings_isp_version">ISP版</string>
-    <string name="settings_hw_version">HW版</string>
+    <string name="settings_bt_version">Bluetooth版</string>
+    <string name="settings_isp_version">カメラ版</string>
+    <string name="settings_hw_version">本体版</string>
     <string name="settings_series_s">S</string>
     <string name="settings_series_sk">SK</string>
     <string name="settings_series_t">T</string>
@@ -180,7 +180,7 @@
     <string name="settings_cap_audio_info">グラスのマイクで録音できる。音声入力やライブの音声にも使う。</string>
     <string name="settings_cap_live_info">カメラ映像をスマホへ送り、表示・録画・配信できる。映像は 640×480・約 15fps でグラス側の固定値。電池が少ないと開始を拒否される。</string>
     <string name="settings_cap_wear_info">グラスをかけているかを検出できる。未装着が続いたときの自動同期に使う。</string>
-    <string name="settings_cap_gesture_info">頭の動きやタップを操作として使える。割当は設定の入力で変える。</string>
+    <string name="settings_cap_gesture_info">頭の動きやタップを操作として使える。割当は設定の操作割当で変える。</string>
     <string name="settings_cap_wake_word_info">呼びかけの言葉で音声入力を始められる。</string>
     <string name="settings_cap_wifi_p2p_info">写真・動画・ライブは Wi-Fi Direct（グラスとスマホの直結）で送る。通常の Wi-Fi 接続は保ったまま使える。</string>
     <string name="settings_cap_wifi_ap_info">写真・動画・ライブはグラスが立てる Wi-Fi へスマホが接続して送る。転送中は通常の Wi-Fi から一時的に切り替わる。</string>
@@ -298,7 +298,7 @@
     <string name="device_settings">機器設定</string>
     <string name="setup_permission_grant">権限許可</string>
     <string name="setup_app_settings">アプリ設定</string>
-    <string name="setup_pairing_hint">グラスを 5 秒以上長押ししてペアリング待機にしてください</string>
+    <string name="setup_pairing_hint">グラス本体のボタンを 5 秒以上長押ししてください（2 秒は録画開始）。ペアリング待機中はグラスのランプが点滅します。</string>
     <string name="setup_pairing_start">開始</string>
     <string name="home_capture_sent">撮影指示送信</string>
     <string name="live_unsupported">非対応</string>
@@ -387,9 +387,9 @@
     <string name="settings_input_group_touch">タッチ</string>
     <string name="settings_input_group_wear">装着</string>
     <string name="settings_input_group_voice">音声</string>
-    <string name="settings_input_notice_photo">撮影通知</string>
-    <string name="settings_input_notice_audio">録音通知</string>
-    <string name="settings_input_notice_video">録画通知</string>
+    <string name="settings_input_notice_photo">グラス撮影連動</string>
+    <string name="settings_input_notice_audio">グラス録音連動</string>
+    <string name="settings_input_notice_video">グラス録画連動</string>
     <string name="settings_input_swipe_forward">前スワイプ</string>
     <string name="settings_input_swipe_back">後スワイプ</string>
     <string name="settings_input_wear_on">装着</string>
@@ -418,13 +418,13 @@
     <string name="wifi_error_refused_battery">電池不足で開始拒否（残量 %1$d%%）</string>
     <string name="wifi_error_refused_level">開始拒否（電池 %1$d%%）。少し待って再試行</string>
     <string name="wifi_error_connect">接続失敗</string>
-    <string name="wifi_error_ssid">SSID未取得</string>
+    <string name="wifi_error_ssid">接続情報未取得</string>
     <string name="wifi_error_discover">探索失敗</string>
     <string name="wifi_error_list">一覧取得失敗</string>
     <string name="wifi_error_download">取得失敗</string>
     <string name="wifi_error_delete">削除失敗</string>
-    <string name="wifi_error_ap">AP接続失敗</string>
-    <string name="wifi_error_go">GO選出失敗</string>
+    <string name="wifi_error_ap">Wi-Fi接続失敗</string>
+    <string name="wifi_error_go">Wi-Fi接続失敗</string>
     <string name="wifi_error_transfer">転送失敗</string>
     <!-- ギャラリー: フィルタで 0 件（メディア自体はある） -->
     <string name="gallery_filter_empty">該当なし</string>
@@ -517,7 +517,7 @@
     <string name="gallery_location">位置 %1$s</string>
 
     <!-- 詳細・MCP 連携 -->
-    <string name="settings_group_advanced">詳細</string>
+    <string name="settings_group_advanced">上級者向け</string>
     <string name="settings_section_mcp">MCP連携</string>
     <string name="settings_mcp_on">有効</string>
     <string name="settings_mcp_off">無効</string>
@@ -533,4 +533,62 @@
     <string name="settings_mcp_regenerated">再発行完了</string>
     <string name="settings_mcp_cancel">取消</string>
     <string name="settings_mcp_example">設定例</string>
+    <!-- 設定トップ再編（2026-12-13） -->
+    <string name="settings_section_sync_save">同期・保存</string>
+    <string name="settings_section_capture">撮影設定</string>
+    <string name="settings_section_detail">詳細設定</string>
+    <string name="settings_section_diagnostic">診断ログ表示</string>
+    <string name="settings_permission">権限状態</string>
+    <string name="settings_permission_bt">Bluetooth</string>
+    <string name="settings_permission_wifi">付近のWi-Fi</string>
+    <string name="settings_permission_notify">通知</string>
+    <string name="settings_permission_granted">許可済</string>
+    <string name="settings_permission_missing">未許可</string>
+    <string name="settings_permission_all_granted">すべて許可済</string>
+    <string name="settings_advanced_enable">上級者向け機能</string>
+    <string name="settings_advanced_enable_hint">ON で AI連携・MCP連携・入力テストを表示</string>
+    <string name="settings_advanced_off">上級者向け機能は OFF</string>
+    <string name="settings_group_maintenance">機器保守</string>
+    <string name="settings_device_info">機器詳細</string>
+    <string name="settings_info_log_copy">診断ログコピー</string>
+    <string name="settings_info_log_copy_done">診断ログコピー完了</string>
+    <string name="settings_summary_permission">%1$s・%2$s</string>
+    <string name="settings_summary_sync">自動取得 %1$d/2・%2$s</string>
+    <string name="settings_summary_capture">録画 %1$s・電池停止 %2$s</string>
+    <string name="settings_summary_detail">配信先 %1$d件</string>
+    <string name="settings_battery_stop_none">解除</string>
+
+    <!-- 初回セットアップ（6 ステップ） -->
+    <string name="first_run_title">初回設定</string>
+    <string name="first_run_step">%1$d / 6</string>
+    <string name="first_run_start">設定開始</string>
+    <string name="first_run_next">次へ</string>
+    <string name="first_run_back">戻る</string>
+    <string name="first_run_skip">スキップ</string>
+    <string name="first_run_start_title">開始案内</string>
+    <string name="first_run_start_body">グラスの充電残量と手元の準備を確認してください。</string>
+    <string name="first_run_permission_title">必須権限</string>
+    <string name="first_run_permission_body">次の 3 つを許可します。</string>
+    <string name="first_run_permission_bt">Bluetooth（接続）</string>
+    <string name="first_run_permission_wifi">付近のWi-Fi（写真転送）</string>
+    <string name="first_run_permission_notify">通知（接続状態の維持）</string>
+    <string name="first_run_permission_denied">権限未許可</string>
+    <string name="first_run_pair_title">機器登録</string>
+    <string name="first_run_pair_body">グラス本体のボタンを 5 秒以上長押ししてから「機器登録」を押し、Android の選択画面で DPVR を選んでください。</string>
+    <string name="first_run_pair_connection">接続状態</string>
+    <string name="first_run_pair_wait">接続待ち</string>
+    <string name="first_run_pair_retry">再試行</string>
+    <string name="first_run_pair_recheck">待機手順を再確認</string>
+    <string name="first_run_storage_title">保存先</string>
+    <string name="first_run_storage_body">撮った写真・動画を端末のフォトアプリからも見られるようにします。</string>
+    <string name="first_run_storage_pick">端末フォルダを選択</string>
+    <string name="first_run_storage_app">あとで設定（アプリ内のみ）</string>
+    <string name="first_run_storage_selected">保存先: %1$s</string>
+    <string name="first_run_sync_title">自動同期・位置記録</string>
+    <string name="first_run_location_hint">ON にすると常時位置権限を要求します</string>
+    <string name="first_run_done_title">準備完了</string>
+    <string name="first_run_done_body">撮影・録画・ギャラリーから取得できます。</string>
+    <string name="first_run_done_home">ホームへ</string>
+    <string name="first_run_resume">初回設定の続き</string>
+    <string name="first_run_resume_hint">途中の設定を再開</string>
 </resources>
