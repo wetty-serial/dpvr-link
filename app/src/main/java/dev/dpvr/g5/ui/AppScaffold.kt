@@ -51,6 +51,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
@@ -71,13 +72,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.dpvr.g5.R
+import dev.dpvr.g5.ai.AiRuntime
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
+import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.ui.ai.AiScreen
 import dev.dpvr.g5.ui.edit.EditRoutes
 import dev.dpvr.g5.ui.edit.PhotoEditScreen
 import dev.dpvr.g5.ui.edit.VideoEditScreen
 import dev.dpvr.g5.ui.gallery.GalleryScreen
+import dev.dpvr.g5.ui.gallery.prepareImageForHermes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.home.HomeScreen
 import dev.dpvr.g5.ui.live.LiveScreen
 import dev.dpvr.g5.ui.settings.ActionSettingsScreen
@@ -126,6 +133,7 @@ fun AppScaffold(
     onConsumePendingAction: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    val scope = rememberCoroutineScope()
     val backStackEntry by nav.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
     val caps by g5.capabilities.collectAsStateWithLifecycle()
@@ -297,6 +305,28 @@ fun AppScaffold(
                                     },
                                     onEditVideo = { media ->
                                         nav.navigate(EditRoutes.video(media.file.name))
+                                    },
+                                    onSendToHermes = { selected ->
+                                        val photos = selected.filter { it.kind == GlassFile.Kind.PHOTO }
+                                        if (photos.isEmpty()) {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.gallery_hermes_photo_only),
+                                                )
+                                            }
+                                        } else {
+                                            scope.launch {
+                                                val jpegs = withContext(Dispatchers.IO) {
+                                                    photos.mapNotNull { prepareImageForHermes(it.file) }
+                                                }
+                                                if (jpegs.isEmpty()) {
+                                                    snackbarHostState.showSnackbar(context.getString(R.string.failed))
+                                                } else {
+                                                    AiRuntime.attachLocalImages(context, jpegs)
+                                                    nav.navigateTab(Tab.Ai)
+                                                }
+                                            }
+                                        }
                                     },
                                 )
                             }

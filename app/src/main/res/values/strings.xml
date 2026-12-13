@@ -481,31 +481,13 @@
     <string name="audio_popup_transfer_blocked">転送中は開始できません</string>
     <string name="audio_popup_status_recording">%1$s・%2$s</string>
 
-    <!-- Gemini スタイル変換（設計 §5.4） -->
-    <string name="settings_ai_gemini_section">Gemini</string>
-    <string name="settings_ai_gemini_api_key">Gemini APIキー</string>
-    <string name="settings_ai_gemini_image_model">画像モデル</string>
-    <string name="gemini_privacy_notice">写真は Google のサーバーで変換されます</string>
-    <string name="style_transform_title">スタイル変換</string>
-    <string name="style_transform_action">変換</string>
-    <string name="style_transform_running">変換中</string>
-    <string name="style_transform_custom_label">自由指定</string>
-    <string name="style_transform_done">変換完了</string>
-    <string name="style_transform_error_no_key">Gemini APIキー未設定</string>
-    <string name="style_transform_error_quota">利用上限超過</string>
-    <string name="style_transform_error_no_image">変換画像なし</string>
-    <string name="style_transform_error_network">通信失敗</string>
-    <string name="style_transform_error_failed">変換失敗</string>
-    <string name="style_transform_hint_free_tier">無料枠は画像生成対象外。API キーのプロジェクトで課金設定が必要</string>
-    <string name="style_transform_hint_key">API キー不正または権限なし</string>
-    <string name="style_transform_hint_model">画像モデル名不正</string>
-    <string name="style_transform_hint_retry">短時間の上限。1 分後に再試行</string>
-    <string name="style_preset_anime">アニメ</string>
-    <string name="style_preset_watercolor">水彩</string>
-    <string name="style_preset_oil_painting">油絵</string>
-    <string name="style_preset_sketch">スケッチ</string>
-    <string name="style_preset_3d">3D</string>
-    <string name="style_preset_film">フィルム</string>
-    <string name="style_preset_pixel">ピクセル</string>
-    <string name="style_preset_cyberpunk">サイバーパンク</string>
+    <!-- ギャラリー複数選択 -->
+    <string name="gallery_selected_count">%1$d件選択</string>
+    <string name="gallery_select_all">全選択</string>
+    <string name="gallery_hermes">Hermes</string>
+    <string name="gallery_hermes_photo_only">写真のみ対応</string>
+    <string name="gallery_unimplemented">未実装</string>
+    <string name="delete_many_message">%1$d件のファイルを端末から削除します。</string>
+    <string name="delete_progress">削除中 %1$d/%2$d</string>
+    <string name="delete_partial_done">%1$d件削除（%2$d件失敗）</string>
 </resources>

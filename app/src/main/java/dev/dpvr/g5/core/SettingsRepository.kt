@@ -66,10 +66,6 @@ data class Settings(
     val autoAudioSegmentSec: Int = 1800,
     /** 自動撮影の電池停止しきい値（%、0 = 解除。1% 以下は常に停止）。 */
     val autoCaptureMinBatteryPercent: Int = 20,
-    /** Gemini API キー（保存時は CryptoStore で暗号化）。 */
-    val geminiApiKey: String = "",
-    /** Gemini スタイル変換に使う画像モデル ID。 */
-    val geminiImageModel: String = SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL,
     /** グラス本体のメディア音量（0〜16）。消音中も値を覚えておく。 */
     val glassVolumeMedia: Int = 8,
     /** グラス本体の通知音（シャッター音・ビープ。0〜15）。消音中も値を覚えておく。 */
@@ -148,14 +144,6 @@ class SettingsRepository private constructor(context: Context) {
         it[Keys.AUTO_CAPTURE_MIN_BATTERY_PERCENT] = percent.coerceIn(0, 50)
     }
 
-    suspend fun setGeminiApiKey(key: String) = store.edit {
-        it[Keys.GEMINI_API_KEY] = if (key.isEmpty()) "" else CryptoStore.encrypt(key)
-    }
-
-    suspend fun setGeminiImageModel(model: String) = store.edit {
-        it[Keys.GEMINI_IMAGE_MODEL] = model.trim().ifEmpty { DEFAULT_GEMINI_IMAGE_MODEL }
-    }
-
     /** グラスのメディア音量（0〜16）。 */
     suspend fun setGlassVolumeMedia(value: Int) = store.edit {
         it[Keys.GLASS_VOLUME_MEDIA] = value.coerceIn(0, 16)
@@ -196,8 +184,6 @@ class SettingsRepository private constructor(context: Context) {
         autoInfiniteTotalSec = this[Keys.AUTO_INFINITE_TOTAL_SEC] ?: 0,
         autoAudioSegmentSec = this[Keys.AUTO_AUDIO_SEGMENT_SEC] ?: 1800,
         autoCaptureMinBatteryPercent = this[Keys.AUTO_CAPTURE_MIN_BATTERY_PERCENT] ?: 20,
-        geminiApiKey = CryptoStore.decrypt(this[Keys.GEMINI_API_KEY].orEmpty()),
-        geminiImageModel = this[Keys.GEMINI_IMAGE_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_GEMINI_IMAGE_MODEL,
         glassVolumeMedia = (this[Keys.GLASS_VOLUME_MEDIA] ?: 8).coerceIn(0, 16),
         glassVolumeNotify = (this[Keys.GLASS_VOLUME_NOTIFY] ?: 1).coerceIn(0, 15),
         glassVolumeMuted = this[Keys.GLASS_VOLUME_MUTED] ?: false,
@@ -235,8 +221,6 @@ class SettingsRepository private constructor(context: Context) {
         val AUTO_INFINITE_TOTAL_SEC = intPreferencesKey("auto_infinite_total_sec")
         val AUTO_AUDIO_SEGMENT_SEC = intPreferencesKey("auto_audio_segment_sec")
         val AUTO_CAPTURE_MIN_BATTERY_PERCENT = intPreferencesKey("auto_capture_min_battery_percent")
-        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_enc")
-        val GEMINI_IMAGE_MODEL = stringPreferencesKey("gemini_image_model")
         val GLASS_VOLUME_MEDIA = intPreferencesKey("glass_volume_media")
         val GLASS_VOLUME_NOTIFY = intPreferencesKey("glass_volume_notify")
         val GLASS_VOLUME_MUTED = booleanPreferencesKey("glass_volume_muted")
@@ -246,8 +230,6 @@ class SettingsRepository private constructor(context: Context) {
     private data class StoredProfile(val name: String, val protocol: StreamProtocol, val url: String, val keyEnc: String)
 
     companion object {
-        const val DEFAULT_GEMINI_IMAGE_MODEL = "gemini-nano-banana-2.1"
-
         @Volatile private var instance: SettingsRepository? = null
 
         fun get(context: Context): SettingsRepository =

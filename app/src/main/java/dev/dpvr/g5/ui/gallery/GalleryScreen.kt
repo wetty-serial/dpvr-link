@@ -3,14 +3,19 @@ package dev.dpvr.g5.ui.gallery
 import dev.dpvr.g5.g5
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,9 +41,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -57,8 +63,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -95,24 +99,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import coil3.ImageLoader
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ai.GeminiImageClient
-import dev.dpvr.g5.ai.GeminiImagePreparer
-import dev.dpvr.g5.ai.GeminiImageResult
-import dev.dpvr.g5.ai.GeminiStylePreset
-import dev.dpvr.g5.ai.GeminiStyleSaver
-import dev.dpvr.g5.ai.GeminiStyleTransform
-import dev.dpvr.g5.core.SettingsRepository
-import io.github.wettyserial.g5.G5Log
 import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.edit.VideoExportPhase
 import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
 import dev.dpvr.g5.edit.VideoExportStatus
-import dev.dpvr.g5.ui.LocalAppNavigate
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.MediaThumbnail
 import dev.dpvr.g5.ui.rememberMediaImageLoader
-import dev.dpvr.g5.ui.settings.SettingsRoutes
 import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
@@ -123,6 +117,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.theme.Spacing
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 internal enum class Filter(val labelRes: Int) {
     ALL(R.string.filter_all),
@@ -140,27 +136,28 @@ internal data class GalleryUiState(
     val export: VideoExportState? = null,
     val pending: Int = 0,
     val transferring: Boolean = false,
+    val selectedPaths: Set<String> = emptySet(),
 )
 
 /**
- * ギャラリー（設計書 §3 U9）。取得/停止・種別フィルタ・可変幅グリッド・全画面プレビュー
+ * ギャラリー（設計書 §3 U9）。取得/停止・種別フィルタ・可変幅グリッド・複数選択・全画面プレビュー
  * （端末保存/共有/削除、写真・動画は編集口）。動画書出の進捗バーと完了時再読込も持つ（設計 §3.1）。
  * 前面の間だけ GlassRepository をポーリングして 0x42 の未取得件数を出す。
  *
  * @param onEditPhoto 写真編集の受け口（§4.1）。null の間はボタンを出したままタップで「準備中」を出す
  * @param onEditVideo 動画編集の受け口（§3.3）。未接続時はタップで「準備中」を出す
+ * @param onSendToHermes 選択メディアの Hermes 送信口。null の間は「未実装」を出す
  */
 @Composable
 fun GalleryScreen(
     modifier: Modifier = Modifier,
     onEditPhoto: ((LocalMedia) -> Unit)? = null,
     onEditVideo: ((LocalMedia) -> Unit)? = null,
+    onSendToHermes: ((List<LocalMedia>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbarHostState.current
-    val navigate = LocalAppNavigate.current
-    val settingsRepository = remember { SettingsRepository.get(context) }
     val transfer by G5WifiClient.transfer.collectAsStateWithLifecycle()
     val connection by g5.connection.collectAsStateWithLifecycle()
     val glassCount by g5.fileCount.collectAsStateWithLifecycle()
@@ -174,13 +171,15 @@ fun GalleryScreen(
     var refresh by remember { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var preview by remember { mutableStateOf<LocalMedia?>(null) }
-    var deleteTarget by remember { mutableStateOf<LocalMedia?>(null) }
+    var selectedPaths by remember { mutableStateOf(emptySet<String>()) }
+    var deleteTargets by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     var deleteOnGlasses by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    var transformTarget by remember { mutableStateOf<LocalMedia?>(null) }
-    var transformPreset by remember { mutableStateOf<GeminiStylePreset?>(null) }
-    var transformCustomPrompt by remember { mutableStateOf("") }
-    var transforming by remember { mutableStateOf(false) }
+    var deleteDoneCount by remember { mutableIntStateOf(0) }
+
+    val selectionMode = selectedPaths.isNotEmpty()
+    // 選択モード中は戻るボタンで選択解除する
+    BackHandler(enabled = selectionMode) { selectedPaths = emptySet() }
 
     val transferring = transfer is G5WifiClient.TransferState.Connecting ||
         transfer is G5WifiClient.TransferState.Listing ||
@@ -202,6 +201,13 @@ fun GalleryScreen(
     }
 
     val filtered = remember(media, filter) { media.filter { filter.matches(it.kind) } }
+    // 一覧やフィルタ変化時に表示外の選択を落とす
+    LaunchedEffect(filtered) {
+        selectedPaths = GallerySelection.prune(selectedPaths, filtered.map { it.file.absolutePath })
+    }
+    val selectedItems = remember(filtered, selectedPaths) {
+        filtered.filter { it.file.absolutePath in selectedPaths }
+    }
     // 編集・ライブ録画はグラス側に無いので、未取得件数から除外する（設計 §4.1）
     val pending = remember(glassCount, media) {
         (glassCount - media.count { !it.isEdited && !it.isLiveRecording }).coerceAtLeast(0)
@@ -209,18 +215,6 @@ fun GalleryScreen(
     val fetch = { G5WifiClient.fetchAll(context) }
     fun notify(@androidx.annotation.StringRes message: Int) {
         scope.launch { snackbar.showSnackbar(context.getString(message)) }
-    }
-    // Gemini のエラーは理由が分からないと直せないので、サーバの説明を添えて長めに出す
-    fun notifyGemini(@androidx.annotation.StringRes title: Int, status: Int, serverMessage: String) {
-        val text = context.getString(title) + "（" + geminiErrorHint(context, status, serverMessage) + "）"
-        scope.launch { snackbar.showSnackbar(text, duration = SnackbarDuration.Long) }
-    }
-    fun openTransform(item: LocalMedia) {
-        if (item.kind != GlassFile.Kind.PHOTO || transforming) return
-        preview = null
-        transformPreset = null
-        transformCustomPrompt = ""
-        transformTarget = item
     }
     // 書出完了で一覧を再読込＋Snackbar（設計 §3.1）。失敗も 1 回だけ知らせる。
     LaunchedEffect(export.phase, export.outputName) {
@@ -250,6 +244,7 @@ fun GalleryScreen(
             export = activeExport,
             pending = pending,
             transferring = transferring,
+            selectedPaths = selectedPaths,
         ),
         onFetch = fetch,
         onStop = { G5WifiClient.stop() },
@@ -259,7 +254,35 @@ fun GalleryScreen(
             VideoExportStatus.clear()
         },
         onOpen = { preview = it },
-        onTransform = ::openTransform,
+        onToggleSelect = { item ->
+            selectedPaths = GallerySelection.toggle(selectedPaths, item.file.absolutePath)
+        },
+        onClearSelection = { selectedPaths = emptySet() },
+        onSelectAll = {
+            selectedPaths = GallerySelection.toggleAll(selectedPaths, filtered.map { it.file.absolutePath })
+        },
+        onShareSelected = {
+            if (selectedItems.isNotEmpty() && !shareItems(context, selectedItems)) {
+                notify(R.string.failed)
+            }
+        },
+        onDeleteSelected = {
+            if (selectedItems.isNotEmpty()) {
+                deleteOnGlasses = false
+                deleteTargets = selectedItems
+            }
+        },
+        onSendSelectedToHermes = {
+            if (selectedItems.isNotEmpty()) {
+                if (onSendToHermes != null) {
+                    val items = selectedItems
+                    selectedPaths = emptySet()
+                    onSendToHermes(items)
+                } else {
+                    notify(R.string.gallery_unimplemented)
+                }
+            }
+        },
         modifier = modifier,
     )
 
@@ -283,11 +306,6 @@ fun GalleryScreen(
                 }
                 GlassFile.Kind.AUDIO -> null
             },
-            onTransform = if (item.kind == GlassFile.Kind.PHOTO) {
-                { openTransform(item) }
-            } else {
-                null
-            },
             onDismiss = { preview = null },
             onPlay = {
                 preview = null
@@ -302,25 +320,32 @@ fun GalleryScreen(
             },
             onShare = {
                 preview = null
-                if (!share(context, item)) notify(R.string.failed)
+                if (!shareItems(context, listOf(item))) notify(R.string.failed)
             },
             onDelete = {
                 deleteOnGlasses = false
-                deleteTarget = item
+                deleteTargets = listOf(item)
             },
         )
     }
 
-    deleteTarget?.let { target ->
+    deleteTargets.takeIf { it.isNotEmpty() }?.let { targets ->
+        val hasGlassEligible = targets.any { !it.isEdited && !it.isLiveRecording }
         AlertDialog(
-            onDismissRequest = { if (!deleting) deleteTarget = null },
+            onDismissRequest = { if (!deleting) deleteTargets = emptyList() },
             properties = DialogProperties(dismissOnBackPress = !deleting, dismissOnClickOutside = !deleting),
             title = { Text(stringResource(R.string.delete)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.delete_message))
-                    // グラス側に無いファイル（編集・ライブ録画）と未接続・転送中は選択肢を出さない
-                    if (!target.isEdited && !target.isLiveRecording && connected && !transferring) {
+                    Text(
+                        if (targets.size == 1) {
+                            stringResource(R.string.delete_message)
+                        } else {
+                            stringResource(R.string.delete_many_message, targets.size)
+                        },
+                    )
+                    // グラス側に無いファイル（編集・ライブ録画）のみ、または未接続・転送中は選択肢を出さない
+                    if (hasGlassEligible && connected && !transferring) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -340,7 +365,16 @@ fun GalleryScreen(
                     }
                     if (deleting) {
                         Spacer(Modifier.height(Spacing.md))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = stringResource(R.string.delete_progress, deleteDoneCount, targets.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(Spacing.xs))
+                        LinearProgressIndicator(
+                            progress = { deleteDoneCount.toFloat() / targets.size.coerceAtLeast(1) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             },
@@ -349,21 +383,41 @@ fun GalleryScreen(
                     onClick = {
                         if (deleting) return@TextButton
                         deleting = true
+                        deleteDoneCount = 0
                         val glasses = deleteOnGlasses
                         scope.launch {
-                            // 端末側の削除は IO。失敗したらグラス削除は行わず失敗を出す
-                            val ok = try {
-                                withContext(Dispatchers.IO) { target.file.delete() }
+                            // 端末側を順に削除し、成功したものだけグラス側削除の対象にする
+                            val succeeded = try {
+                                val okList = mutableListOf<LocalMedia>()
+                                for ((index, target) in targets.withIndex()) {
+                                    val deleted = withContext(Dispatchers.IO) { target.file.delete() }
+                                    if (deleted) okList.add(target)
+                                    deleteDoneCount = index + 1
+                                }
+                                okList
                             } finally {
                                 deleting = false
                             }
-                            if (ok && glasses) {
-                                G5WifiClient.deleteOnGlasses(context, MediaLibrary.remotePath(target.file.name))
+                            if (glasses) {
+                                val remotePaths = succeeded
+                                    .filter { !it.isEdited && !it.isLiveRecording }
+                                    .map { MediaLibrary.remotePath(it.file.name) }
+                                if (remotePaths.isNotEmpty()) {
+                                    G5WifiClient.deleteOnGlasses(context, remotePaths)
+                                }
                             }
-                            deleteTarget = null
+                            val failedCount = targets.size - succeeded.size
+                            deleteTargets = emptyList()
                             preview = null
+                            selectedPaths = emptySet()
                             refresh++
-                            notify(if (ok) R.string.delete_done else R.string.failed)
+                            when {
+                                failedCount == 0 -> notify(R.string.delete_done)
+                                succeeded.isEmpty() -> notify(R.string.failed)
+                                else -> snackbar.showSnackbar(
+                                    context.getString(R.string.delete_partial_done, succeeded.size, failedCount),
+                                )
+                            }
                         }
                     },
                     enabled = !deleting,
@@ -371,112 +425,8 @@ fun GalleryScreen(
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }, enabled = !deleting) {
+                TextButton(onClick = { deleteTargets = emptyList() }, enabled = !deleting) {
                     Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
-
-    transformTarget?.let { target ->
-        StyleTransformSheet(
-            media = target,
-            loader = loader,
-            selectedPreset = transformPreset,
-            customPrompt = transformCustomPrompt,
-            running = transforming,
-            onSelectPreset = { transformPreset = it },
-            onCustomPromptChange = { transformCustomPrompt = it },
-            onDismiss = { if (!transforming) transformTarget = null },
-            onTransform = {
-                if (transforming) return@StyleTransformSheet
-                val prompt = GeminiStyleTransform.buildPrompt(transformPreset, transformCustomPrompt)
-                    ?: return@StyleTransformSheet
-                transforming = true
-                scope.launch {
-                    try {
-                        val settings = settingsRepository.current()
-                        if (settings.geminiApiKey.isBlank()) {
-                            transformTarget = null
-                            val action = snackbar.showSnackbar(
-                                message = context.getString(R.string.style_transform_error_no_key),
-                                actionLabel = context.getString(R.string.common_settings),
-                                duration = SnackbarDuration.Long,
-                            )
-                            if (action == SnackbarResult.ActionPerformed) {
-                                navigate(SettingsRoutes.AI)
-                            }
-                            return@launch
-                        }
-                        val prepared = try {
-                            withContext(Dispatchers.IO) { GeminiImagePreparer.prepare(target.file) }
-                        } catch (e: Exception) {
-                            G5Log.i("GEMINI prepare failed: ${e.javaClass.simpleName}")
-                            transformTarget = null
-                            notify(R.string.style_transform_error_failed)
-                            return@launch
-                        }
-                        val client = GeminiImageClient(
-                            apiKey = settings.geminiApiKey,
-                            model = settings.geminiImageModel,
-                        )
-                        when (val result = client.transformImage(prepared.bytes, prepared.mimeType, prompt)) {
-                            is GeminiImageResult.Success -> {
-                                val saved = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        GeminiStyleSaver.save(context, target.file, result.imageBytes, result.mimeType)
-                                    }
-                                }.isSuccess
-                                transformTarget = null
-                                if (saved) {
-                                    refresh++
-                                    notify(R.string.style_transform_done)
-                                } else {
-                                    notify(R.string.edit_save_failed)
-                                }
-                            }
-                            is GeminiImageResult.Error.ApiKeyMissing -> {
-                                transformTarget = null
-                                val action = snackbar.showSnackbar(
-                                    message = context.getString(R.string.style_transform_error_no_key),
-                                    actionLabel = context.getString(R.string.common_settings),
-                                    duration = SnackbarDuration.Long,
-                                )
-                                if (action == SnackbarResult.ActionPerformed) {
-                                    navigate(SettingsRoutes.AI)
-                                }
-                            }
-                            is GeminiImageResult.Error.QuotaExceeded -> {
-                                G5Log.i("GEMINI quota exceeded: HTTP ${result.httpStatus} ${result.message.take(500)}")
-                                transformTarget = null
-                                notifyGemini(R.string.style_transform_error_quota, result.httpStatus, result.message)
-                            }
-                            is GeminiImageResult.Error.NoImageReturned -> {
-                                G5Log.i("GEMINI no image returned")
-                                transformTarget = null
-                                notify(R.string.style_transform_error_no_image)
-                            }
-                            is GeminiImageResult.Error.NetworkError -> {
-                                G5Log.i("GEMINI network error")
-                                transformTarget = null
-                                notify(R.string.style_transform_error_network)
-                            }
-                            is GeminiImageResult.Error.HttpError -> {
-                                G5Log.i("GEMINI http error: HTTP ${result.httpStatus} ${result.message.take(500)}")
-                                transformTarget = null
-                                notifyGemini(R.string.style_transform_error_failed, result.httpStatus, result.message)
-                            }
-                            is GeminiImageResult.Error.ParseError,
-                            is GeminiImageResult.Error.InvalidInput,
-                            -> {
-                                G5Log.i("GEMINI error: ${result.javaClass.simpleName}")
-                                transformTarget = null
-                                notify(R.string.style_transform_error_failed)
-                            }
-                        }
-                    } finally {
-                        transforming = false
-                    }
                 }
             },
         )
@@ -494,30 +444,57 @@ internal fun GalleryContent(
     onOpen: (LocalMedia) -> Unit,
     modifier: Modifier = Modifier,
     loader: ImageLoader = rememberMediaImageLoader(),
-    onTransform: (LocalMedia) -> Unit = {},
+    onToggleSelect: (LocalMedia) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onShareSelected: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
+    onSendSelectedToHermes: () -> Unit = {},
 ) {
+    val selectionMode = state.selectedPaths.isNotEmpty()
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 転送中は取得を無効化し停止だけを出す（排他）
-            Button(onClick = onFetch, enabled = state.connected && !state.transferring) {
-                Text(stringResource(R.string.gallery_fetch))
-                if (state.pending > 0) {
-                    Spacer(Modifier.width(Spacing.sm))
-                    // Primary の地色の上なので、既定の error 色ではなく onPrimary で抜く
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.onPrimary,
-                        contentColor = MaterialTheme.colorScheme.primary,
-                    ) { Text("${state.pending}") }
+        if (selectionMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClearSelection) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+                }
+                Text(
+                    text = stringResource(R.string.gallery_selected_count, state.selectedPaths.size),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onSelectAll) {
+                    Text(stringResource(R.string.gallery_select_all))
                 }
             }
-            if (state.transferring) {
-                OutlinedButton(onClick = onStop) { Text(stringResource(R.string.gallery_stop)) }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 転送中は取得を無効化し停止だけを出す（排他）
+                Button(onClick = onFetch, enabled = state.connected && !state.transferring) {
+                    Text(stringResource(R.string.gallery_fetch))
+                    if (state.pending > 0) {
+                        Spacer(Modifier.width(Spacing.sm))
+                        // Primary の地色の上なので、既定の error 色ではなく onPrimary で抜く
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.onPrimary,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ) { Text("${state.pending}") }
+                    }
+                }
+                if (state.transferring) {
+                    OutlinedButton(onClick = onStop) { Text(stringResource(R.string.gallery_stop)) }
+                }
             }
         }
         TransferProgress(transfer = state.transfer, onRetry = onFetch, retryEnabled = state.connected)
@@ -573,16 +550,44 @@ internal fun GalleryContent(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 items(state.media, key = { it.file.absolutePath }) { item ->
+                    val selected = item.file.absolutePath in state.selectedPaths
                     MediaCell(
                         media = item,
                         loader = loader,
                         exportPercent = state.export?.takeIf { it.sourceName == item.file.name }?.percent,
-                        onClick = { onOpen(item) },
-                        onLongClick = if (item.kind == GlassFile.Kind.PHOTO) {
-                            { onTransform(item) }
-                        } else {
-                            null
-                        },
+                        selectionMode = selectionMode,
+                        selected = selected,
+                        onClick = { if (selectionMode) onToggleSelect(item) else onOpen(item) },
+                        onLongClick = { onToggleSelect(item) },
+                    )
+                }
+            }
+            if (selectionMode) {
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PreviewAction(
+                        icon = Icons.Outlined.Share,
+                        label = stringResource(R.string.share),
+                        onClick = onShareSelected,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PreviewAction(
+                        icon = Icons.AutoMirrored.Outlined.Send,
+                        label = stringResource(R.string.gallery_hermes),
+                        onClick = onSendSelectedToHermes,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PreviewAction(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.delete),
+                        onClick = onDeleteSelected,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -741,12 +746,20 @@ private fun MediaCell(
     exportPercent: Int?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
 ) {
     val description = "${stringResource(media.kind.labelRes)} ${media.file.name}"
+    val borderModifier = if (selected) {
+        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
+    } else {
+        Modifier
+    }
     Box(
         modifier = Modifier
             .aspectRatio(1f)
             .clip(MaterialTheme.shapes.small)
+            .then(borderModifier)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
                 role = Role.Button,
@@ -757,6 +770,13 @@ private fun MediaCell(
         contentAlignment = Alignment.Center,
     ) {
         MediaThumbnail(media = media, loader = loader, modifier = Modifier.fillMaxSize(), contentDescription = null)
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            )
+        }
         if (media.kind == GlassFile.Kind.VIDEO) {
             Box(
                 modifier = Modifier
@@ -769,6 +789,29 @@ private fun MediaCell(
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        if (selectionMode) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(Spacing.xs)
+                        .size(24.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(Spacing.xs)
+                        .size(24.dp)
+                        .background(Color.Black.copy(alpha = 0.32f), CircleShape)
+                        .border(2.dp, Color.White, CircleShape),
                 )
             }
         }
@@ -801,7 +844,6 @@ private fun PreviewDialog(
     media: LocalMedia,
     loader: ImageLoader,
     onEdit: (() -> Unit)?,
-    onTransform: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onSave: () -> Unit,
@@ -868,14 +910,6 @@ private fun PreviewDialog(
                             icon = Icons.Outlined.Edit,
                             label = stringResource(R.string.common_edit),
                             onClick = onEdit,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (onTransform != null) {
-                        PreviewAction(
-                            icon = Icons.Outlined.AutoAwesome,
-                            label = stringResource(R.string.style_transform_action),
-                            onClick = onTransform,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1012,18 +1046,40 @@ private fun saveToMediaStore(context: Context, media: LocalMedia): Boolean {
     }
 }
 
-/** 共有。共有先が無い・FileProvider が引けない等でも落とさない（false で通知側が失敗を出す）。 */
-private fun share(context: Context, media: LocalMedia): Boolean = try {
-    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", media.file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mimeOf(media)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+/** 共有（1 件は ACTION_SEND、複数件は ACTION_SEND_MULTIPLE）。失敗時は false を返す。 */
+private fun shareItems(context: Context, items: List<LocalMedia>): Boolean {
+    if (items.isEmpty()) return false
+    return try {
+        val authority = "${context.packageName}.fileprovider"
+        val uris = ArrayList<Uri>(items.size)
+        for (item in items) {
+            uris.add(FileProvider.getUriForFile(context, authority, item.file))
+        }
+        val mime = GallerySelection.shareMimeType(items.map { it.kind })
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uris[0])
+                clipData = ClipData.newRawUri(null, uris[0])
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mime
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                val clip = ClipData.newRawUri(null, uris[0])
+                for (i in 1 until uris.size) {
+                    clip.addItem(ClipData.Item(uris[i]))
+                }
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share)))
+        true
+    } catch (e: Exception) {
+        false
     }
-    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share)))
-    true
-} catch (e: Exception) {
-    false
 }
 
 private fun mimeOf(media: LocalMedia): String = when (media.kind) {
@@ -1032,14 +1088,26 @@ private fun mimeOf(media: LocalMedia): String = when (media.kind) {
     GlassFile.Kind.AUDIO -> if (media.file.extension.equals("mp3", true)) "audio/mpeg" else "audio/wav"
 }
 
-/** Gemini のエラー本文から利用者向けの短い理由を作る（無料枠の画像生成不可・キー不正など）。 */
-internal fun geminiErrorHint(context: android.content.Context, status: Int, message: String): String {
-    val m = message.lowercase()
-    return when {
-        "limit: 0" in m || "free_tier" in m || "free tier" in m -> context.getString(R.string.style_transform_hint_free_tier)
-        status == 400 && "api key" in m || status == 401 || status == 403 -> context.getString(R.string.style_transform_hint_key)
-        status == 404 || "not found" in m -> context.getString(R.string.style_transform_hint_model)
-        status == 429 -> context.getString(R.string.style_transform_hint_retry)
-        else -> "HTTP $status " + message.take(60)
+/** ギャラリー写真を Hermes 添付向けに長辺 1600px 以内の JPEG へ縮小・再圧縮する。 */
+internal fun prepareImageForHermes(file: File, maxEdge: Int = 1600): ByteArray? = try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    if (maxDim <= 0) {
+        null
+    } else {
+        var sample = 1
+        while (maxDim / (sample * 2) >= maxEdge) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        try {
+            ByteArrayOutputStream().use { out ->
+                if (bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) out.toByteArray() else null
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
+} catch (_: Exception) {
+    null
 }

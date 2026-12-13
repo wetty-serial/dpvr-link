@@ -47,6 +47,9 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun attachImage() = AiRuntime.attachImage()
 
+    /** 添付画像の指定位置を取り除く。 */
+    fun removePendingImageAt(index: Int) = AiRuntime.removePendingImageAt(index)
+
     /** 添付画像の取消（§3 U10-④）。 */
     fun clearPendingImage() = AiRuntime.clearPendingImage()
 

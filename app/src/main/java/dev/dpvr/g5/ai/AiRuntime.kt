@@ -34,6 +34,7 @@ object AiRuntime {
     private var appContext: Context? = null
     private var settingsRepository: SettingsRepository? = null
     private var settingsJob: Job? = null
+    private var queuedLocalImages: List<ByteArray> = emptyList()
     private var started = false
     private var lastConfigKey: String? = null
 
@@ -141,6 +142,10 @@ object AiRuntime {
             player = player,
         )
         runtime = Runtime(config, rest, store, voice, player)
+        if (queuedLocalImages.isNotEmpty()) {
+            store.attachLocalImages(queuedLocalImages)
+            queuedLocalImages = emptyList()
+        }
         _configured.value = true
         VoiceTurnHost.bind(voice)
         chatJob = scope.launch { store.state.collect { _chat.value = it } }
@@ -226,6 +231,26 @@ object AiRuntime {
 
     /** 画像添付（連鎖は次ターン、ライブは次委任へ `image.attach_bytes`）。 */
     fun attachImage() = withStore { it.attachGlassImage() }
+
+    /** ギャラリー等で選択したローカル画像列を次ターンの添付待ちへ積む。 */
+    fun attachLocalImages(context: Context, images: List<ByteArray>) {
+        val valid = images.filter { it.isNotEmpty() }
+        if (valid.isEmpty()) return
+        start(context)
+        scope.launch {
+            val store = runtime?.store
+            if (store != null) {
+                store.attachLocalImages(valid)
+            } else {
+                queuedLocalImages = queuedLocalImages + valid
+            }
+        }
+    }
+
+    /** 添付待ち画像の指定位置を 1 枚取り除く。 */
+    fun removePendingImageAt(index: Int) {
+        scope.launch { runtime?.store?.removePendingImageAt(index) }
+    }
 
     /** 添付待ち画像の取消（AI 画面の × ボタン）。 */
     fun clearPendingImage() {

@@ -98,7 +98,7 @@ object G5WifiClient {
         /** 自動同期。一覧のうち [kinds] だけを落とす */
         data class Kinds(val kinds: Set<GlassFile.Kind>) : Request
         data class One(val file: GlassFile) : Request
-        data class Delete(val path: String) : Request
+        data class DeleteMany(val paths: List<String>) : Request
     }
 
     /** 1 ファイル取得の結果。RANGE_MISMATCH は `.part` を捨てて最初から取り直す合図。 */
@@ -312,8 +312,14 @@ object G5WifiClient {
     /** 1 件だけ取得。 */
     fun fetchOne(ctx: Context, file: GlassFile) = enqueue(ctx, Mode.FILES, Request.One(file))
 
-    /** グラス側の削除（cmd=4003）。明示的に呼ばれたときだけ実行する。 */
-    fun deleteOnGlasses(ctx: Context, path: String) = enqueue(ctx, Mode.FILES, Request.Delete(path))
+    /** グラス側の単発削除（cmd=4003）。明示的に呼ばれたときだけ実行する。 */
+    fun deleteOnGlasses(ctx: Context, path: String) = deleteOnGlasses(ctx, listOf(path))
+
+    /** グラス側の一括削除（cmd=4003 を 1 回の Wi-Fi セッションで順に送る）。 */
+    fun deleteOnGlasses(ctx: Context, paths: List<String>) {
+        if (paths.isEmpty()) return
+        enqueue(ctx, Mode.FILES, Request.DeleteMany(paths))
+    }
 
     /** 予約済みのライブ開始を取り消す（停止・別セッション開始時に古い予約で Wi-Fi を立て直さない）。 */
     private fun cancelPendingStart() {
@@ -856,10 +862,18 @@ object G5WifiClient {
     private fun runSession(gen: Int) {
         if (!isCurrent(gen)) return
         when (val r = request) {
-            is Request.Delete -> {
-                val ok = deleteRemote(r.path)
+            is Request.DeleteMany -> {
+                var ok = 0
+                for (path in r.paths) {
+                    if (!isCurrent(gen) || !connected) return
+                    if (deleteRemote(path)) ok++
+                }
                 if (!isCurrent(gen)) return
-                _transfer.value = if (ok) TransferState.Done(0) else TransferState.Failed(G5WifiError.Delete)
+                _transfer.value = if (ok == r.paths.size) {
+                    TransferState.Done(ok)
+                } else {
+                    TransferState.Failed(G5WifiError.Delete)
+                }
                 finish()
             }
             is Request.One -> downloadFiles(listOf(r.file), gen)

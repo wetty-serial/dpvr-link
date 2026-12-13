@@ -61,4 +61,23 @@ class ConversationStoreTest {
         assertEquals(first, same)
         assertEquals(first.hashCode(), same.hashCode())
     }
+
+    @Test
+    fun `attachLocalImages and removePendingImageAt manage multiple pending images`() = runTest {
+        val events = MutableSharedFlow<HermesEvent>(extraBufferCapacity = 8)
+        val store = store(events)
+        runCurrent()
+
+        store.attachLocalImages(listOf(byteArrayOf(1), byteArrayOf(2), byteArrayOf(3)))
+        assertEquals(3, store.state.value.allPendingImages.size)
+        assertEquals(1.toByte(), store.state.value.pendingImage?.first())
+
+        store.removePendingImageAt(0)
+        assertEquals(2, store.state.value.allPendingImages.size)
+        assertEquals(2.toByte(), store.state.value.pendingImage?.first())
+
+        store.clearPendingImage()
+        assertEquals(0, store.state.value.allPendingImages.size)
+        assertNull(store.state.value.pendingImage)
+    }
 }

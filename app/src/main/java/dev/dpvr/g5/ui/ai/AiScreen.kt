@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -168,6 +171,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
             messages = chat.messages,
             streaming = chat.streaming,
             pendingImage = chat.pendingImage,
+            extraPendingImages = chat.extraPendingImages,
             voiceState = voiceState,
             liveState = liveState,
             captions = captions,
@@ -194,6 +198,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
             },
             onAttach = { viewModel.attachImage() },
             onClearImage = { viewModel.clearPendingImage() },
+            onRemoveImageAt = { viewModel.removePendingImageAt(it) },
             onVoice = onVoice,
             onLiveStart = { withMic { viewModel.liveStart() } },
             onLiveStop = { viewModel.liveStop() },
@@ -228,7 +233,15 @@ internal data class AiUiState(
     val liveState: LiveVoiceState = LiveVoiceState.Idle,
     val captions: List<LiveTranscriptFragment> = emptyList(),
     val muted: Boolean = false,
-)
+    val extraPendingImages: List<ByteArray> = emptyList(),
+) {
+    /** 添付待ちの全画像。 */
+    val allPendingImages: List<ByteArray>
+        get() = buildList {
+            pendingImage?.let(::add)
+            addAll(extraPendingImages)
+        }
+}
 
 /** AI 画面の操作。画面外（ViewModel）への副作用はここに集める。 */
 internal data class AiActions(
@@ -241,6 +254,7 @@ internal data class AiActions(
     val onSend: () -> Unit = {},
     val onAttach: () -> Unit = {},
     val onClearImage: () -> Unit = {},
+    val onRemoveImageAt: (Int) -> Unit = {},
     val onVoice: () -> Unit = {},
     val onLiveStart: () -> Unit = {},
     val onLiveStop: () -> Unit = {},
@@ -290,10 +304,10 @@ internal fun AiScreenContent(
             Composer(
                 draft = draft,
                 onDraftChange = actions.onDraftChange,
-                pendingImage = state.pendingImage,
+                pendingImages = state.allPendingImages,
                 streaming = state.streaming,
                 onAttach = actions.onAttach,
-                onClearImage = actions.onClearImage,
+                onRemoveImageAt = actions.onRemoveImageAt,
                 onSend = actions.onSend,
                 voiceState = state.voiceState,
                 onVoice = actions.onVoice,
@@ -437,16 +451,24 @@ private fun MessageBubble(message: ChatMessage) {
                 if (message.text.isNotBlank()) {
                     Text(text = message.text, style = MaterialTheme.typography.bodyMedium)
                 }
-                message.image?.let { bytes ->
-                    val bitmap = rememberDecodedBitmap(bytes, 120.dp)
-                    if (bitmap != null) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = stringResource(R.string.ai_image_description),
-                            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
+                val images = message.allImages
+                if (images.isNotEmpty()) {
+                    Spacer(Modifier.height(Spacing.sm))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        images.forEach { bytes ->
+                            val bitmap = rememberDecodedBitmap(bytes, 120.dp)
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = stringResource(R.string.ai_image_description),
+                                    modifier = Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -485,10 +507,10 @@ private fun decodeSampledBitmap(bytes: ByteArray, maxEdgePx: Int): ImageBitmap? 
 private fun Composer(
     draft: String,
     onDraftChange: (String) -> Unit,
-    pendingImage: ByteArray?,
+    pendingImages: List<ByteArray>,
     streaming: Boolean,
     onAttach: () -> Unit,
-    onClearImage: () -> Unit,
+    onRemoveImageAt: (Int) -> Unit,
     onSend: () -> Unit,
     voiceState: VoiceTurnState,
     onVoice: () -> Unit,
@@ -496,22 +518,43 @@ private fun Composer(
     val active = voiceState !is VoiceTurnState.Idle && voiceState !is VoiceTurnState.Error
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-            pendingImage?.let { bytes ->
-                val bitmap = rememberDecodedBitmap(bytes, 56.dp)
-                if (bitmap != null) {
-                    Row(Modifier.padding(bottom = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = stringResource(R.string.ai_image_description),
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                        // §3 U10-④: 添付の取消。
-                        IconButton(onClick = onClearImage) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.ai_attach_remove),
-                            )
+            if (pendingImages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    pendingImages.forEachIndexed { index, bytes ->
+                        val bitmap = rememberDecodedBitmap(bytes, 56.dp)
+                        if (bitmap != null) {
+                            Box(modifier = Modifier.size(56.dp)) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = stringResource(R.string.ai_image_description),
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                                // §3 U10-④: 添付の個別取消。
+                                IconButton(
+                                    onClick = { onRemoveImageAt(index) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(24.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                            CircleShape,
+                                        ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.ai_attach_remove),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -529,7 +572,7 @@ private fun Composer(
                 }
                 IconButton(
                     onClick = onSend,
-                    enabled = (draft.isNotBlank() || pendingImage != null) && !streaming,
+                    enabled = (draft.isNotBlank() || pendingImages.isNotEmpty()) && !streaming,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_action_send))
                 }

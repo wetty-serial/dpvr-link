@@ -43,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.HermesAuthMode
@@ -77,10 +76,6 @@ internal data class AiSettingsUiState(
     val testing: Boolean = false,
     val outcome: TestOutcome? = null,
     val dirty: Boolean = false,
-    val geminiApiKey: String = "",
-    val geminiApiKeyVisible: Boolean = false,
-    val geminiImageModel: String = SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL,
-    val geminiDirty: Boolean = false,
 )
 
 /** AI 設定の操作。 */
@@ -94,10 +89,6 @@ internal data class AiSettingsActions(
     val onProfileMenu: (Boolean) -> Unit = {},
     val onProfile: (String) -> Unit = {},
     val onAiMode: (AiMode) -> Unit = {},
-    val onGeminiApiKeyChange: (String) -> Unit = {},
-    val onToggleGeminiApiKeyVisible: () -> Unit = {},
-    val onGeminiImageModelChange: (String) -> Unit = {},
-    val onSaveGemini: () -> Unit = {},
 )
 
 /** AI: Hermes 接続先・トークン・認証方式・プロファイル・音声モード・接続テスト。 */
@@ -119,13 +110,8 @@ fun AiSettingsScreen(modifier: Modifier = Modifier) {
     var profileMenu by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<TestOutcome?>(null) }
-    var geminiApiKey by rememberSaveable(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
-    var geminiApiKeyVisible by remember { mutableStateOf(false) }
-    var geminiImageModel by rememberSaveable(settings.geminiImageModel) { mutableStateOf(settings.geminiImageModel) }
     // §3 U11-③: 未保存の変更があるかを出して保存ボタンの格を変える。
     val dirty = url.trim() != settings.hermesBaseUrl || token.trim() != settings.hermesToken
-    val geminiDirty = geminiApiKey.trim() != settings.geminiApiKey ||
-        geminiImageModel.trim().ifEmpty { SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL } != settings.geminiImageModel
 
     val runTest: () -> Unit = runTest@{
         if (testing) return@runTest
@@ -188,10 +174,6 @@ fun AiSettingsScreen(modifier: Modifier = Modifier) {
             testing = testing,
             outcome = outcome,
             dirty = dirty,
-            geminiApiKey = geminiApiKey,
-            geminiApiKeyVisible = geminiApiKeyVisible,
-            geminiImageModel = geminiImageModel,
-            geminiDirty = geminiDirty,
         ),
         actions = AiSettingsActions(
             onUrlChange = { url = it },
@@ -209,16 +191,6 @@ fun AiSettingsScreen(modifier: Modifier = Modifier) {
             onProfileMenu = { profileMenu = it },
             onProfile = { name -> profileMenu = false; scope.launch { repository.setHermesProfile(name) } },
             onAiMode = { mode -> scope.launch { repository.setAiMode(mode) } },
-            onGeminiApiKeyChange = { geminiApiKey = it },
-            onToggleGeminiApiKeyVisible = { geminiApiKeyVisible = !geminiApiKeyVisible },
-            onGeminiImageModelChange = { geminiImageModel = it },
-            onSaveGemini = {
-                scope.launch {
-                    repository.setGeminiApiKey(geminiApiKey.trim())
-                    repository.setGeminiImageModel(geminiImageModel.trim())
-                    snackbar.showSnackbar(savedMessage)
-                }
-            },
         ),
         modifier = modifier,
     )
@@ -456,80 +428,6 @@ internal fun AiSettingsContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                }
-            }
-        }
-        item { HorizontalDivider(modifier = Modifier.padding(vertical = Spacing.lg)) }
-        item {
-            Text(
-                text = stringResource(R.string.settings_ai_gemini_section),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.sm),
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = state.geminiApiKey,
-                onValueChange = actions.onGeminiApiKeyChange,
-                label = { Text(stringResource(R.string.settings_ai_gemini_api_key)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                visualTransformation = if (state.geminiApiKeyVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    IconButton(onClick = actions.onToggleGeminiApiKeyVisible) {
-                        Icon(
-                            imageVector = if (state.geminiApiKeyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = stringResource(
-                                if (state.geminiApiKeyVisible) R.string.password_hide else R.string.password_show,
-                            ),
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.sm),
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = state.geminiImageModel,
-                onValueChange = actions.onGeminiImageModelChange,
-                label = { Text(stringResource(R.string.settings_ai_gemini_image_model)) },
-                placeholder = { Text(SettingsRepository.DEFAULT_GEMINI_IMAGE_MODEL) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.sm),
-            )
-        }
-        item {
-            Text(
-                text = stringResource(R.string.gemini_privacy_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-            )
-        }
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                if (state.geminiDirty) {
-                    Button(onClick = actions.onSaveGemini) {
-                        Text(stringResource(R.string.settings_save))
-                    }
-                } else {
-                    FilledTonalButton(onClick = actions.onSaveGemini) {
-                        Text(stringResource(R.string.settings_save))
                     }
                 }
             }

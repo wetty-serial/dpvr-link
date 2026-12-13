@@ -15,14 +15,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class ChatRole { USER, ASSISTANT }
 
-/** 会話 1 通。画像はグラスから添付した JPEG（ローカル表示用）。 */
+/** 会話 1 通。画像はグラスまたはギャラリーから添付した JPEG（ローカル表示用）。 */
 data class ChatMessage(
     val id: Long,
     val role: ChatRole,
     val text: String = "",
     val image: ByteArray? = null,
     val streaming: Boolean = false,
+    val extraImages: List<ByteArray> = emptyList(),
 ) {
+    /** 添付された全画像（先頭 [image] ＋ [extraImages]）。 */
+    val allImages: List<ByteArray>
+        get() = buildList {
+            image?.let(::add)
+            addAll(extraImages)
+        }
+
     // ByteArray を持つので equals は data class 生成のままだと参照比較になる（P2-08）。
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -31,7 +39,8 @@ data class ChatMessage(
             role == other.role &&
             text == other.text &&
             streaming == other.streaming &&
-            image.contentEquals(other.image)
+            image.contentEquals(other.image) &&
+            extraImages.contentListEquals(other.extraImages)
     }
 
     override fun hashCode(): Int {
@@ -40,6 +49,7 @@ data class ChatMessage(
         result = 31 * result + text.hashCode()
         result = 31 * result + (image?.contentHashCode() ?: 0)
         result = 31 * result + streaming.hashCode()
+        result = 31 * result + extraImages.contentListHashCode()
         return result
     }
 }
@@ -53,7 +63,15 @@ data class ChatSessionState(
     val pendingImage: ByteArray? = null,
     val streaming: Boolean = false,
     val error: String? = null,
+    val extraPendingImages: List<ByteArray> = emptyList(),
 ) {
+    /** 添付待ちの全画像（先頭 [pendingImage] ＋ [extraPendingImages]）。 */
+    val allPendingImages: List<ByteArray>
+        get() = buildList {
+            pendingImage?.let(::add)
+            addAll(extraPendingImages)
+        }
+
     // pendingImage の内容比較（P2-08）。
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -64,7 +82,8 @@ data class ChatSessionState(
             messages == other.messages &&
             streaming == other.streaming &&
             error == other.error &&
-            pendingImage.contentEquals(other.pendingImage)
+            pendingImage.contentEquals(other.pendingImage) &&
+            extraPendingImages.contentListEquals(other.extraPendingImages)
     }
 
     override fun hashCode(): Int {
@@ -75,6 +94,7 @@ data class ChatSessionState(
         result = 31 * result + (pendingImage?.contentHashCode() ?: 0)
         result = 31 * result + streaming.hashCode()
         result = 31 * result + error.hashCode()
+        result = 31 * result + extraPendingImages.contentListHashCode()
         return result
     }
 }
@@ -83,6 +103,22 @@ private fun ByteArray?.contentEquals(other: ByteArray?): Boolean = when {
     this === other -> true
     this == null || other == null -> false
     else -> java.util.Arrays.equals(this, other)
+}
+
+private fun List<ByteArray>.contentListEquals(other: List<ByteArray>): Boolean {
+    if (size != other.size) return false
+    for (i in indices) {
+        if (!java.util.Arrays.equals(this[i], other[i])) return false
+    }
+    return true
+}
+
+private fun List<ByteArray>.contentListHashCode(): Int {
+    var result = 1
+    for (item in this) {
+        result = 31 * result + item.contentHashCode()
+    }
+    return result
 }
 
 /**
@@ -179,16 +215,16 @@ class ConversationStore(
     suspend fun sendText(text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
-        val image = appendUser(body)
-        runTurn(body, onDelta = null, image = image)
+        val images = appendUser(body)
+        runTurn(body, onDelta = null, images = images)
     }
 
     /** 連鎖音声ターンの本文送信（[VoiceChat] 用）。戻り値は最終本文、失敗時は null。 */
     suspend fun submitVoice(text: String, onDelta: (String) -> Unit): String? {
         val body = text.trim()
         if (body.isEmpty()) return null
-        val image = appendUser(body)
-        return runTurn(body, onDelta, image = image)
+        val images = appendUser(body)
+        return runTurn(body, onDelta, images = images)
     }
 
     /**
@@ -198,14 +234,14 @@ class ConversationStore(
     suspend fun liveTurn(text: String, voiceContext: String, onInterim: (String) -> Unit): String? {
         val body = text.trim()
         if (body.isEmpty()) return null
-        val image = appendUser(body)
+        val images = appendUser(body)
         return runTurn(
             body,
             onDelta = null,
             surface = "voice-live",
             voiceContext = voiceContext,
             onInterim = onInterim,
-            image = image,
+            images = images,
         )
     }
 
@@ -221,13 +257,39 @@ class ConversationStore(
             setError("glass image unavailable")
             return false
         }
-        _state.update { it.copy(pendingImage = jpeg) }
+        attachLocalImages(listOf(jpeg))
         return true
     }
 
-    /** 添付待ち画像を破棄する（AI 画面の添付取消）。 */
+    /** ギャラリー等で選択したローカル JPEG 列を次ターンへの添付待ちへ追加する。 */
+    fun attachLocalImages(images: List<ByteArray>) {
+        val valid = images.filter { it.isNotEmpty() }
+        if (valid.isEmpty()) return
+        _state.update { s ->
+            val merged = s.allPendingImages + valid
+            s.copy(
+                pendingImage = merged.firstOrNull(),
+                extraPendingImages = merged.drop(1),
+            )
+        }
+    }
+
+    /** 添付待ち画像の指定位置を 1 枚取り除く。 */
+    fun removePendingImageAt(index: Int) {
+        _state.update { s ->
+            val current = s.allPendingImages
+            if (index !in current.indices) return@update s
+            val remaining = current.filterIndexed { i, _ -> i != index }
+            s.copy(
+                pendingImage = remaining.firstOrNull(),
+                extraPendingImages = remaining.drop(1),
+            )
+        }
+    }
+
+    /** 添付待ち画像をすべて破棄する（AI 画面の添付取消）。 */
     fun clearPendingImage() {
-        _state.update { it.copy(pendingImage = null) }
+        _state.update { it.copy(pendingImage = null, extraPendingImages = emptyList()) }
     }
 
     /** `GET /api/sessions`（履歴シート用）。失敗は null。 */
@@ -276,12 +338,13 @@ class ConversationStore(
         surface: String? = null,
         voiceContext: String? = null,
         onInterim: ((String) -> Unit)? = null,
-        image: ByteArray? = null,
+        images: List<ByteArray> = emptyList(),
     ): String? {
         val runtime = ensureRuntime() ?: return null
         // 添付は取消を効かせるため送信直前だけ送る（P1-03）。
-        if (image != null) {
-            when (val attached = ws.imageAttachBytes(runtime, image)) {
+        for ((index, image) in images.withIndex()) {
+            val filename = if (images.size == 1) "glass.jpg" else "image_${index + 1}.jpg"
+            when (val attached = ws.imageAttachBytes(runtime, image, filename = filename)) {
                 is HermesResult.Err -> {
                     failTurn(attached.error.message)
                     return null
@@ -326,18 +389,25 @@ class ConversationStore(
         }
     }
 
-    /** ユーザー発話を積み、その発話に添付した画像（あれば）を返す。 */
-    private fun appendUser(text: String): ByteArray? {
-        var image: ByteArray? = null
+    /** ユーザー発話を積み、その発話に添付した画像列を返す。 */
+    private fun appendUser(text: String): List<ByteArray> {
+        var images: List<ByteArray> = emptyList()
         _state.update { s ->
-            image = s.pendingImage
+            images = s.allPendingImages
             s.copy(
-                messages = s.messages + ChatMessage(nextId.incrementAndGet(), ChatRole.USER, text, image = s.pendingImage),
+                messages = s.messages + ChatMessage(
+                    id = nextId.incrementAndGet(),
+                    role = ChatRole.USER,
+                    text = text,
+                    image = images.firstOrNull(),
+                    extraImages = images.drop(1),
+                ),
                 pendingImage = null,
+                extraPendingImages = emptyList(),
                 error = null,
             )
         }
-        return image
+        return images
     }
 
     private fun onEvent(event: HermesEvent) {

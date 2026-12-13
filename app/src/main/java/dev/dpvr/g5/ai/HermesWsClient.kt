@@ -242,15 +242,19 @@ class HermesWsClient(
         }))
     }
 
-    /** Queues a JPEG (from `0x22 0x31`) for the session's next turn. */
-    suspend fun imageAttachBytes(runtimeId: String, jpeg: ByteArray): HermesResult<HermesAttachedImage> {
+    /** Queues a JPEG (from `0x22 0x31` or gallery) for the session's next turn. */
+    suspend fun imageAttachBytes(
+        runtimeId: String,
+        jpeg: ByteArray,
+        filename: String = "glass.jpg",
+    ): HermesResult<HermesAttachedImage> {
         if (runtimeId.isBlank()) return emptyArgument("runtime session id")
         if (jpeg.isEmpty()) return emptyArgument("image payload")
         return decodeRpc(call("image.attach_bytes", buildJsonObject {
             config.takeProfile()?.let { put("profile", it) }
             put("session_id", runtimeId)
             put("content_base64", Base64.getEncoder().encodeToString(jpeg))
-            put("filename", "glass.jpg")
+            put("filename", filename.ifBlank { "glass.jpg" })
         }))
     }
 
