@@ -1128,6 +1128,8 @@ object AutoCaptureController {
 
     @Volatile private var engine: AutoCaptureEngine? = null
     private var attachedScope: CoroutineScope? = null
+    private var locationTickerJob: Job? = null
+    private const val LOCATION_INTERVAL_MS = 5L * 60L * 1_000L
 
     /** 常駐サービスの scope で 1 回だけ呼ぶ（同一 scope に対して冪等）。 */
     fun start(ctx: Context, scope: CoroutineScope) {
@@ -1143,7 +1145,13 @@ object AutoCaptureController {
                 newEngine.state.collect {
                     _state.value = it
                     // 画面消灯・スリープ中も delay と BLE 送信を進める（実機 2026-12-12: 無いと止まる）
-                    if (it.isActive) acquireWakeLock(appCtx) else releaseWakeLock()
+                    if (it.isActive) {
+                        acquireWakeLock(appCtx)
+                        startLocationTicker(appCtx, scope)
+                    } else {
+                        stopLocationTicker()
+                        releaseWakeLock()
+                    }
                 }
             }
             G5Log.i("AUTOCAP controller attached")
@@ -1158,8 +1166,29 @@ object AutoCaptureController {
             engine = null
             attachedScope = null
             _state.value = AutoCaptureState()
+            stopLocationTicker()
             releaseWakeLock()
             G5Log.i("AUTOCAP controller detached")
+        }
+    }
+
+    /** 自動撮影の実行中は 5 分ごとにも位置を記録する。 */
+    private fun startLocationTicker(ctx: Context, scope: CoroutineScope) {
+        synchronized(lock) {
+            if (locationTickerJob?.isActive == true) return
+            locationTickerJob = scope.launch {
+                while (isActive) {
+                    delay(LOCATION_INTERVAL_MS)
+                    LocationLog.recordAsync(ctx, "auto_periodic")
+                }
+            }
+        }
+    }
+
+    private fun stopLocationTicker() {
+        synchronized(lock) {
+            locationTickerJob?.cancel()
+            locationTickerJob = null
         }
     }
 
@@ -1219,6 +1248,7 @@ private class G5AutoCaptureGateway(
     private val client: G5Client,
     scope: CoroutineScope,
 ) : AutoCaptureGateway {
+    private val appContext = context.applicationContext
     private val liveController = LiveController.get(context)
 
     /**
@@ -1292,6 +1322,7 @@ private class G5AutoCaptureGateway(
             return false
         }
         InputEvents.noteAppCommand(if (start) G5Commands.VIDEO_START else G5Commands.VIDEO_STOP)
+        LocationLog.recordAsync(appContext, if (start) "auto_video_start" else "auto_video_stop")
         client.commands.video(start)
         return true
     }
@@ -1310,6 +1341,7 @@ private class G5AutoCaptureGateway(
             return false
         }
         InputEvents.noteAppCommand(G5Commands.AUDIO_REC)
+        if (start) LocationLog.recordAsync(appContext, "auto_audio_start")
         client.commands.audioRecord(start)
         return true
     }

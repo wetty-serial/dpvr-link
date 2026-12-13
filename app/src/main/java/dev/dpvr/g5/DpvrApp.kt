@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.dpvr.g5.core.LocationLog
 import dev.dpvr.g5.service.G5ConnectionService
 import dev.dpvr.g5.wifi.MediaExport
 import dev.dpvr.g5.wifi.MediaLibrary
@@ -21,6 +22,7 @@ class DpvrApp : Application() {
     override fun onCreate() {
         super.onCreate()
         G5Log.tag = "G5App"
+        LocationLog.init(this)
         g5 = G5.get(this)
         g5.pairing.onPaired = { why -> G5ConnectionService.start(this, why) }
         G5WifiClient.downloadDir = { MediaLibrary.dir(it) }

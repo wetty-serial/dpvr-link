@@ -42,6 +42,7 @@ object CaptureController {
             return false
         }
         InputEvents.noteAppCommand(G5Commands.PHOTO)
+        LocationLog.recordAsync("photo")
         g5.commands.photo()
         return true
     }
@@ -75,6 +76,7 @@ object CaptureController {
         }
         val start = !g5.capture.value.video
         InputEvents.noteAppCommand(if (start) G5Commands.VIDEO_START else G5Commands.VIDEO_STOP)
+        LocationLog.recordAsync(if (start) "video_start" else "video_stop")
         g5.commands.video(start)
     }
 
@@ -91,6 +93,7 @@ object CaptureController {
         }
         val start = !g5.capture.value.audio
         InputEvents.noteAppCommand(G5Commands.AUDIO_REC)
+        if (start) LocationLog.recordAsync("audio_start")
         g5.commands.audioRecord(start)
     }
 

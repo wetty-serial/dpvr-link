@@ -4,6 +4,7 @@ import dev.dpvr.g5.service.AppShutdown
 
 import dev.dpvr.g5.g5
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
@@ -29,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import dev.dpvr.g5.core.LocationLog
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.wifi.MediaExport
 import androidx.compose.material3.Text
@@ -87,6 +89,7 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     var showCameraStop by rememberSaveable { mutableStateOf(false) }
     var showReboot by rememberSaveable { mutableStateOf(false) }
     var showShutdown by rememberSaveable { mutableStateOf(false) }
+    var showBackgroundLocation by rememberSaveable { mutableStateOf(false) }
     var capInfo by remember { mutableStateOf<CapInfo?>(null) }
     val repository = remember { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsStateWithLifecycle()
@@ -114,6 +117,45 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
             showPairing = true
         } else {
             scope.launch { snackbar.showSnackbar(permissionMessage) }
+        }
+    }
+    // 常時位置権限の結果: 許可されたら位置記録を ON、拒否ならスイッチを戻す（OFF のまま）
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            repository.persist("locationLog") { setLocationLog(true) }
+        } else {
+            repository.persist("locationLog") { setLocationLog(false) }
+            scope.launch { snackbar.showSnackbar(permissionMessage) }
+        }
+    }
+    // 前面位置権限の結果: 許可されたら続けて「常に許可」の説明ダイアログへ進む
+    val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val fineOrCoarse = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (!fineOrCoarse) {
+            repository.persist("locationLog") { setLocationLog(false) }
+            scope.launch { snackbar.showSnackbar(permissionMessage) }
+        } else if (LocationLog.hasBackgroundPermission(context)) {
+            repository.persist("locationLog") { setLocationLog(true) }
+        } else {
+            showBackgroundLocation = true
+        }
+    }
+
+    fun toggleLocationLog(on: Boolean) {
+        if (!on) {
+            repository.persist("locationLog") { setLocationLog(false) }
+            return
+        }
+        when {
+            !LocationLog.hasPermission(context) -> locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+            !LocationLog.hasBackgroundPermission(context) -> showBackgroundLocation = true
+            else -> repository.persist("locationLog") { setLocationLog(true) }
         }
     }
 
@@ -247,6 +289,14 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
                 hint = R.string.settings_sync_videos_hint,
                 checked = settings.autoSyncVideos,
                 onChange = { on -> repository.persist("autoSyncVideos") { setAutoSyncVideos(on) } },
+            )
+        }
+        item {
+            SwitchItem(
+                title = R.string.settings_location_log,
+                hint = R.string.settings_location_log_hint,
+                checked = settings.locationLog,
+                onChange = { on -> toggleLocationLog(on) },
             )
         }
         item {
@@ -408,6 +458,25 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
                 showPairing = false
                 runCatching { context.findActivity()?.let { g5.pairing.associate(it) } }
                     .onFailure { scope.launch { snackbar.showSnackbar(context.getString(R.string.failed)) } }
+            },
+        )
+    }
+
+    if (showBackgroundLocation) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundLocation = false },
+            title = { Text(stringResource(R.string.settings_location_bg_title)) },
+            text = { Text(stringResource(R.string.settings_location_bg_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBackgroundLocation = false
+                        backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    },
+                ) { Text(stringResource(R.string.settings_location_bg_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackgroundLocation = false }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }

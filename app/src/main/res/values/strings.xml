@@ -490,4 +490,12 @@
     <string name="delete_many_message">%1$d件のファイルを端末から削除します。</string>
     <string name="delete_progress">削除中 %1$d/%2$d</string>
     <string name="delete_partial_done">%1$d件削除（%2$d件失敗）</string>
+
+    <!-- 撮影位置（GPS） -->
+    <string name="settings_location_log">位置記録</string>
+    <string name="settings_location_log_hint">撮影時のスマホ位置を写真・動画へ記録</string>
+    <string name="settings_location_bg_title">常時許可</string>
+    <string name="settings_location_bg_message">バックグラウンド撮影時も位置を記録するため、次の画面で位置情報を「常に許可」にしてください。</string>
+    <string name="settings_location_bg_confirm">設定</string>
+    <string name="gallery_location">位置 %1$s</string>
 </resources>

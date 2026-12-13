@@ -10,6 +10,7 @@ import android.media.MediaMuxer
 import android.os.SystemClock
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.LiveRotation
+import dev.dpvr.g5.core.LocationLog
 import dev.dpvr.g5.wifi.MediaLibrary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +78,10 @@ class LiveRecorder(context: Context) {
             val m = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             created = m
             m.setOrientationHint(LiveRotation.normalize(rotation))
+            LocationLog.lastKnownLocation(app)?.let { loc ->
+                runCatching { m.setLocation(loc.lat.toFloat(), loc.lon.toFloat()) }
+            }
+            LocationLog.recordAsync(app, "live_record")
             val v = m.addTrack(videoFormat(width, height, sps, pps))
             val a = if (audioConfig != null && audioConfig.isNotEmpty()) {
                 m.addTrack(audioFormat(audioSampleRate, audioConfig))

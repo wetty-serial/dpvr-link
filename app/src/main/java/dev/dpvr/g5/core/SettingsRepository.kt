@@ -72,6 +72,8 @@ data class Settings(
     val glassVolumeNotify: Int = 1,
     /** グラス本体を消音（メディア音量 0 を維持）する。 */
     val glassVolumeMuted: Boolean = false,
+    /** 撮影位置（GPS）の記録とメタデータ書き込み。 */
+    val locationLog: Boolean = false,
 )
 
 /**
@@ -157,6 +159,9 @@ class SettingsRepository private constructor(context: Context) {
     /** グラスの消音（true の間はメディア音量と通知音を 0 に保つ）。 */
     suspend fun setGlassVolumeMuted(muted: Boolean) = store.edit { it[Keys.GLASS_VOLUME_MUTED] = muted }
 
+    /** 撮影位置の記録とメタデータ書き込みの有効／無効。 */
+    suspend fun setLocationLog(on: Boolean) = store.edit { it[Keys.LOCATION_LOG] = on }
+
     /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
     suspend fun setAction(input: String, action: GlassAction) = store.edit { prefs ->
         prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
@@ -187,6 +192,7 @@ class SettingsRepository private constructor(context: Context) {
         glassVolumeMedia = (this[Keys.GLASS_VOLUME_MEDIA] ?: 8).coerceIn(0, 16),
         glassVolumeNotify = (this[Keys.GLASS_VOLUME_NOTIFY] ?: 1).coerceIn(0, 15),
         glassVolumeMuted = this[Keys.GLASS_VOLUME_MUTED] ?: false,
+        locationLog = this[Keys.LOCATION_LOG] ?: false,
     )
 
     private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
@@ -224,6 +230,7 @@ class SettingsRepository private constructor(context: Context) {
         val GLASS_VOLUME_MEDIA = intPreferencesKey("glass_volume_media")
         val GLASS_VOLUME_NOTIFY = intPreferencesKey("glass_volume_notify")
         val GLASS_VOLUME_MUTED = booleanPreferencesKey("glass_volume_muted")
+        val LOCATION_LOG = booleanPreferencesKey("location_log")
     }
 
     @Serializable

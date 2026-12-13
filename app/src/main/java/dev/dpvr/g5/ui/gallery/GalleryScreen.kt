@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
@@ -111,6 +112,7 @@ import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.wifi.LocalMedia
 import dev.dpvr.g5.wifi.MediaLibrary
+import dev.dpvr.g5.wifi.MediaLocationTagger
 import dev.dpvr.g5.wifi.text
 import io.github.wettyserial.g5.wifi.progressFraction
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +121,7 @@ import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.theme.Spacing
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 
 internal enum class Filter(val labelRes: Int) {
     ALL(R.string.filter_all),
@@ -850,6 +853,13 @@ private fun PreviewDialog(
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var location by remember(media.file.absolutePath, media.modified, media.size) {
+        mutableStateOf<Pair<Double, Double>?>(null)
+    }
+    LaunchedEffect(media.file.absolutePath, media.modified, media.size) {
+        location = withContext(Dispatchers.IO) { MediaLocationTagger.readLocation(media.file, media.kind) }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -896,6 +906,32 @@ private fun PreviewDialog(
                             Spacer(Modifier.width(Spacing.sm))
                             Text(stringResource(R.string.gallery_play))
                         }
+                    }
+                }
+                location?.let { (lat, lon) ->
+                    val coords = String.format(Locale.US, "%.4f, %.4f", lat, lon)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { openGeoLocation(context, lat, lon) }
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.gallery_location, coords),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 HorizontalDivider()
@@ -979,6 +1015,12 @@ private fun Filter.matches(kind: GlassFile.Kind): Boolean = when (this) {
     Filter.PHOTO -> kind == GlassFile.Kind.PHOTO
     Filter.VIDEO -> kind == GlassFile.Kind.VIDEO
     Filter.AUDIO -> kind == GlassFile.Kind.AUDIO
+}
+
+/** 地図アプリで座標を開く（geo: インテント）。対応アプリが無ければ何もしない。 */
+private fun openGeoLocation(context: Context, lat: Double, lon: Double) {
+    val uri = Uri.parse(String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f", lat, lon, lat, lon))
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
 }
 
 /** 外部プレイヤーで開く（動画・音声は全画面プレビューでは再生しない）。 */

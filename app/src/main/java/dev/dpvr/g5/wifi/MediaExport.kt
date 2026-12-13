@@ -19,10 +19,15 @@ object MediaExport {
 
     private fun log(s: String) = G5Log.i("EXPORT $s")
 
-    /** 1 ファイルを複製する（フォルダ未設定なら何もしない）。 */
+    /** 1 ファイルを複製する（位置メタデータの書き込みを先に行う。フォルダ未設定なら複製はしない）。 */
     fun copyAsync(ctx: Context, file: File) {
         val c = ctx.applicationContext
-        io.execute { runCatching { copyAll(c, listOf(file)) }.onFailure { log("ERR ${it.javaClass.simpleName}: ${it.message}") } }
+        io.execute {
+            runCatching { MediaLocationTagger.tagIfNeeded(c, file) }
+                .onFailure { log("location tag ERR ${it.javaClass.simpleName}: ${it.message}") }
+            runCatching { copyAll(c, listOf(file)) }
+                .onFailure { log("ERR ${it.javaClass.simpleName}: ${it.message}") }
+        }
     }
 
     /** 取得済みの全件を複製する（フォルダを選んだ直後に使う）。 */

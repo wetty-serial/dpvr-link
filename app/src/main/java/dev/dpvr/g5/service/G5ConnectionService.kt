@@ -4,6 +4,8 @@ import dev.dpvr.g5.g5
 
 import io.github.wettyserial.g5.G5
 import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.G5Notification
+import io.github.wettyserial.g5.proto.G5Commands
 
 import android.Manifest
 import android.app.Notification
@@ -23,6 +25,7 @@ import dev.dpvr.g5.ai.AiRuntime
 import dev.dpvr.g5.ai.GlassImageBus
 import io.github.wettyserial.g5.hasBluetoothConnect
 import dev.dpvr.g5.core.AppActionSink
+import dev.dpvr.g5.core.LocationLog
 import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.ActionDispatcher
@@ -110,6 +113,18 @@ class G5ConnectionService : Service() {
     /** 録音中の要求（AI ターン/ライブ or 検証用 record）のどちらかが立っていれば microphone 種別。 */
     private val micActive: Boolean get() = aiMicActive || recordMicActive
 
+    /** グラス側の撮影・録画開始/停止・録音開始通知（0x22/0x23/0x24/0x34）で位置を記録する。 */
+    private val locationNotifyListener: (G5Notification) -> Unit = { n ->
+        when (n.cmd) {
+            G5Commands.PHOTO -> LocationLog.recordAsync(this, "glass_photo")
+            G5Commands.VIDEO_START -> LocationLog.recordAsync(this, "glass_video_start")
+            G5Commands.VIDEO_STOP -> LocationLog.recordAsync(this, "glass_video_stop")
+            G5Commands.AUDIO_REC -> if (n.data.isEmpty() || n.data[0].toInt() == 1) {
+                LocationLog.recordAsync(this, "glass_audio_start")
+            }
+        }
+    }
+
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -131,6 +146,7 @@ class G5ConnectionService : Service() {
         AppActionSink.register(dev.dpvr.g5.input.ActionNames.TOGGLE_LIVE_RECORD) { dev.dpvr.g5.stream.LiveController.get(this).toggleRecording() }
         AppActionSink.register(ActionNames.INVOKE_AI) { AiRuntime.invoke() }
         InputEvents.start(this)
+        g5.addNotificationListener(locationNotifyListener)
         // 設定（唯一の正本）の割当表を InputMapping（実行側の写し）へ起動時と変更時に流す。
         // タップ割当は同じ場所で反映する（画面を開いていなくても FGS の MediaSession が受ける）。
         scope.launch {
@@ -295,6 +311,7 @@ class G5ConnectionService : Service() {
         scope.cancel()
         AiRuntime.stop()
         InputEvents.stop()
+        g5.removeNotificationListener(locationNotifyListener)
         WakeAudio.detach()
         // 通知/入力/受信のフックを残すと Service が強参照でリークする
         h.removeCallbacksAndMessages(null)
