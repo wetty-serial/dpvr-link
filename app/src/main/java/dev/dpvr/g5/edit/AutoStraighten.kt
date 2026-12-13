@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.exifinterface.media.ExifInterface
 import dev.dpvr.g5.wifi.MediaLibrary
@@ -22,11 +23,14 @@ import kotlin.math.sqrt
 
 /**
  * 取り込み時の写真自動水平補正。
- * 縮小グレー画像の Sobel 勾配から主なエッジ方向を推定し、1〜12° の傾きだけ補正する。
+ * まず横倒し・逆さを [PhotoOrientation] で 90° 単位に直し、
+ * 次に縮小グレー画像の Sobel 勾配から主なエッジ方向を推定し、1〜12° の傾きだけ補正する。
  * 元ファイルは `.original/` に残し、EXIF UserComment で処理済みを記録する。
  */
 object AutoStraighten {
     private const val MARKER = "dpvr-straightened"
+    /** 向き判定も済んだ印（傾き補正の有無は問わない） */
+    private const val MARKER_UPRIGHT = "dpvr-upright"
     private const val BIN_DEG = 0.5
     private const val BIN_COUNT = 180
     private const val MIN_ANGLE = 1.0f
@@ -41,21 +45,40 @@ object AutoStraighten {
         if (file.extension.lowercase(Locale.US) !in setOf("jpg", "jpeg")) return false
         if (file.name.startsWith("LIVE_", ignoreCase = true)) return false
         val srcExif = runCatching { ExifInterface(file.absolutePath) }.getOrNull() ?: return false
-        if (srcExif.getAttribute(ExifInterface.TAG_USER_COMMENT) == MARKER) return false
+        // 書き換えても一覧の並び（更新日時順）が動かないよう元の日時へ戻す
+        val mtime = file.lastModified()
+        val comment = srcExif.getAttribute(ExifInterface.TAG_USER_COMMENT)
+        if (comment == MARKER_UPRIGHT) return false
+        val tiltDone = comment == MARKER
 
-        val gray = decodeGray(file) ?: return false
-        val angle = estimateAngle(gray.first, gray.second, gray.third) ?: return false
+        // 向き（横倒し・逆さ）。null はモデル未取得などで未判定
+        val rot = runCatching { PhotoOrientation.clockwiseCorrection(ctx, file) }
+            .onFailure { log("orient ERR ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrNull()
+        val quarter = rot ?: 0
+        val angle = if (tiltDone) null else decodeGray(file, quarter)?.let { estimateAngle(it.first, it.second, it.third) }
+        val marker = if (rot != null) MARKER_UPRIGHT else MARKER
+        if (quarter == 0 && angle == null) {
+            // 直す所なし。判定済みだけ記録して次回から飛ばす
+            if (rot != null) runCatching { srcExif.setAttribute(ExifInterface.TAG_USER_COMMENT, marker); srcExif.saveAttributes(); file.setLastModified(mtime) }
+            return false
+        }
+        val tilt = angle ?: 0f
         val src = BitmapFactory.decodeFile(file.absolutePath) ?: return false
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val swap = quarter == 90 || quarter == 270
+        val outW = if (swap) src.height else src.width
+        val outH = if (swap) src.width else src.height
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         try {
-            val zoom = GeometryMath.autoZoomForAngle(angle, src.width.toFloat() / src.height)
+            val zoom = if (tilt == 0f) 1f else GeometryMath.autoZoomForAngle(tilt, outW.toFloat() / outH)
             val canvas = Canvas(out)
             canvas.drawColor(Color.BLACK)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             canvas.save()
-            canvas.translate(src.width / 2f, src.height / 2f)
-            canvas.rotate(-angle)
+            canvas.translate(outW / 2f, outH / 2f)
+            canvas.rotate(-tilt)
             canvas.scale(zoom, zoom)
+            canvas.rotate(quarter.toFloat())
             canvas.translate(-src.width / 2f, -src.height / 2f)
             canvas.drawBitmap(src, 0f, 0f, paint)
             canvas.restore()
@@ -63,7 +86,7 @@ object AutoStraighten {
             val tmp = File(file.parentFile, ".${file.nameWithoutExtension}.straighten.jpg")
             FileOutputStream(tmp).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             try {
-                applyExif(srcExif, tmp)
+                applyExif(srcExif, tmp, marker, outW, outH)
                 val originalDir = File(MediaLibrary.dir(ctx), ".original").apply { mkdirs() }
                 // 同名の古い原本があっても別の写真（グラスは番号を振り直す）。別名で残す
                 val backup = MediaLibrary.uniqueName(originalDir, file.name)
@@ -72,10 +95,11 @@ object AutoStraighten {
                     tmp.delete()
                     return false
                 }
+                file.setLastModified(mtime)
             } finally {
                 tmp.delete()
             }
-            log("${file.name} angle=${String.format(Locale.US, "%.2f", angle)}")
+            log("${file.name} rot=$quarter angle=${String.format(Locale.US, "%.2f", tilt)}")
             return true
         } catch (t: Throwable) {
             log("ERR ${file.name} ${t.javaClass.simpleName}: ${t.message}")
@@ -146,7 +170,7 @@ object AutoStraighten {
     }
 
     /** 長辺 ~512px のグレー画像（画素値 0..255）を作る。 */
-    private fun decodeGray(file: File): Triple<FloatArray, Int, Int>? {
+    private fun decodeGray(file: File, quarter: Int): Triple<FloatArray, Int, Int>? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -158,7 +182,11 @@ object AutoStraighten {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             },
-        ) ?: return null
+        )?.let { b ->
+            if (quarter == 0) b
+            else Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(quarter.toFloat()) }, false)
+                .also { if (it !== b) b.recycle() }
+        } ?: return null
         val w = bmp.width
         val h = bmp.height
         val px = IntArray(w * h)
@@ -174,13 +202,15 @@ object AutoStraighten {
         return Triple(gray, w, h)
     }
 
-    private fun applyExif(src: ExifInterface, jpeg: File) {
+    private fun applyExif(src: ExifInterface, jpeg: File, marker: String, w: Int, h: Int) {
         val dst = ExifInterface(jpeg.absolutePath)
         for (tag in COPY_TAGS) {
             runCatching { src.getAttribute(tag)?.let { dst.setAttribute(tag, it) } }
         }
         dst.setAttribute(ExifInterface.TAG_ORIENTATION, "1")
-        dst.setAttribute(ExifInterface.TAG_USER_COMMENT, MARKER)
+        dst.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, w.toString())
+        dst.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, h.toString())
+        dst.setAttribute(ExifInterface.TAG_USER_COMMENT, marker)
         dst.saveAttributes()
     }
 

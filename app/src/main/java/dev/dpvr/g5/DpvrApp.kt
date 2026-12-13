@@ -35,6 +35,7 @@ class DpvrApp : Application() {
         g5.pairing.onPaired = { why -> G5ConnectionService.start(this, why) }
         G5WifiClient.downloadDir = { MediaLibrary.dir(it) }
         G5WifiClient.onDownloaded = { MediaExport.copyAsync(this, it) }
+        MediaExport.uprightLibraryAsync(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = g5.setAppForeground(true)
             override fun onStop(owner: LifecycleOwner) = g5.setAppForeground(false)

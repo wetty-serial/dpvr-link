@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.edit.AutoStraighten
+import dev.dpvr.g5.edit.PhotoOrientation
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -30,6 +31,25 @@ object MediaExport {
                 .onFailure { log("straighten ERR ${it.javaClass.simpleName}: ${it.message}") }
             runCatching { copyAll(c, listOf(file)) }
                 .onFailure { log("ERR ${it.javaClass.simpleName}: ${it.message}") }
+        }
+    }
+
+    /**
+     * 取り込み済みの写真のうち向き未判定のものを直す（起動時に呼ぶ）。
+     * 判定モデルが無ければ取得してから行う。編集ファイルとライブ録画は対象外。
+     */
+    fun uprightLibraryAsync(ctx: Context) {
+        val c = ctx.applicationContext
+        io.execute {
+            if (!PhotoOrientation.ensureModel(c)) return@execute
+            for (m in MediaLibrary.list(c)) {
+                val f = m.file
+                if (MediaLibrary.isEdited(f.name)) continue
+                val fixed = runCatching { AutoStraighten.process(c, f) }
+                    .onFailure { log("upright ERR ${f.name} ${it.javaClass.simpleName}: ${it.message}") }
+                    .getOrDefault(false)
+                if (fixed) runCatching { copyAll(c, listOf(f)) }
+            }
         }
     }
 

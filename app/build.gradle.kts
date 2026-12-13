@@ -117,6 +117,7 @@ dependencies {
     implementation(libs.stream.webrtc.android)
     // 写真編集 v1.1（設計 §5.3）: EXIF 複製 + 動画書出 + バックグラウンド処理
     implementation(libs.androidx.exifinterface)
+    implementation(libs.onnxruntime.android)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.media3.exoplayer)
