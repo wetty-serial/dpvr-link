@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
  * 余白トークン（4dp グリッド）。`ui` 配下の `.padding` / `Arrangement.spacedBy` / `Spacer` /
  * `contentPadding` はすべてここを経由する（直に `N.dp` を書かない）。
  *
- * 使い分け（設計 §3 U4・[design/app-v1-design-final.md]）:
+ * 使い分け:
  * - [xs] 4: 小さな組の中（アイコンと文字、行内の密着）
  * - [sm] 8: 同じ行のボタン・チップ同士、ラベルと値、カード内の行間
  * - [md] 12: カード同士・セクション内のブロック間

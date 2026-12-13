@@ -2,7 +2,7 @@
 
 Gradle 2 モジュール（AGP 8.9 / Kotlin 2.1 / Compose Material 3、minSdk 33・targetSdk 35）。debug は `./gradlew :app:assembleDebug`、
 release は `./gradlew :app:assembleRelease`（R8 有効、debug と同じ証明書で署名 → 既存インストールを上書きできる）。
-ソースは `app/src/main/java/dev/dpvr/g5/` の 1 責務 1 ファイル。設計の経緯: design/app-v1-design-final.md。
+ソースは `app/src/main/java/dev/dpvr/g5/` の 1 責務 1 ファイル。
 
 ## モジュール
 | モジュール | ライセンス | 役割 |
