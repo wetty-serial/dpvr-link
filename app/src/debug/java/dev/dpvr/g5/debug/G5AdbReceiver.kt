@@ -95,6 +95,8 @@ class G5AdbReceiver : BroadcastReceiver() {
             }
             // 既存ファイルに手振れ補正をかける（速度確認用）: --es path /data/.../x.mp4
             "stab" -> dev.dpvr.g5.stream.LiveStabilizer.processAsync(c, java.io.File(i.getStringExtra("path").orEmpty()))
+            // 録音 0x34 を 1 回送る（アプリからの停止の実機確認用）: --ei on 1|0
+            "audiorec" -> g5.commands.audioRecord(i.getIntExtra("on", 1) == 1)
             "timesync" -> g5.commands.syncTime()
             // グラス録画 1 本の長さ: --ei sec 600
             "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
