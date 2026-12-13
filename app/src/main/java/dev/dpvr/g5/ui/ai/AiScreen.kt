@@ -1,5 +1,21 @@
 package dev.dpvr.g5.ui.ai
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -334,6 +350,7 @@ internal fun AiScreenContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionHeader(
     title: String,
@@ -344,45 +361,58 @@ private fun SessionHeader(
     onCopyId: () -> Unit,
     onToggleMode: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        // M3 の小さい上部バー: 題名 + 履歴・新規・その他（ID コピー）
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.xs, top = Spacing.sm, bottom = Spacing.sm),
+            modifier = Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title.ifBlank { stringResource(R.string.ai_title_default) },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // §3 U10-②: 偽ボタンを廃止し、押下で音声入力 ⇔ ライブを切替える（設定へ永続化）。
-                AssistChip(
-                    onClick = onToggleMode,
-                    label = {
-                        Text(
-                            stringResource(
-                                if (aiMode == AiMode.LIVE) R.string.ai_mode_live else R.string.ai_mode_voice,
-                            ),
-                        )
-                    },
-                    leadingIcon = {
+            Text(
+                text = title.ifBlank { stringResource(R.string.ai_title_default) },
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onHistory, enabled = enabled) {
+                Icon(Icons.Outlined.History, contentDescription = stringResource(R.string.ai_action_history))
+            }
+            IconButton(onClick = onNew, enabled = enabled) {
+                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.ai_action_new))
+            }
+            Box {
+                IconButton(onClick = { menu = true }, enabled = enabled) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = null)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ai_action_copy_id)) },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                        onClick = { menu = false; onCopyId() },
+                    )
+                }
+            }
+        }
+        // §3 U10-②: 音声入力 ⇔ ライブの切替（設定へ永続化）。今のモードが常に見える分割ボタンにする
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+        ) {
+            val modes = listOf(AiMode.CHAINED, AiMode.LIVE)
+            modes.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = aiMode == mode,
+                    onClick = { if (aiMode != mode) onToggleMode() },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                    icon = {
                         Icon(
-                            imageVector = if (aiMode == AiMode.LIVE) Icons.Filled.AutoAwesome else Icons.Filled.Mic,
+                            imageVector = if (mode == AiMode.LIVE) Icons.Filled.GraphicEq else Icons.Filled.Mic,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     },
+                    label = { Text(stringResource(if (mode == AiMode.LIVE) R.string.ai_mode_live else R.string.ai_mode_voice)) },
                 )
-            }
-            TextButton(onClick = onNew, enabled = enabled) {
-                Text(stringResource(R.string.ai_action_new))
-            }
-            TextButton(onClick = onHistory, enabled = enabled) {
-                Text(stringResource(R.string.ai_action_history))
-            }
-            IconButton(onClick = onCopyId, enabled = enabled) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.ai_action_copy_id))
             }
         }
     }
@@ -424,7 +454,8 @@ private fun MessageList(messages: List<ChatMessage>, streaming: Boolean, modifie
     LazyColumn(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         items(messages, key = { it.id }) { message -> MessageBubble(message) }
     }
@@ -460,14 +491,19 @@ private fun MessageBubble(message: ChatMessage) {
         horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start,
     ) {
         Surface(
-            color = if (fromUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (fromUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(16.dp),
+            color = if (fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (fromUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            // 送り手側の下角だけ小さくして向きを示す
+            shape = if (fromUser) {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 4.dp, bottomStart = 20.dp)
+            } else {
+                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 4.dp)
+            },
             modifier = Modifier.widthIn(max = 320.dp),
         ) {
-            Column(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 if (message.text.isNotBlank()) {
-                    Text(text = message.text, style = MaterialTheme.typography.bodyMedium)
+                    Text(text = message.text, style = MaterialTheme.typography.bodyLarge)
                 }
                 val images = message.allImages
                 if (images.isNotEmpty()) {
@@ -534,8 +570,8 @@ private fun Composer(
     onVoice: () -> Unit,
 ) {
     val active = voiceState !is VoiceTurnState.Idle && voiceState !is VoiceTurnState.Error
-    Surface(tonalElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)) {
             if (pendingImages.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -577,54 +613,62 @@ private fun Composer(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text(stringResource(R.string.ai_input_hint)) },
-                    maxLines = 4,
-                )
-                IconButton(onClick = onAttach) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.ai_action_attach))
-                }
-                IconButton(
-                    onClick = onSend,
-                    enabled = (draft.isNotBlank() || pendingImages.isNotEmpty()) && !streaming,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_action_send))
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // 待機中は何も出さない。聴取・変換・応答中とエラーだけ 1 行で示す
+            if (voiceState !is VoiceTurnState.Idle) {
                 Text(
                     text = voiceStatusText(voiceState),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = if (voiceState is VoiceTurnState.Error) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.primary
                     },
+                    modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
                 )
-                Spacer(Modifier.weight(1f))
-                ExtendedFloatingActionButton(
-                    onClick = onVoice,
-                    icon = {
-                        Icon(
-                            imageVector = if (active) Icons.Filled.Stop else Icons.Filled.Mic,
-                            contentDescription = null,
-                        )
-                    },
-                    text = {
-                        Text(
-                            stringResource(
-                                if (active) R.string.ai_action_stop else R.string.ai_action_voice,
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        IconButton(onClick = onAttach) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.ai_action_attach))
+                        }
+                        TextField(
+                            value = draft,
+                            onValueChange = onDraftChange,
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(stringResource(R.string.ai_input_hint)) },
+                            maxLines = 4,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
                             ),
                         )
-                    },
-                )
+                        if (draft.isNotBlank() || pendingImages.isNotEmpty()) {
+                            IconButton(onClick = onSend, enabled = !streaming) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.ai_action_send))
+                            }
+                        }
+                    }
+                }
+                // 音声入力（話して送る）。動作中は停止ボタンになる
+                FilledIconButton(
+                    onClick = onVoice,
+                    modifier = Modifier.size(56.dp),
+                    shape = CircleShape,
+                ) {
+                    Icon(
+                        imageVector = if (active) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = stringResource(if (active) R.string.ai_action_stop else R.string.ai_action_voice),
+                    )
+                }
             }
         }
     }
