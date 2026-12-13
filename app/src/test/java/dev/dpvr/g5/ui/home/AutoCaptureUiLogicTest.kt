@@ -38,7 +38,11 @@ class AutoCaptureUiLogicTest {
 
     @Test
     fun requiredRecordLengthSec_setsClipLengthWheneverItDiffers() {
-        // 連続動画のクリップ長はグラス側の 0x02 で決まるので、短くするときも送る（実機 2026-12-12）
+        // 間隔動画・連続動画のクリップ長はグラス側の 0x02 で決まるので、短くするときも送る（実機 2026-12-12）
+        assertEquals(30, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 30, currentRecordSec = 60))
+        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = 60))
+        assertNull(requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 60, currentRecordSec = 60))
+        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = null))
         assertEquals(30, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 30, currentRecordSec = 60))
         assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = 60))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 60, currentRecordSec = 60))
@@ -75,6 +79,7 @@ class AutoCaptureUiLogicTest {
         assertEquals(R.string.auto_capture_stop_unsupported, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.UNSUPPORTED))
 
         assertEquals(R.string.auto_capture_mode_photo, autoCaptureModeLabelRes(AutoCaptureMode.PHOTO_INTERVAL))
+        assertEquals(R.string.auto_capture_mode_video, autoCaptureModeLabelRes(AutoCaptureMode.VIDEO_INTERVAL))
         assertEquals(R.string.auto_capture_mode_continuous, autoCaptureModeLabelRes(AutoCaptureMode.CONTINUOUS_VIDEO))
         assertEquals(R.string.auto_capture_mode_infinite, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_VIDEO))
     }

@@ -350,6 +350,11 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
                         when (mode) {
                             AutoCaptureMode.PHOTO_INTERVAL ->
                                 settingsRepo.setAutoPhotoIntervalSec(params.intervalSec)
+                            AutoCaptureMode.VIDEO_INTERVAL -> {
+                                settingsRepo.setAutoVideoIntervalSec(params.intervalSec)
+                                settingsRepo.setAutoVideoClipSec(params.clipSec)
+                                settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
+                            }
                             // 連続動画は間隔を持たない（intervalSec=0 を保存すると次回の初期値が壊れる）
                             AutoCaptureMode.CONTINUOUS_VIDEO -> settingsRepo.setAutoVideoClipSec(params.clipSec)
                             AutoCaptureMode.INFINITE_VIDEO ->

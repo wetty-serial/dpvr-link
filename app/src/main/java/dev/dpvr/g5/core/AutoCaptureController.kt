@@ -34,9 +34,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 自動撮影の 3 モード（排他）。 */
+/** 自動撮影の 4 モード（排他）。 */
 enum class AutoCaptureMode {
     PHOTO_INTERVAL,
+    VIDEO_INTERVAL,
     CONTINUOUS_VIDEO,
     INFINITE_VIDEO,
 }
@@ -68,11 +69,11 @@ enum class AutoCaptureStopReason {
 
 /** モードごとのパラメータ。 */
 data class AutoCaptureParams(
-    /** 間隔写真の間隔（秒）。 */
+    /** 間隔写真・間隔動画の間隔（秒）。 */
     val intervalSec: Int = 60,
-    /** 連続動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
+    /** 間隔動画・連続動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
     val clipSec: Int = 60,
-    /** 無限録画の合計時間（秒、0 = 無制限）。 */
+    /** 間隔動画・無限録画の合計時間（秒、0 = 無制限）。 */
     val totalSec: Int = 0,
 ) {
     internal fun sanitized(): AutoCaptureParams = copy(
@@ -88,7 +89,7 @@ data class AutoCaptureState(
     val phase: AutoCapturePhase = AutoCapturePhase.IDLE,
     val params: AutoCaptureParams = AutoCaptureParams(),
     val startedAtMs: Long = 0L,
-    /** 間隔写真: ショット数 / 連続動画・無限録画: 完了したクリップ本数。 */
+    /** 間隔写真: ショット数 / 間隔動画・連続動画・無限録画: 完了したクリップ本数。 */
     val count: Int = 0,
     val stopReason: AutoCaptureStopReason? = null,
     val lastError: String? = null,
@@ -144,11 +145,12 @@ internal fun isBatteryStopRequired(percent: Int, thresholdPercent: Int): Boolean
  * 自動撮影スケジューラの状態機械本体（Android 非依存）。
  *
  * - 間隔写真: READY かつカメラあり・非転送中の間、[AutoCaptureParams.intervalSec] ごとに 0x22 0x30 を送る。
+ * - 間隔動画: 録画開始 → 終了検知 → [AutoCaptureParams.intervalSec] 待機 → 反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
  * - 連続動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ [CLIP_GAP_MS] 待機 → 反復。
  * - 無限録画: 録画開始 → 終了検知 → 即座に次の録画開始を反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
  * - ガード: 電池が [AutoCaptureGateway.minBatteryPercent] 未満（既定 20%・0 は解除）で停止 /
  *   1% 以下は設定に関係なく停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
- *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 3 モード排他。
+ *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 4 モード排他。
  */
 class AutoCaptureEngine(
     private val scope: CoroutineScope,
@@ -191,7 +193,10 @@ class AutoCaptureEngine(
             val caps = gateway.capabilities.value
             val supported = when (mode) {
                 AutoCaptureMode.PHOTO_INTERVAL -> caps.hasCamera
-                AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureMode.INFINITE_VIDEO -> caps.hasVideo
+                AutoCaptureMode.VIDEO_INTERVAL,
+                AutoCaptureMode.CONTINUOUS_VIDEO,
+                AutoCaptureMode.INFINITE_VIDEO,
+                -> caps.hasVideo
             }
             if (!supported) {
                 log("start refused: unsupported mode=$mode")
@@ -339,7 +344,10 @@ class AutoCaptureEngine(
         // メインループ
         when (mode) {
             AutoCaptureMode.PHOTO_INTERVAL -> runPhotoInterval(token, params)
-            AutoCaptureMode.CONTINUOUS_VIDEO -> runContinuousVideo(token, params)
+            AutoCaptureMode.VIDEO_INTERVAL ->
+                runContinuousVideo(token, params, startedAtMs, gapMs = params.intervalSec * 1_000L)
+            AutoCaptureMode.CONTINUOUS_VIDEO ->
+                runContinuousVideo(token, params, startedAtMs, gapMs = AutoCaptureEngine.CLIP_GAP_MS)
             AutoCaptureMode.INFINITE_VIDEO -> runInfiniteVideo(token, params, startedAtMs)
         }
     }
@@ -363,11 +371,25 @@ class AutoCaptureEngine(
         }
     }
 
-    /** 連続動画: クリップ長だけスライダーで、間隔は常に 0（終了後すぐ次クリップ）。 */
-    private suspend fun runContinuousVideo(token: Long, params: AutoCaptureParams) {
+    /** 連続動画・間隔動画の共通ループ。[gapMs] でクリップ間の待ち時間を切り替える。 */
+    private suspend fun runContinuousVideo(
+        token: Long,
+        params: AutoCaptureParams,
+        startedAtMs: Long,
+        gapMs: Long,
+    ) {
+        val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
         while (isSessionCurrent(token)) {
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
             waitUntilReady()
             if (!isSessionCurrent(token)) return
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
             if (!gateway.capabilities.value.hasVideo) {
                 stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_video")
                 return
@@ -376,11 +398,17 @@ class AutoCaptureEngine(
                 stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "video_start_rejected")
                 return
             }
-            awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = null)
+            val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
+            val endedByTotal = awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = remainingMs)
             val n = incrementCount(token)
-            log("continuous clip #$n finished")
-            // 間隔なし。ただしグラスがファイルを閉じるまで少し置く（連続 0x23 で 2 本目が弾かれる）
-            delay(AutoCaptureEngine.CLIP_GAP_MS)
+            log("video clip #$n finished gap=${gapMs}ms endedByTotal=$endedByTotal")
+            if (endedByTotal || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            // 連続動画は CLIP_GAP_MS（ファイル閉じ待ち）、間隔動画は intervalSec
+            val waitMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L).coerceAtMost(gapMs) } ?: gapMs
+            delay(waitMs)
         }
     }
 

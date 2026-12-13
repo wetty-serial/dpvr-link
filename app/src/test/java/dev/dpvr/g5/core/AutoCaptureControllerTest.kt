@@ -151,6 +151,51 @@ class AutoCaptureControllerTest {
     }
 
     @Test
+    fun videoIntervalWaitsIntervalBetweenClips() = runTest {
+        val gw = FakeGateway()
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 120, clipSec = 60)))
+        runCurrent()
+        assertEquals(listOf(true), gw.videoCommands)
+        assertEquals(0, eng.state.value.count)
+
+        // 1 本目終了
+        advanceTimeBy(60_000)
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        assertEquals(1, eng.state.value.count)
+        assertEquals(listOf(true), gw.videoCommands)
+
+        // 間隔待ち中は次の録画を開始しない
+        advanceTimeBy(119_000)
+        runCurrent()
+        assertEquals(listOf(true), gw.videoCommands)
+
+        // 120 秒経過で 2 本目を開始
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(true, true), gw.videoCommands)
+    }
+
+    @Test
+    fun videoIntervalStopDuringRecordingSendsVideoStop() = runTest {
+        val gw = FakeGateway()
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.VIDEO_INTERVAL, AutoCaptureParams(intervalSec = 60, clipSec = 60)))
+        runCurrent()
+        assertEquals(listOf(true), gw.videoCommands)
+
+        // 録画中の手動停止で 0x24（video=false）を送る
+        advanceTimeBy(10_000)
+        eng.stop()
+        assertEquals(listOf(true, false), gw.videoCommands)
+        assertEquals(AutoCapturePhase.IDLE, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.USER, eng.state.value.stopReason)
+    }
+
+    @Test
     fun videoIntervalEndsOnActionSyncAndVideoStopEvents() = runTest {
         val gw = FakeGateway(optimisticVideoState = true)
         gw.onVideoStart = {

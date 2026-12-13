@@ -174,7 +174,7 @@ class G5AdbReceiver : BroadcastReceiver() {
                     1_000L,
                 )
             }
-            // 自動撮影の検証: --es mode photo|video|infinite|stop / --ei interval 10 / --ei clip 15 / --ei total 0
+            // 自動撮影の検証: --es mode photo|video_interval|video|infinite|stop / --ei interval 10 / --ei clip 15 / --ei total 0
             "autocap" -> {
                 val mode = i.getStringExtra("mode").orEmpty()
                 val ac = dev.dpvr.g5.core.AutoCaptureController
@@ -186,6 +186,18 @@ class G5AdbReceiver : BroadcastReceiver() {
                             dev.dpvr.g5.core.AutoCaptureParams(intervalSec = i.getIntExtra("interval", 10)),
                         ),
                     )
+                    "video_interval" -> {
+                        val clip = i.getIntExtra("clip", 15)
+                        val interval = i.getIntExtra("interval", 10)
+                        val total = i.getIntExtra("total", 0)
+                        g5.commands.dangerous.recordLength(clip)
+                        G5Log.i(
+                            "ADB autocap video_interval=" + ac.start(
+                                dev.dpvr.g5.core.AutoCaptureMode.VIDEO_INTERVAL,
+                                dev.dpvr.g5.core.AutoCaptureParams(intervalSec = interval, clipSec = clip, totalSec = total),
+                            ),
+                        )
+                    }
                     "video" -> {
                         // 実機の UI 経路に合わせて録画長 0x02 を先に送る
                         val clip = i.getIntExtra("clip", 15)
