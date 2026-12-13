@@ -210,6 +210,11 @@ fun GalleryScreen(
     fun notify(@androidx.annotation.StringRes message: Int) {
         scope.launch { snackbar.showSnackbar(context.getString(message)) }
     }
+    // Gemini のエラーは理由が分からないと直せないので、サーバの説明を添えて長めに出す
+    fun notifyGemini(@androidx.annotation.StringRes title: Int, status: Int, serverMessage: String) {
+        val text = context.getString(title) + "（" + geminiErrorHint(context, status, serverMessage) + "）"
+        scope.launch { snackbar.showSnackbar(text, duration = SnackbarDuration.Long) }
+    }
     fun openTransform(item: LocalMedia) {
         if (item.kind != GlassFile.Kind.PHOTO || transforming) return
         preview = null
@@ -442,9 +447,9 @@ fun GalleryScreen(
                                 }
                             }
                             is GeminiImageResult.Error.QuotaExceeded -> {
-                                G5Log.i("GEMINI quota exceeded: HTTP ${result.httpStatus}")
+                                G5Log.i("GEMINI quota exceeded: HTTP ${result.httpStatus} ${result.message.take(500)}")
                                 transformTarget = null
-                                notify(R.string.style_transform_error_quota)
+                                notifyGemini(R.string.style_transform_error_quota, result.httpStatus, result.message)
                             }
                             is GeminiImageResult.Error.NoImageReturned -> {
                                 G5Log.i("GEMINI no image returned")
@@ -457,9 +462,9 @@ fun GalleryScreen(
                                 notify(R.string.style_transform_error_network)
                             }
                             is GeminiImageResult.Error.HttpError -> {
-                                G5Log.i("GEMINI http error: HTTP ${result.httpStatus}")
+                                G5Log.i("GEMINI http error: HTTP ${result.httpStatus} ${result.message.take(500)}")
                                 transformTarget = null
-                                notify(R.string.style_transform_error_failed)
+                                notifyGemini(R.string.style_transform_error_failed, result.httpStatus, result.message)
                             }
                             is GeminiImageResult.Error.ParseError,
                             is GeminiImageResult.Error.InvalidInput,
@@ -1025,4 +1030,16 @@ private fun mimeOf(media: LocalMedia): String = when (media.kind) {
     GlassFile.Kind.PHOTO -> if (media.file.extension.equals("png", true)) "image/png" else "image/jpeg"
     GlassFile.Kind.VIDEO -> "video/mp4"
     GlassFile.Kind.AUDIO -> if (media.file.extension.equals("mp3", true)) "audio/mpeg" else "audio/wav"
+}
+
+/** Gemini のエラー本文から利用者向けの短い理由を作る（無料枠の画像生成不可・キー不正など）。 */
+internal fun geminiErrorHint(context: android.content.Context, status: Int, message: String): String {
+    val m = message.lowercase()
+    return when {
+        "limit: 0" in m || "free_tier" in m || "free tier" in m -> context.getString(R.string.style_transform_hint_free_tier)
+        status == 400 && "api key" in m || status == 401 || status == 403 -> context.getString(R.string.style_transform_hint_key)
+        status == 404 || "not found" in m -> context.getString(R.string.style_transform_hint_model)
+        status == 429 -> context.getString(R.string.style_transform_hint_retry)
+        else -> "HTTP $status " + message.take(60)
+    }
 }

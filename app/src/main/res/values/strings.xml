@@ -496,6 +496,10 @@
     <string name="style_transform_error_no_image">変換画像なし</string>
     <string name="style_transform_error_network">通信失敗</string>
     <string name="style_transform_error_failed">変換失敗</string>
+    <string name="style_transform_hint_free_tier">無料枠は画像生成対象外。API キーのプロジェクトで課金設定が必要</string>
+    <string name="style_transform_hint_key">API キー不正または権限なし</string>
+    <string name="style_transform_hint_model">画像モデル名不正</string>
+    <string name="style_transform_hint_retry">短時間の上限。1 分後に再試行</string>
     <string name="style_preset_anime">アニメ</string>
     <string name="style_preset_watercolor">水彩</string>
     <string name="style_preset_oil_painting">油絵</string>
