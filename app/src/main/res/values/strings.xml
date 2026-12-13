@@ -611,4 +611,6 @@
     <string name="ai_openai_stt_model">文字起こしモデル</string>
     <string name="ai_openai_stt_hint">使えない接続先では端末の音声認識を使う</string>
     <string name="ai_openai_note">文字の会話と画像は全接続先で使えます。音声入力は文字起こし（使えなければ端末の音声認識）と端末の読み上げで動きます。ライブ（リアルタイム音声）は Hermes だけです。会話履歴はこの端末に保存します。</string>
+    <string name="record_length_until_stop">停止まで</string>
+    <string name="auto_capture_no_split">分割なし</string>
 </resources>

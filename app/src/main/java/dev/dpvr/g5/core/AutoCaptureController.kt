@@ -495,7 +495,8 @@ class AutoCaptureEngine(
             }
             waitUntilReady()
             if (!isSessionCurrent(token)) return
-            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+            // 残りが僅かなら次の 1 本を始めない（始めてすぐ止めると中身のないファイルができる。実機 2026-12-13）
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs - MIN_CLIP_REMAINING_MS) {
                 stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
                 return
             }
@@ -1099,6 +1100,8 @@ class AutoCaptureEngine(
         const val MIN_RECORDING_MS = 3_000L
         /** クリップの切れ目。グラスがファイルを閉じるのを待ってから次の 0x23 を送る。 */
         const val CLIP_GAP_MS = 1_500L
+        /** 合計時間の残りがこれ未満なら次のクリップを始めない。 */
+        const val MIN_CLIP_REMAINING_MS = 3_000L
         /** 録音停止（0x34 00）送信後に audio=false を待つ上限。 */
         const val AUDIO_STOP_TIMEOUT_MS = 10_000L
         /** 容量不足疑いとみなす短時間クリップの上限。 */
@@ -1122,7 +1125,14 @@ class AutoCaptureEngine(
  * [start] / [stop] / [state] を通じて操作・購読する。
  */
 object AutoCaptureController {
+    /**
+     * グラス録画 1 本の長さ（0x02）の既定＝最大。グラスのボタンやアプリのワンタップ録画は止めるまで続く。
+     * 動画の自動撮影中だけ 1 本の長さを書き、終わったらこの値へ戻す。
+     */
+    const val GLASS_MAX_RECORD_SEC = 0xFFFF
     private val lock = Any()
+    private var recordKeeperJob: Job? = null
+    @Volatile private var attachedContext: Context? = null
     private val _state = MutableStateFlow(AutoCaptureState())
     val state: StateFlow<AutoCaptureState> = _state.asStateFlow()
 
@@ -1136,11 +1146,13 @@ object AutoCaptureController {
         synchronized(lock) {
             if (attachedScope === scope && engine != null) return
             val appCtx = ctx.applicationContext
+            attachedContext = appCtx
             val client = G5.get(appCtx)
             val gateway = G5AutoCaptureGateway(appCtx, client, scope)
             val newEngine = AutoCaptureEngine(scope = scope, gateway = gateway)
             engine = newEngine
             attachedScope = scope
+            startRecordLengthKeeper(client, scope)
             scope.launch {
                 newEngine.state.collect {
                     _state.value = it
@@ -1169,6 +1181,29 @@ object AutoCaptureController {
             stopLocationTicker()
             releaseWakeLock()
             G5Log.i("AUTOCAP controller detached")
+        }
+    }
+
+    /** 今あるべき録画長。動画の自動撮影中は 1 本の長さ、それ以外は最大。 */
+    internal fun desiredRecordSec(state: AutoCaptureState): Int {
+        val video = state.mode == AutoCaptureMode.VIDEO_INTERVAL ||
+            state.mode == AutoCaptureMode.CONTINUOUS_VIDEO ||
+            state.mode == AutoCaptureMode.INFINITE_VIDEO
+        return if (state.isActive && video) state.params.clipSec.coerceIn(1, GLASS_MAX_RECORD_SEC) else GLASS_MAX_RECORD_SEC
+    }
+
+    /** 接続中はグラスの録画長を [desiredRecordSec] に合わせ続ける（接続直後・自動撮影の開始と終了）。 */
+    private fun startRecordLengthKeeper(client: G5Client, scope: CoroutineScope) {
+        recordKeeperJob?.cancel()
+        recordKeeperJob = scope.launch {
+            combine(client.connection, client.capabilities, _state) { conn, caps, st ->
+                Triple(conn == ConnectionState.READY, caps.recordSec, desiredRecordSec(st))
+            }.distinctUntilChanged().collect { (ready, current, desired) ->
+                if (ready && current != desired) {
+                    G5Log.i("AUTOCAP record length $current -> $desired")
+                    runCatching { client.commands.dangerous.recordLength(desired) }
+                }
+            }
         }
     }
 
@@ -1206,7 +1241,16 @@ object AutoCaptureController {
             detach(attachedScope ?: return false)
             return false
         }
-        val ok = eng.start(mode, params, onAccepted)
+        // 1 本目の 0x23 より前に録画長を書く（監視側は非同期なので間に合わない）
+        val client = attachedContext?.let { G5.get(it) }
+        val ok = eng.start(mode, params) {
+            val desired = desiredRecordSec(eng.state.value)
+            if (client != null && client.capabilities.value.recordSec != desired) {
+                G5Log.i("AUTOCAP record length (start) -> $desired")
+                client.commands.dangerous.recordLength(desired)
+            }
+            onAccepted()
+        }
         _state.value = eng.state.value
         return ok
     }

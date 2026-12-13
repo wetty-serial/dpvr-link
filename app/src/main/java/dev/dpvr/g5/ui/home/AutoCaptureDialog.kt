@@ -52,8 +52,9 @@ internal val AUTO_CAPTURE_INTERVAL_STEPS: List<Int> = listOf(
     10, 15, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800,
 )
 
-/** 間隔動画のクリップ長スライダー段階値（間隔と同じ）。 */
-internal val AUTO_CAPTURE_CLIP_STEPS: List<Int> = AUTO_CAPTURE_INTERVAL_STEPS
+/** 1 本の長さのスライダー段階値（間隔と同じ＋最後に「分割なし」＝グラスの最大）。 */
+internal val AUTO_CAPTURE_CLIP_STEPS: List<Int> =
+    AUTO_CAPTURE_INTERVAL_STEPS + dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC
 
 /** 無限録画の合計時間スライダー段階値（15/30/60/120/240 分 + 無制限=0）。 */
 internal val AUTO_CAPTURE_TOTAL_STEPS: List<Int> = listOf(
@@ -93,26 +94,6 @@ internal fun nearestStepIndex(steps: List<Int>, value: Int): Int {
     return bestIdx
 }
 
-/**
- * 動画系モードで 1 本の長さが現在の録画長（0x02）と違う場合に、設定すべき録画長（秒）を返す。
- *
- * 連続動画のクリップ長はグラス側の 0x02 で決まる（アプリは停止を待つだけ）。0x02 がクリップ長より
- * 長いままだと 1 本がクリップ長＋30 秒の打ち切りまで続き、選んだ長さにならない（実機 2026-12-12）。
- */
-internal fun requiredRecordLengthSec(
-    mode: AutoCaptureMode,
-    clipSec: Int,
-    currentRecordSec: Int?,
-): Int? = when (mode) {
-    AutoCaptureMode.VIDEO_INTERVAL,
-    AutoCaptureMode.CONTINUOUS_VIDEO,
-    AutoCaptureMode.INFINITE_VIDEO,
-    -> if (currentRecordSec != clipSec) clipSec else null
-    AutoCaptureMode.PHOTO_INTERVAL,
-    AutoCaptureMode.INFINITE_AUDIO,
-    -> null
-}
-
 /** 開始拒否時の snackbar 文言。 */
 internal fun autoCaptureRefusalMessage(context: Context, state: AutoCaptureState): String {
     val reasonRes = state.stopReason?.let(::autoCaptureStopReasonLabelRes)
@@ -132,11 +113,10 @@ internal fun AutoCaptureDialog(
     state: AutoCaptureState,
     initialMode: AutoCaptureMode,
     settings: Settings,
-    currentRecordSec: Int?,
     onDismiss: () -> Unit,
     onModeSelected: (AutoCaptureMode) -> Unit,
     onBatteryStopChange: (Int) -> Unit,
-    onStart: (mode: AutoCaptureMode, params: AutoCaptureParams, newRecordSec: Int?) -> Unit,
+    onStart: (mode: AutoCaptureMode, params: AutoCaptureParams) -> Unit,
     onStop: () -> Unit,
 ) {
     // 停止中は押したボタンのモードを選ぶ（前回のモードが残ると「録画」長押しで間隔写真が開く）
@@ -162,7 +142,6 @@ internal fun AutoCaptureDialog(
     var batteryStopIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, settings.autoCaptureMinBatteryPercent))
     }
-    var pendingRecordSec by remember { mutableStateOf<Int?>(null) }
 
     fun currentParams(): AutoCaptureParams = when (mode) {
         AutoCaptureMode.PHOTO_INTERVAL -> AutoCaptureParams(
@@ -191,76 +170,37 @@ internal fun AutoCaptureDialog(
         )
     }
 
-    val confirmSec = pendingRecordSec
-    if (confirmSec != null) {
-        RecordLengthConfirmDialog(
-            targetSec = confirmSec,
-            onDismiss = { pendingRecordSec = null },
-            onConfirm = {
-                pendingRecordSec = null
-                onStart(mode, currentParams(), confirmSec)
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        AutoCaptureDialogCard(
+            state = state,
+            selectedMode = mode,
+            photoIntervalIdx = photoIntervalIdx,
+            videoIntervalIdx = videoIntervalIdx,
+            videoClipIdx = videoClipIdx,
+            infiniteTotalIdx = infiniteTotalIdx,
+            audioSegmentIdx = audioSegmentIdx,
+            batteryStopIdx = batteryStopIdx,
+            onSelectMode = {
+                mode = it
+                onModeSelected(it)
             },
+            onPhotoIntervalChange = { photoIntervalIdx = it },
+            onVideoIntervalChange = { videoIntervalIdx = it },
+            onVideoClipChange = { videoClipIdx = it },
+            onInfiniteTotalChange = { infiniteTotalIdx = it },
+            onAudioSegmentChange = { audioSegmentIdx = it },
+            onBatteryStopChange = {
+                batteryStopIdx = it
+                onBatteryStopChange(AUTO_CAPTURE_BATTERY_STEPS[it])
+            },
+            onDismiss = onDismiss,
+            // 1 本の長さ（0x02）は AutoCaptureController が開始時に書き、終了時に最大へ戻す
+            onStartClick = { onStart(mode, currentParams()) },
+            onStopClick = onStop,
         )
-    } else {
-        BasicAlertDialog(onDismissRequest = onDismiss) {
-            AutoCaptureDialogCard(
-                state = state,
-                selectedMode = mode,
-                photoIntervalIdx = photoIntervalIdx,
-                videoIntervalIdx = videoIntervalIdx,
-                videoClipIdx = videoClipIdx,
-                infiniteTotalIdx = infiniteTotalIdx,
-                audioSegmentIdx = audioSegmentIdx,
-                batteryStopIdx = batteryStopIdx,
-                onSelectMode = {
-                    mode = it
-                    onModeSelected(it)
-                },
-                onPhotoIntervalChange = { photoIntervalIdx = it },
-                onVideoIntervalChange = { videoIntervalIdx = it },
-                onVideoClipChange = { videoClipIdx = it },
-                onInfiniteTotalChange = { infiniteTotalIdx = it },
-                onAudioSegmentChange = { audioSegmentIdx = it },
-                onBatteryStopChange = {
-                    batteryStopIdx = it
-                    onBatteryStopChange(AUTO_CAPTURE_BATTERY_STEPS[it])
-                },
-                onDismiss = onDismiss,
-                onStartClick = {
-                    val params = currentParams()
-                    val needRecordSec = requiredRecordLengthSec(mode, params.clipSec, currentRecordSec)
-                    if (needRecordSec != null) {
-                        pendingRecordSec = needRecordSec
-                    } else {
-                        onStart(mode, params, null)
-                    }
-                },
-                onStopClick = onStop,
-            )
-        }
     }
 }
 
-/** 録画長変更（0x02）の事前確認ダイアログ。 */
-@Composable
-private fun RecordLengthConfirmDialog(
-    targetSec: Int,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    val label = formatAutoCaptureDuration(targetSec)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_record_length)) },
-        text = { Text(stringResource(R.string.auto_capture_record_length_confirm, label)) },
-        confirmButton = {
-            Button(onClick = onConfirm) { Text(stringResource(R.string.live_start)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
 
 /**
  * 自動撮影ダイアログのカード本体（スクリーンショットテストと共有する純粋 UI）。
@@ -536,6 +476,7 @@ internal fun formatAutoCaptureBatteryPercent(percent: Int): String = when {
 @Composable
 internal fun formatAutoCaptureDuration(sec: Int, zeroAsUnlimited: Boolean = false): String = when {
     sec == 0 && zeroAsUnlimited -> stringResource(R.string.auto_capture_unlimited)
+    sec >= dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC -> stringResource(R.string.auto_capture_no_split)
     sec % 60 == 0 -> stringResource(R.string.settings_minutes, sec / 60)
     else -> stringResource(R.string.settings_seconds, sec)
 }

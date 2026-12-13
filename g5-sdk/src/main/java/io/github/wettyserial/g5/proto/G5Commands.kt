@@ -104,9 +104,9 @@ object G5Commands {
         byteArrayOf((t.year - 2000).toByte(), t.monthValue.toByte(), t.dayOfMonth.toByte(), t.hour.toByte(), t.minute.toByte(), t.second.toByte()),
     )
 
-    /** グラス録画 1 本の長さ（秒, 1〜3600）。 */
+    /** グラス録画 1 本の長さ（秒, 1〜65535。65535 まで受理・保持を実機で確認 2026-12-13）。 */
     internal fun recordLength(sec: Int): ByteArray {
-        require(sec in 1..3600)
+        require(sec in 1..0xFFFF)
         return G5Frame.encode(RECORD_LENGTH, byteArrayOf((sec shr 8).toByte(), (sec and 0xFF).toByte()))
     }
 

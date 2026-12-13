@@ -58,36 +58,12 @@ internal fun SwitchItem(
     )
 }
 
-/** グラス録画 1 本の長さ（0x02）。選ぶとすぐ送る。 */
-@Composable
-internal fun RecordLengthItem(sec: Int?, enabled: Boolean, onSelect: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    ListItem(
-        headlineContent = { Text(stringResource(R.string.settings_record_length)) },
-        supportingContent = { Text(stringResource(R.string.settings_record_length_hint)) },
-        trailingContent = {
-            Box {
-                TextButton(onClick = { open = true }, enabled = enabled) {
-                    Text(sec?.let { recordLengthLabel(it) } ?: stringResource(R.string.settings_value_none))
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    RECORD_LENGTHS.forEach { s ->
-                        DropdownMenuItem(
-                            text = { Text(recordLengthLabel(s)) },
-                            onClick = { open = false; onSelect(s) },
-                        )
-                    }
-                }
-            }
-        },
-    )
-}
-
-private val RECORD_LENGTHS = listOf(60, 180, 300, 600, 1800)
-
 @Composable
 internal fun recordLengthLabel(sec: Int): String =
-    if (sec % 60 == 0) {
+    if (sec >= dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC) {
+        // 既定の最大（止めるまで録る）
+        stringResource(R.string.record_length_until_stop)
+    } else if (sec % 60 == 0) {
         stringResource(R.string.settings_minutes, sec / 60)
     } else {
         stringResource(R.string.settings_seconds, sec)

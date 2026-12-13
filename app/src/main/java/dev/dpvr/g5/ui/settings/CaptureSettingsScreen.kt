@@ -42,16 +42,6 @@ fun CaptureSettingsScreen(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = Spacing.xl),
     ) {
-        if (caps.hasVideo) {
-            item {
-                RecordLengthItem(
-                    sec = caps.recordSec,
-                    enabled = connection == ConnectionState.READY,
-                    onSelect = { g5.commands.dangerous.recordLength(it) },
-                )
-                HorizontalDivider()
-            }
-        }
         item {
             BatteryStopItem(
                 percent = settings.autoCaptureMinBatteryPercent,

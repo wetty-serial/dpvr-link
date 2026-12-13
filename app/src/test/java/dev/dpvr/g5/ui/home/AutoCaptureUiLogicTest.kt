@@ -37,19 +37,20 @@ class AutoCaptureUiLogicTest {
     }
 
     @Test
-    fun requiredRecordLengthSec_setsClipLengthWheneverItDiffers() {
-        // 間隔動画・連続動画のクリップ長はグラス側の 0x02 で決まるので、短くするときも送る（実機 2026-12-12）
-        assertEquals(30, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 30, currentRecordSec = 60))
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 60, currentRecordSec = 60))
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.VIDEO_INTERVAL, clipSec = 180, currentRecordSec = null))
-        assertEquals(30, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 30, currentRecordSec = 60))
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 60, currentRecordSec = 60))
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = null))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.PHOTO_INTERVAL, clipSec = 180, currentRecordSec = 60))
-        assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.INFINITE_VIDEO, clipSec = 180, currentRecordSec = 60))
-        assertNull(requiredRecordLengthSec(AutoCaptureMode.INFINITE_AUDIO, clipSec = 180, currentRecordSec = 60))
+    fun desiredRecordSec_isClipOnlyWhileVideoAutoCaptureRuns() {
+        // 普段はグラスの最大（止めるまで録る）。動画の自動撮影中だけ 1 本の長さ
+        val max = dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC
+        val p = dev.dpvr.g5.core.AutoCaptureParams(clipSec = 180)
+        fun st(mode: AutoCaptureMode?, phase: dev.dpvr.g5.core.AutoCapturePhase) =
+            dev.dpvr.g5.core.AutoCaptureState(mode = mode, phase = phase, params = p)
+        val run = dev.dpvr.g5.core.AutoCapturePhase.RUNNING
+        val c = dev.dpvr.g5.core.AutoCaptureController
+        assertEquals(max, c.desiredRecordSec(dev.dpvr.g5.core.AutoCaptureState()))
+        assertEquals(180, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, run)))
+        assertEquals(180, c.desiredRecordSec(st(AutoCaptureMode.VIDEO_INTERVAL, run)))
+        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, dev.dpvr.g5.core.AutoCapturePhase.STOPPED)))
+        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.PHOTO_INTERVAL, run)))
+        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_AUDIO, run)))
     }
 
     @Test
