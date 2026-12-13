@@ -49,6 +49,9 @@ object AutoSync {
     /** 前回の自動同期を終えたときのグラスの件数と種別（同じなら取りに行かない） */
     private const val KEY_SYNCED_COUNT = "synced_count"
     private const val KEY_SYNCED_KINDS = "synced_kinds"
+    /** 前回の自動同期を終えた時刻（ms）。同件数でも 24 時間以上たてば一覧を取り直す。 */
+    private const val KEY_SYNCED_AT = "synced_at"
+    internal const val FORCE_FETCH_AFTER_MS = 24 * 60 * 60_000L
 
     private val lock = Any()
     @Volatile private var lastRunAt = 0L
@@ -154,15 +157,17 @@ object AutoSync {
             lastRunAt = now
             return
         }
-        // グラスの件数（0x40）が 0、または前回の自動同期を終えたときと同じなら Wi-Fi を立てない。
+        // グラスの件数（0x40）が 0、または前回完了と同件数・同種別で 24 時間未満なら Wi-Fi を立てない。
         // 手元の件数とは比べない（グラス再起動で番号が振り直され、名前で比べないと判断できない）
         g5.pollOnce()
         delay(2_500)
         val remote = g5.fileCount.value
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val synced = prefs.getInt(KEY_SYNCED_COUNT, -1)
+        val syncedKinds = prefs.getString(KEY_SYNCED_KINDS, "") ?: ""
+        val syncedAt = prefs.getLong(KEY_SYNCED_AT, 0L)
         val kindsKey = kinds.joinToString(",") { it.name }
-        if (remote == 0 || (remote == synced && prefs.getString(KEY_SYNCED_KINDS, "") == kindsKey)) {
+        if (!shouldFetchAutoSync(remote, synced, kindsKey, syncedKinds, now, syncedAt)) {
             log("skip $reason: nothing new remote=$remote synced=$synced")
             return
         }
@@ -185,7 +190,11 @@ object AutoSync {
             return
         }
         if (end is G5WifiClient.TransferState.Done) {
-            prefs.edit().putInt(KEY_SYNCED_COUNT, remote).putString(KEY_SYNCED_KINDS, kindsKey).apply()
+            prefs.edit()
+                .putInt(KEY_SYNCED_COUNT, remote)
+                .putString(KEY_SYNCED_KINDS, kindsKey)
+                .putLong(KEY_SYNCED_AT, System.currentTimeMillis())
+                .apply()
         }
         if (end is G5WifiClient.TransferState.Failed) notify(c, c.getString(R.string.auto_sync_failed, end.error.text(c)))
     }
@@ -209,4 +218,21 @@ object AutoSync {
             .build()
         runCatching { nm.notify(NOTIFY_ID, n) }
     }
+}
+
+/** 自動同期で一覧を取りに行く（Wi-Fi を立てる）べきか判定する。 */
+internal fun shouldFetchAutoSync(
+    remoteCount: Int,
+    syncedCount: Int,
+    kindsKey: String,
+    syncedKinds: String,
+    nowMs: Long,
+    syncedAtMs: Long,
+    staleAfterMs: Long = AutoSync.FORCE_FETCH_AFTER_MS,
+): Boolean {
+    if (remoteCount == 0) return false
+    if (remoteCount == syncedCount && kindsKey == syncedKinds) {
+        return nowMs - syncedAtMs >= staleAfterMs
+    }
+    return true
 }

@@ -31,18 +31,33 @@ class LiveStreamer(context: Context) {
     sealed interface State {
         data object Idle : State
         data object Connecting : State
+        data class Reconnecting(val attempt: Int, val max: Int) : State
         data class Live(val kbps: Int, val elapsedSec: Long) : State
         data class Failed(val reason: String) : State
     }
+
+    private class SessionConfig(
+        val protocol: StreamProtocol,
+        val url: String,
+        val hasAudio: Boolean,
+        val audioSampleRate: Int,
+        @Volatile var sps: ByteArray?,
+        @Volatile var pps: ByteArray?,
+    )
 
     private val app = context.applicationContext
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    private val lock = Any()
     @Volatile private var client: Client? = null
     private var ticker: Thread? = null
+    private var reconnectThread: Thread? = null
     @Volatile private var active = false
     @Volatile private var startedAt = 0L
+    @Volatile private var clientGen = 0L
+    @Volatile private var reconnectAttempt = 0
+    @Volatile private var sessionConfig: SessionConfig? = null
     /** 回転トランスコーダ経由: SPS/PPS が来るまで接続せず待つ URL。null なら接続済み。 */
     @Volatile private var pendingUrl: String? = null
 
@@ -70,57 +85,36 @@ class LiveStreamer(context: Context) {
             _state.value = State.Failed(app.getString(R.string.live_reason_no_network))
             return
         }
-        val checker = object : ConnectChecker {
-            override fun onConnectionStarted(url: String) {
-                if (active) _state.value = State.Connecting
+        val cfg = SessionConfig(
+            protocol = profile.protocol,
+            url = profile.endpoint(),
+            hasAudio = plan.audio,
+            audioSampleRate = audioSampleRate,
+            sps = sps?.copyOf(),
+            pps = pps?.copyOf(),
+        )
+        val c: Client
+        synchronized(lock) {
+            val gen = ++clientGen
+            c = createClient(profile.protocol, gen)
+            if (sps != null && pps != null) c.videoInfo(sps, pps)
+            if (plan.audio) {
+                c.audioInfo(audioSampleRate)
+            } else {
+                // 音声が無い配信で RootEncoder に偽の音声トラックを宣言させない
+                c.onlyVideo()
             }
-
-            override fun onConnectionSuccess() {
-                if (!active) return
-                startedAt = System.currentTimeMillis()
-                _state.value = State.Live(0, 0)
-                G5Log.i("STREAM live")
-            }
-
-            override fun onConnectionFailed(reason: String) {
-                if (!active) return
-                // ticker を止めずに Failed だけ立てると、失敗したまま「配信中」の帯域表示が回り続ける
-                fail(app.getString(R.string.live_reason_connection_failed))
-            }
-
-            override fun onDisconnect() {
-                G5Log.i("STREAM disconnect")
-                // stop() 経由（active=false）以外の切断は失敗として扱う
-                if (active) fail(app.getString(R.string.live_reason_connection_failed))
-            }
-
-            override fun onAuthError() {
-                if (active) fail(app.getString(R.string.live_reason_auth_failed))
-            }
-
-            override fun onAuthSuccess() {}
+            sessionConfig = cfg
+            client = c
+            reconnectAttempt = 0
+            active = true
+            _state.value = State.Connecting
+            if (!plan.immediate) pendingUrl = cfg.url
         }
-
-        val c: Client = when (profile.protocol) {
-            StreamProtocol.RTMP -> Rtmp(RtmpClient(checker))
-            StreamProtocol.RTSP -> Rtsp(RtspClient(checker))
-            StreamProtocol.SRT -> Srt(SrtClient(checker))
-        }
-        if (sps != null && pps != null) c.videoInfo(sps, pps)
-        if (plan.audio) {
-            c.audioInfo(audioSampleRate)
-        } else {
-            // 音声が無い配信で RootEncoder に偽の音声トラックを宣言させない
-            c.onlyVideo()
-        }
-        client = c
-        active = true
-        _state.value = State.Connecting
         if (plan.immediate) {
-            c.connect(profile.endpoint())
+            c.connect(cfg.url)
             startTicker()
         } else {
-            pendingUrl = profile.endpoint()
             G5Log.i("STREAM waiting for encoder sps/pps")
         }
     }
@@ -129,6 +123,10 @@ class LiveStreamer(context: Context) {
     fun setVideoInfo(sps: ByteArray, pps: ByteArray) {
         if (!active) return
         val c = client ?: return
+        sessionConfig?.let {
+            it.sps = sps.copyOf()
+            it.pps = pps.copyOf()
+        }
         val failure = runCatching { c.videoInfo(sps, pps) }.exceptionOrNull()
         if (failure != null) {
             G5Log.i("STREAM videoInfo ERR ${failure.javaClass.simpleName}")
@@ -145,25 +143,157 @@ class LiveStreamer(context: Context) {
     /** 接続前に諦める（トランスコーダの初期化失敗など）。 */
     fun fail(reason: String) {
         G5Log.i("STREAM fail $reason")
-        active = false
-        pendingUrl = null
-        ticker?.interrupt()
-        ticker = null
-        val c = client
-        client = null
-        runCatching { c?.disconnect() }
+        val oldClient = resetSession()
+        runCatching { oldClient?.disconnect() }
         _state.value = State.Failed(reason)
     }
 
     fun stop() {
+        val oldClient = resetSession()
+        runCatching { oldClient?.disconnect() }
+        _state.value = State.Idle
+    }
+
+    private fun resetSession(): Client? = synchronized(lock) {
         active = false
+        clientGen++
+        reconnectAttempt = 0
         pendingUrl = null
+        sessionConfig = null
+        reconnectThread?.interrupt()
+        reconnectThread = null
         ticker?.interrupt()
         ticker = null
-        val c = client
+        val old = client
         client = null
-        runCatching { c?.disconnect() }
-        _state.value = State.Idle
+        old
+    }
+
+    private fun createClient(protocol: StreamProtocol, gen: Long): Client {
+        val checker = object : ConnectChecker {
+            override fun onConnectionStarted(url: String) {
+                synchronized(lock) {
+                    if (!active || gen != clientGen) return
+                    // 再接続中は「再接続中 n/5」を維持する
+                    if (reconnectAttempt == 0) _state.value = State.Connecting
+                }
+            }
+
+            override fun onConnectionSuccess() {
+                synchronized(lock) {
+                    if (!active || gen != clientGen) return
+                    reconnectAttempt = 0
+                    startedAt = System.currentTimeMillis()
+                    _state.value = State.Live(0, 0)
+                }
+                G5Log.i("STREAM live")
+            }
+
+            override fun onConnectionFailed(reason: String) {
+                handleDisconnect(gen, "failed: $reason")
+            }
+
+            override fun onDisconnect() {
+                G5Log.i("STREAM disconnect")
+                handleDisconnect(gen, "disconnect")
+            }
+
+            override fun onAuthError() {
+                synchronized(lock) {
+                    if (!active || gen != clientGen) return
+                }
+                fail(app.getString(R.string.live_reason_auth_failed))
+            }
+
+            override fun onAuthSuccess() {}
+        }
+        return when (protocol) {
+            StreamProtocol.RTMP -> Rtmp(RtmpClient(checker))
+            StreamProtocol.RTSP -> Rtsp(RtspClient(checker))
+            StreamProtocol.SRT -> Srt(SrtClient(checker))
+        }
+    }
+
+    private fun handleDisconnect(gen: Long, cause: String) {
+        val oldClient: Client?
+        val nextAttempt: Int
+        val delayMs: Long
+        val waitGen: Long
+        synchronized(lock) {
+            // stop() 後や古いクライアントからの重複コールバックは無視する
+            if (!active || gen != clientGen) return
+            nextAttempt = reconnectAttempt + 1
+            val d = streamReconnectDelayMs(nextAttempt)
+            if (d == null) {
+                oldClient = null
+                delayMs = -1L
+                waitGen = -1L
+            } else {
+                reconnectAttempt = nextAttempt
+                clientGen++
+                waitGen = clientGen
+                oldClient = client
+                client = null
+                delayMs = d
+                _state.value = State.Reconnecting(nextAttempt, STREAM_RECONNECT_MAX)
+            }
+        }
+        if (delayMs < 0L) {
+            fail(app.getString(R.string.live_reason_connection_failed))
+            return
+        }
+        G5Log.i("STREAM reconnect $nextAttempt/$STREAM_RECONNECT_MAX in ${delayMs}ms ($cause)")
+        runCatching { oldClient?.disconnect() }
+        val t = Thread({
+            try {
+                Thread.sleep(delayMs)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            reconnect(waitGen)
+        }, "g5-stream-reconnect").apply {
+            isDaemon = true
+            setUncaughtExceptionHandler { _, e ->
+                G5Log.i("STREAM reconnect uncaught ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+        val shouldStart = synchronized(lock) {
+            if (active && clientGen == waitGen) {
+                reconnectThread = t
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldStart) t.start()
+    }
+
+    private fun reconnect(waitGen: Long) {
+        val cfg: SessionConfig
+        val newClient: Client
+        val newGen: Long
+        synchronized(lock) {
+            if (!active || clientGen != waitGen) return
+            cfg = sessionConfig ?: return
+            newGen = ++clientGen
+            newClient = createClient(cfg.protocol, newGen)
+            val sps = cfg.sps
+            val pps = cfg.pps
+            if (sps != null && pps != null) newClient.videoInfo(sps, pps)
+            if (cfg.hasAudio) {
+                newClient.audioInfo(cfg.audioSampleRate)
+            } else {
+                newClient.onlyVideo()
+            }
+            client = newClient
+            reconnectThread = null
+        }
+        G5Log.i("STREAM reconnecting $reconnectAttempt/$STREAM_RECONNECT_MAX")
+        runCatching { newClient.connect(cfg.url) }
+            .onFailure {
+                G5Log.i("STREAM reconnect ERR ${it.javaClass.simpleName}")
+                handleDisconnect(newGen, "connect-ex")
+            }
     }
 
     /** Annex-B の Access Unit。キーフレームは RTMP/RTSP/SRT のどれでも先頭に必要。 */
@@ -193,8 +323,9 @@ class LiveStreamer(context: Context) {
                 while (active) {
                     Thread.sleep(1000)
                     if (!active) break
-                    val c = client ?: break
+                    val c = client ?: continue
                     val sent = c.bytes()
+                    if (sent < last) last = 0L
                     val kbps = (((sent - last) * 8) / 1000).toInt().coerceAtLeast(0)
                     last = sent
                     // stop()/fail() が入れた値を上書きしないよう原子的に更新する
@@ -283,4 +414,23 @@ class LiveStreamer(context: Context) {
         override fun bytes(): Long = c.bytesSend
         override fun disconnect() = c.disconnect()
     }
+}
+
+internal const val STREAM_RECONNECT_MAX = 5
+private val STREAM_RECONNECT_DELAYS_MS = longArrayOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
+
+/** 配信の自動再接続を継続できるか（1..max なら true）。 */
+internal fun shouldReconnectStream(
+    nextAttempt: Int,
+    maxAttempts: Int = STREAM_RECONNECT_MAX,
+): Boolean = nextAttempt in 1..maxAttempts
+
+/** 配信の自動再接続までの待ち時間（ms）。2→4→8→16→30 秒、上限超過は null。 */
+internal fun streamReconnectDelayMs(
+    nextAttempt: Int,
+    maxAttempts: Int = STREAM_RECONNECT_MAX,
+): Long? {
+    if (!shouldReconnectStream(nextAttempt, maxAttempts)) return null
+    val idx = (nextAttempt - 1).coerceAtMost(STREAM_RECONNECT_DELAYS_MS.lastIndex)
+    return STREAM_RECONNECT_DELAYS_MS[idx]
 }

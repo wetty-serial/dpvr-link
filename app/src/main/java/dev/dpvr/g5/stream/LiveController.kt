@@ -125,7 +125,7 @@ class LiveController private constructor(private val context: Context) {
             settings.settings.map { it.liveRotation }.distinctUntilChanged().drop(1).collect {
                 val profile = currentProfile ?: return@collect
                 val st = streamer.state.value
-                if (st is LiveStreamer.State.Live || st is LiveStreamer.State.Connecting) {
+                if (st is LiveStreamer.State.Live || st is LiveStreamer.State.Connecting || st is LiveStreamer.State.Reconnecting) {
                     G5Log.i("LIVE rotation changed: restart stream")
                     val client = rtsp ?: return@collect
                     val playing = _preview.value as? G5RtspClient.State.Playing ?: return@collect
@@ -418,7 +418,7 @@ class LiveController private constructor(private val context: Context) {
 
     fun toggleStream() {
         val state = streamer.state.value
-        if (state is LiveStreamer.State.Live || state is LiveStreamer.State.Connecting) {
+        if (state is LiveStreamer.State.Live || state is LiveStreamer.State.Connecting || state is LiveStreamer.State.Reconnecting) {
             stopStream()
         } else {
             settings.settings.value.streamProfiles.firstOrNull()?.let { startStream(it) }
@@ -654,7 +654,7 @@ class LiveController private constructor(private val context: Context) {
     private fun recordingOrStreaming(): Boolean {
         if (recorder.state.value is LiveRecorder.State.Recording) return true
         val s = streamer.state.value
-        return s is LiveStreamer.State.Live || s is LiveStreamer.State.Connecting
+        return s is LiveStreamer.State.Live || s is LiveStreamer.State.Connecting || s is LiveStreamer.State.Reconnecting
     }
 
     companion object {

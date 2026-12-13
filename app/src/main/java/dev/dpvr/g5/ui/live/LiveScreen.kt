@@ -294,7 +294,9 @@ internal fun LiveScreenContent(
     // 回転後（縦撮りなら 3:4）の枠で出す
     val ratio = LiveRotation.displayRatio(playing?.width ?: 640, playing?.height ?: 480, state.rotation)
     val previewRunning = preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing
-    val streaming = state.stream is LiveStreamer.State.Live || state.stream is LiveStreamer.State.Connecting
+    val streaming = state.stream is LiveStreamer.State.Live ||
+        state.stream is LiveStreamer.State.Connecting ||
+        state.stream is LiveStreamer.State.Reconnecting
     val recording = state.record is LiveRecorder.State.Recording
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -720,6 +722,16 @@ private fun StreamCard(
                     CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
                     Text(
                         stringResource(R.string.live_state_connecting),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                is LiveStreamer.State.Reconnecting -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
+                    Text(
+                        stringResource(R.string.live_state_reconnecting, stream.attempt, stream.max),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

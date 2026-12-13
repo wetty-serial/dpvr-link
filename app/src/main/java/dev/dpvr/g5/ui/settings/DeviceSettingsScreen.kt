@@ -103,7 +103,9 @@ fun DeviceSettingsScreen(modifier: Modifier = Modifier) {
     val cameraStop = cameraStopPlan(
         connection = connection,
         recording = capture.video || liveRecording is LiveRecorder.State.Recording,
-        streaming = liveStream is LiveStreamer.State.Live || liveStream is LiveStreamer.State.Connecting,
+        streaming = liveStream is LiveStreamer.State.Live ||
+            liveStream is LiveStreamer.State.Connecting ||
+            liveStream is LiveStreamer.State.Reconnecting,
     )
     val permissionMessage = stringResource(R.string.setup_permission_grant)
     // 関連付け（CDM）は BLE 権限が要る。未付与のまま呼ぶと SecurityException で落ちるので先に要求する

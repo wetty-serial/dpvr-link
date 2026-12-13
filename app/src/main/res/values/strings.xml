@@ -58,6 +58,7 @@
     <string name="live_stream_state">配信状態</string>
     <string name="live_state_idle">停止</string>
     <string name="live_state_connecting">接続中</string>
+    <string name="live_state_reconnecting">再接続中 %1$d/%2$d</string>
     <string name="live_state_live">配信中</string>
     <string name="live_state_failed">失敗</string>
     <string name="live_value_none">—</string>

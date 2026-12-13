@@ -1205,6 +1205,7 @@ private class G5AutoCaptureGateway(
         preview is G5RtspClient.State.Connecting ||
             preview is G5RtspClient.State.Playing ||
             stream is LiveStreamer.State.Connecting ||
+            stream is LiveStreamer.State.Reconnecting ||
             stream is LiveStreamer.State.Live ||
             recording is LiveRecorder.State.Recording
 }
