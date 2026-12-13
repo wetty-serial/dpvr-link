@@ -146,6 +146,8 @@ class LiveController private constructor(private val context: Context) {
         }
         client.attachSurface(surface)
         client.onVideoAccessUnit = { au, key, pts ->
+            // 音ズレ補正の基準は変換前の到着時刻で取る
+            recorder.noteVideoArrival(pts)
             // 回転・鮮明化はトランスコーダ経由。使わない側は従来どおり素通し（ゼロコピー）
             transcoder?.submit(au, key, pts)
             if (!streamViaTranscoder) streamer.sendVideo(au, pts, key)

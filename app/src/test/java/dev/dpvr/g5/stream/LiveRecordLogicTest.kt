@@ -65,6 +65,18 @@ class LiveRecordLogicTest {
     }
 
     @Test
+    fun midStreamStartUsesPtsAndArrivalPerTrack() {
+        val clock = RecorderClock()
+        // 録画開始時点で映像は pts 30.0s が到着 100.0s、音声は pts 29.9s が到着 100.05s
+        clock.noteVideoArrival(100_000_000_000L, 30_000_000L)
+        clock.noteAudioArrival(100_050_000_000L, 29_900_000L)
+        // 音声は映像より 150ms 遅れて届く系列 → 同じ pts なら音声を 150ms 後ろに置く
+        assertEquals(150_000L, clock.avOffsetUs())
+        assertEquals(0L, clock.videoPts(30_000_000L, keyFrame = true))
+        assertEquals(50_000L, clock.audioPts(29_900_000L))
+    }
+
+    @Test
     fun withoutArrivalTimesAudioKeepsTheOldBehaviour() {
         val clock = RecorderClock()
         clock.videoPts(5_000, keyFrame = true)

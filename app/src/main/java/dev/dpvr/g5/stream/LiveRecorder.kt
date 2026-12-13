@@ -111,11 +111,18 @@ class LiveRecorder(context: Context) {
         }
     }
 
+    /** 受信口に映像 AU が届いた（変換の前）。音ズレ補正の基準にする。 */
+    fun noteVideoArrival(ptsUs: Long) {
+        synchronized(lock) {
+            if (muxer == null) return
+            clock.noteVideoArrival(SystemClock.elapsedRealtimeNanos(), ptsUs)
+        }
+    }
+
     /** Annex-B の Access Unit。最初のキーフレームまでは捨てる。 */
     fun video(data: ByteArray, keyFrame: Boolean, ptsUs: Long) {
         synchronized(lock) {
             val m = muxer ?: return
-            clock.noteVideoArrival(SystemClock.elapsedRealtimeNanos())
             val pts = clock.videoPts(ptsUs, keyFrame) ?: return
             if (!muxerStarted) {
                 runCatching { m.start() }.onFailure { fail(it); return }
@@ -133,7 +140,7 @@ class LiveRecorder(context: Context) {
     fun audio(data: ByteArray, ptsUs: Long) {
         synchronized(lock) {
             val m = muxer ?: return
-            clock.noteAudioArrival(SystemClock.elapsedRealtimeNanos())
+            clock.noteAudioArrival(SystemClock.elapsedRealtimeNanos(), ptsUs)
             if (!muxerStarted || audioTrack < 0) return
             val pts = clock.audioPts(ptsUs) ?: return
             runCatching {

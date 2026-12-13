@@ -16,20 +16,24 @@ import java.util.TimeZone
  */
 class RecorderClock {
     private var originUs: Long? = null
-    private var videoBaseArrivalNs: Long? = null
-    private var audioBaseArrivalNs: Long? = null
+    /** 各トラックの「到着時刻(µs) − pts(µs)」。途中から録り始めても pts を到着時刻の軸へ写せる。 */
+    private var videoArrivalMapUs: Long? = null
+    private var audioArrivalMapUs: Long? = null
 
     /** 映像が始まったか（この時点で muxer.start してよい）。 */
     val started: Boolean get() = originUs != null
 
-    /** 映像タイムラインの 0（最初の映像 AU）に届いた時刻。最初の 1 回だけ覚える。 */
-    fun noteVideoArrival(arrivalNs: Long) {
-        if (videoBaseArrivalNs == null) videoBaseArrivalNs = arrivalNs
+    /**
+     * 映像 AU（pts = [ptsUs]）が受信口に届いた時刻。最初の 1 回だけ覚える。
+     * 鮮明化（トランスコーダ経由）でも遅延の無い受信口で呼ぶこと（実機 2026-12-13: 変換遅延分だけ音が先行していた）。
+     */
+    fun noteVideoArrival(arrivalNs: Long, ptsUs: Long = 0L) {
+        if (videoArrivalMapUs == null) videoArrivalMapUs = arrivalNs / 1_000L - ptsUs
     }
 
-    /** 音声タイムラインの 0（最初の音声 AU）に届いた時刻。最初の 1 回だけ覚える。 */
-    fun noteAudioArrival(arrivalNs: Long) {
-        if (audioBaseArrivalNs == null) audioBaseArrivalNs = arrivalNs
+    /** 音声 AU（pts = [ptsUs]）が届いた時刻。最初の 1 回だけ覚える。 */
+    fun noteAudioArrival(arrivalNs: Long, ptsUs: Long = 0L) {
+        if (audioArrivalMapUs == null) audioArrivalMapUs = arrivalNs / 1_000L - ptsUs
     }
 
     /** リベース後の映像 pts。キーフレームが来るまでは null（捨てる）。 */
@@ -54,15 +58,15 @@ class RecorderClock {
      * 到着時刻が片方でも未記録なら補正しない（0）。
      */
     fun avOffsetUs(): Long {
-        val v = videoBaseArrivalNs ?: return 0L
-        val a = audioBaseArrivalNs ?: return 0L
-        return (a - v) / 1_000L
+        val v = videoArrivalMapUs ?: return 0L
+        val a = audioArrivalMapUs ?: return 0L
+        return a - v
     }
 
     fun reset() {
         originUs = null
-        videoBaseArrivalNs = null
-        audioBaseArrivalNs = null
+        videoArrivalMapUs = null
+        audioArrivalMapUs = null
     }
 }
 
