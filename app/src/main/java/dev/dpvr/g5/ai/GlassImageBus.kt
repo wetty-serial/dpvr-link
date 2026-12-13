@@ -1,7 +1,7 @@
 package dev.dpvr.g5.ai
 
 import dev.dpvr.g5.core.CaptureController
-import dev.dpvr.g5.core.G5Log
+import io.github.wettyserial.g5.G5Log
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
