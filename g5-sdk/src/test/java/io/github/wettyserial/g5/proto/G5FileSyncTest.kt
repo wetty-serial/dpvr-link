@@ -45,7 +45,7 @@ class G5FileSyncTest {
     @Test
     fun assemblesFileFromStartDataEnd() {
         sync.feed(start(total = 6) + data(0, byteArrayOf(1, 2, 3)) + data(3, byteArrayOf(4, 5, 6)) + end())
-        assertEquals(6, (files.single().second.size))
+        assertEquals(6, files.single().second.size)
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), files.single().second)
         assertEquals(2, files.single().first)
         assertTrue(complete.single())

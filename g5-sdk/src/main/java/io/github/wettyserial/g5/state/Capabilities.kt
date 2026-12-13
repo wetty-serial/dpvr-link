@@ -16,7 +16,7 @@ enum class DeviceSeries { S, SK, T, UNKNOWN }
  * 接続時に読んだ 0x55/0x64/0x48/0x40/0x45/0x71 の解析結果。
  * 応答が無かった項目は null / 空のまま。Capabilities はここから純粋に決まる。
  */
-data class CapabilitiesProbe(
+internal data class CapabilitiesProbe(
     val version: VersionInfo? = null,
     val project: ProjectInfo? = null,
     val switchIds: Set<Int> = emptySet(),
@@ -30,10 +30,10 @@ data class CapabilitiesProbe(
 )
 
 /** 0x55 応答: BT 版(3B) ISP 版(3B) HW(1B)。例 01 03 06 01 03 05 02 = BT 1.3.6 / ISP 1.3.5 / HW 2 */
-data class VersionInfo(val btVersion: String, val ispVersion: String, val hwVersion: Int)
+internal data class VersionInfo(val btVersion: String, val ispVersion: String, val hwVersion: Int)
 
 /** 0x64 応答: 先頭 4B 案件名 + 後半 4B 顧客名（NUL 終端の UTF-8） */
-data class ProjectInfo(val project: String, val customer: String)
+internal data class ProjectInfo(val project: String, val customer: String)
 
 /** 0x45 応答 9B: [撮影, 録音, 録画, 音量+, 音量-, 頷き, 首振り, 再生, 装着]（実機: 録音=byte1・録画=byte2 で文書と逆） */
 data class ActionState(
@@ -162,7 +162,7 @@ internal class SwitchCollector {
     private companion object {
         /** 0x48 の応答として届く項目 CMD（送信しない。0x06〜0x11 は SPEC §7 の推定）。 */
         val SWITCH_ITEM_CMDS = setOf(0x01, 0x02, 0x04, 0x06, 0x07, 0x08, 0x09, 0x10, 0x11, 0x61)
-        val SWITCH_PORTRAIT = 0x61
-        val SWITCH_RECORD_LENGTH = 0x02
+        const val SWITCH_PORTRAIT = 0x61
+        const val SWITCH_RECORD_LENGTH = 0x02
     }
 }

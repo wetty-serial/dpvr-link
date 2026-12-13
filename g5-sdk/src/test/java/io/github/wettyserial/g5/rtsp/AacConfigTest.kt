@@ -15,8 +15,9 @@ class AacConfigTest {
     }
 
     @Test
-    fun acceptsUpperCase() {
-        assertArrayEquals(byteArrayOf(0x14, 0x08), AacConfig.fromHex("1408".uppercase()))
+    fun acceptsUpperAndLowerCaseHex() {
+        assertArrayEquals(byteArrayOf(0x14, 0xAB.toByte()), AacConfig.fromHex("14AB"))
+        assertArrayEquals(byteArrayOf(0x14, 0xAB.toByte()), AacConfig.fromHex("14ab"))
     }
 
     @Test

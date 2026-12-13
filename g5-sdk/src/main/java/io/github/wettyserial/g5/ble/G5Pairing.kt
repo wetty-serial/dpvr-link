@@ -1,26 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.ble
 
-import io.github.wettyserial.g5.hasBluetoothScan
-
-import io.github.wettyserial.g5.hasBluetoothConnect
-
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.companion.AssociationInfo
+import android.companion.AssociationRequest
+import android.companion.BluetoothDeviceFilter
+import android.companion.CompanionDeviceManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.os.Handler
 import android.os.Looper
+import io.github.wettyserial.g5.hasBluetoothConnect
+import io.github.wettyserial.g5.hasBluetoothScan
+import java.util.regex.Pattern
 
 /** G5 のペアリングモードは BR/EDR inquiry にだけ出る(LE 広告なし)。クラシック探索→createBond。 */
 // Bluetooth API を呼ぶ入口ごとに hasBluetoothConnect()/hasBluetoothScan() を確認する。
 @SuppressLint("MissingPermission")
 internal object G5Pairing {
-    const val NAME_PREFIX = "DPVR"
+    private const val NAME_PREFIX = "DPVR"
     private val h = Handler(Looper.getMainLooper())
     private var registered = false
     @Volatile private var bonding = false
@@ -30,7 +35,7 @@ internal object G5Pairing {
     /** 関連付け・ボンド完了の通知（why = "associated" | "bonded"）。利用側はここで接続や常駐サービスを始める。 */
     @Volatile var onPaired: ((Context, String) -> Unit)? = null
 
-    fun adapter(ctx: Context): BluetoothAdapter? =
+    private fun adapter(ctx: Context): BluetoothAdapter? =
         (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     /** ボンド済み G5。権限が無ければ null（初回起動で bondedDevices を触るとクラッシュする）。 */
@@ -41,12 +46,12 @@ internal object G5Pairing {
         }.getOrNull()
     }
 
-    const val REQ_ASSOCIATE = 42
+    private const val REQ_ASSOCIATE = 42
 
-    private fun cdm(ctx: Context) = ctx.getSystemService(android.companion.CompanionDeviceManager::class.java)
+    private fun cdm(ctx: Context) = ctx.getSystemService(CompanionDeviceManager::class.java)
 
     /** CDM の G5 関連付け(無ければ null) */
-    fun association(ctx: Context): android.companion.AssociationInfo? = runCatching {
+    fun association(ctx: Context): AssociationInfo? = runCatching {
         cdm(ctx)?.myAssociations?.firstOrNull {
             it.displayName?.startsWith(NAME_PREFIX) == true ||
                 bonded(ctx)?.address.equals(it.deviceMacAddress?.toString(), true)
@@ -57,21 +62,21 @@ internal object G5Pairing {
      * CDM の関連付け(OS 標準の選択画面)。ボンド済み、またはペアリングモード(BR/EDR inquiry)の G5 が候補に出る。
      * 選ばれると onActivityResult(REQ_ASSOCIATE) に戻り、OS がボンドまで行う。
      */
-    fun associate(act: android.app.Activity) {
+    fun associate(act: Activity) {
         if (!hasBluetoothConnect(act) || !hasBluetoothScan(act)) {
             G5BleTransport.log("CDM skipped: 権限未付与")
             return
         }
-        val filter = android.companion.BluetoothDeviceFilter.Builder()
-            .setNamePattern(java.util.regex.Pattern.compile("^DPVR.*")).build()
-        val req = android.companion.AssociationRequest.Builder().addDeviceFilter(filter).setSingleDevice(true).build()
-        cdm(act)?.associate(req, act.mainExecutor, object : android.companion.CompanionDeviceManager.Callback() {
+        val filter = BluetoothDeviceFilter.Builder()
+            .setNamePattern(Pattern.compile("^DPVR.*")).build()
+        val req = AssociationRequest.Builder().addDeviceFilter(filter).setSingleDevice(true).build()
+        cdm(act)?.associate(req, act.mainExecutor, object : CompanionDeviceManager.Callback() {
             @Suppress("DEPRECATION") // ActivityResultContracts への移行は MainActivity 側の登録が要る
-            override fun onAssociationPending(s: android.content.IntentSender) {
+            override fun onAssociationPending(s: IntentSender) {
                 G5BleTransport.log("CDM pending"); act.startIntentSenderForResult(s, REQ_ASSOCIATE, null, 0, 0, 0)
             }
 
-            override fun onAssociationCreated(a: android.companion.AssociationInfo) {
+            override fun onAssociationCreated(a: AssociationInfo) {
                 G5BleTransport.log("CDM created id=${a.id} mac=${a.deviceMacAddress}")
                 onAssociated(act, a)
             }
@@ -81,7 +86,7 @@ internal object G5Pairing {
     }
 
     /** 関連付け後: 未ボンドなら createBond、存在監視を開始して常駐サービスを起こす */
-    fun onAssociated(ctx: Context, a: android.companion.AssociationInfo) {
+    fun onAssociated(ctx: Context, a: AssociationInfo) {
         if (!hasBluetoothConnect(ctx)) { G5BleTransport.log("CDM associated: 権限未付与"); return }
         val mac = a.deviceMacAddress?.toString()?.uppercase() ?: return
         val d = runCatching { adapter(ctx)?.getRemoteDevice(mac) }.getOrNull() ?: return
@@ -92,13 +97,7 @@ internal object G5Pairing {
         onPaired?.invoke(ctx.applicationContext, "associated")
     }
 
-    /** ボンド済みなら接続、無ければペアリングを始める */
-    fun connectOrPair(ctx: Context) {
-        val d = bonded(ctx)
-        if (d != null) G5BleTransport.connect(ctx, d) else start(ctx)
-    }
-
-    fun ensureReceiver(ctx: Context) {
+    private fun ensureReceiver(ctx: Context) {
         if (registered) return
         appCtx = ctx.applicationContext
         val f = IntentFilter().apply {

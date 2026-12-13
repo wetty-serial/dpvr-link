@@ -11,15 +11,17 @@ import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
+import android.net.wifi.p2p.WifiP2pDeviceList
 import android.net.wifi.p2p.WifiP2pManager
+import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import io.github.wettyserial.g5.ble.G5BleTransport
+import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.GlassRepository
 import io.github.wettyserial.g5.state.WifiTransportMode
-import io.github.wettyserial.g5.proto.G5Commands
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,7 +32,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
@@ -48,8 +53,9 @@ object G5WifiClient {
     const val HOST = "192.168.49.207"
     const val BASE = "http://$HOST/"
     const val AP_HOST = "192.168.1.254"
-    const val PHOTO_BASE = "${BASE}DCIM/100HUNTI/"
     const val RTSP_URL = "rtsp://$HOST/xxx.mov"
+    private val HTTP_CMD_REGEX = Regex("cmd=(\\d+)")
+    private val STATUS_REGEX = Regex("<Status>\\s*(-?\\d+)\\s*</Status>", RegexOption.IGNORE_CASE)
     private const val AP_PASSPHRASE = "12345678"
     private const val MAX_ROUNDS = 4
     /** これ以下で拒否されたら電池不足と表示する（実機は 13% 前後で拒否） */
@@ -97,7 +103,6 @@ object G5WifiClient {
         data object All : Request
         /** 自動同期。一覧のうち [kinds] だけを落とす */
         data class Kinds(val kinds: Set<GlassFile.Kind>) : Request
-        data class One(val file: GlassFile) : Request
         data class DeleteMany(val paths: List<String>) : Request
     }
 
@@ -135,9 +140,9 @@ object G5WifiClient {
     private var registered = false
     private var attempts = 0
     private var round = 0
-    private val h = android.os.Handler(Looper.getMainLooper())
+    private val h = Handler(Looper.getMainLooper())
     /** teardownLink で消えない遅延開始用 Handler */
-    private val startHandler = android.os.Handler(Looper.getMainLooper())
+    private val startHandler = Handler(Looper.getMainLooper())
     private var pendingStart: Runnable? = null
     @Volatile private var appRef: Context? = null
     private var lastPeer: String? = null
@@ -149,8 +154,6 @@ object G5WifiClient {
     @Volatile private var ending = false
     /** begin から teardown までの間だけ true。停止後の古い通知で勝手に再接続しないための番人。 */
     @Volatile private var sessionActive = false
-    /** 段階。RUNNING の間だけ lock / P2P / 遅延再接続を持つ（[WifiSessionPhase]）。 */
-    private var phase = WifiSessionPhase.IDLE
     /** 世代。停止後に遅延していた再接続が動き出さないようにする。 */
     @Volatile private var generation = 0
     private var prevOnFrame: ((Int, ByteArray) -> Unit)? = null
@@ -273,8 +276,7 @@ object G5WifiClient {
         val gen = generation
         h.postDelayed({
             if (gen != generation) return@postDelayed
-            mgr?.discoverPeers(ch, listener("rediscover"))
-            lastPeer?.let { connectTo(it) } ?: h.postDelayed(retry, CONNECT_TIMEOUT_MS)
+            rediscoverAndRetry()
         }, 1500)
     }
 
@@ -308,12 +310,6 @@ object G5WifiClient {
         enqueue(ctx, Mode.FILES, Request.Kinds(kinds))
         return true
     }
-
-    /** 1 件だけ取得。 */
-    fun fetchOne(ctx: Context, file: GlassFile) = enqueue(ctx, Mode.FILES, Request.One(file))
-
-    /** グラス側の単発削除（cmd=4003）。明示的に呼ばれたときだけ実行する。 */
-    fun deleteOnGlasses(ctx: Context, path: String) = deleteOnGlasses(ctx, listOf(path))
 
     /** グラス側の一括削除（cmd=4003 を 1 回の Wi-Fi セッションで順に送る）。 */
     fun deleteOnGlasses(ctx: Context, paths: List<String>) {
@@ -359,7 +355,6 @@ object G5WifiClient {
         unhook()
         generation++
         sessionActive = true
-        phase = phase.next(WifiSessionEvent.START)
         val c = ctx.applicationContext
         appRef = c
         mode = m; ssid = null; connecting = false; connected = false; attempts = 0; lastPeer = null
@@ -399,13 +394,8 @@ object G5WifiClient {
     }
 
     private fun command(): ByteArray {
-        val apMode = isAp()
-        return when {
-            mode == Mode.FILES && apMode -> G5Commands.wifiStart(G5Commands.MODE_AP)
-            mode == Mode.FILES -> G5Commands.wifiOpenP2p()
-            apMode -> G5Commands.liveStart(G5Commands.MODE_AP)
-            else -> G5Commands.liveStartP2p()
-        }
+        val param = if (isAp()) G5Commands.MODE_AP else G5Commands.MODE_P2P
+        return if (mode == Mode.FILES) G5Commands.wifiStart(param) else G5Commands.liveStart(param)
     }
 
     private fun hook() {
@@ -512,7 +502,6 @@ object G5WifiClient {
         runCatching {
             val m = c.getSystemService(WifiP2pManager::class.java)
             val channel = ch ?: m.initialize(c, Looper.getMainLooper(), null).also { ch = it }
-            ch = channel
             m.removeGroup(channel, listener("orphanRemoveGroup"))
         }
         clearSessionOpen(c)
@@ -685,7 +674,7 @@ object G5WifiClient {
     }
 
     /** SSID を名前に含む相手が居れば接続する。PEERS_CHANGED と SSID 受信の両方から呼ぶ。 */
-    private fun pickPeer(list: android.net.wifi.p2p.WifiP2pDeviceList) {
+    private fun pickPeer(list: WifiP2pDeviceList) {
         val s = ssid ?: return
         val d = list.deviceList.firstOrNull { it.deviceName?.contains(s) == true } ?: return
         if (connecting || connected || backoffPending || d.status == 0) return
@@ -775,7 +764,7 @@ object G5WifiClient {
         for (n in 1..20) {
             if (!isCurrent(gen) || !connected) { log("http wait cancelled"); return false }
             try {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress(HOST, 80), 1000) }
+                Socket().use { it.connect(InetSocketAddress(HOST, 80), 1000) }
                 log("http reachable"); return true
             } catch (_: Exception) {
                 try { Thread.sleep(500) } catch (_: InterruptedException) {
@@ -796,19 +785,19 @@ object G5WifiClient {
         val c = if (a != null) {
             a.connection(url)
         } else {
-            if (appRef == null) throw java.io.IOException("app context 未初期化")
+            if (appRef == null) throw IOException("app context 未初期化")
             URL(url).openConnection() as HttpURLConnection
         }
         c.setRequestProperty("Connection", "close")
         return c
     }
-    /** グラスの HTTP は応答を返さずに閉じることがある（実機で 3 回に 1 回ほど）ので 1 回だけ取り直す。 */
+
     /**
      * Wi-Fi 接続中にグラスの HTTP コマンドを 1 つ送る（例 `"cmd=3014"`、`"cmd=3001&par=1"`）。応答本文か null。
      * 書き換え・初期化・ファーム更新に当たる cmd（[FORBIDDEN_HTTP_CMDS]）は送らずに null を返す。
      */
     fun httpCommand(query: String): String? {
-        val cmd = Regex("cmd=(\\d+)").find(query)?.groupValues?.get(1)?.toIntOrNull()
+        val cmd = HTTP_CMD_REGEX.find(query)?.groupValues?.get(1)?.toIntOrNull()
         if (cmd == null || cmd in FORBIDDEN_HTTP_CMDS) { log("BLOCKED http q=$query"); return null }
         return get(base() + "?custom=1&" + query)
     }
@@ -816,6 +805,7 @@ object G5WifiClient {
     /** 送信不可の HTTP cmd: 3007/3010/3011/3013（設定・初期化系）、4004（全削除）、5001（ファーム書き込み）。 */
     val FORBIDDEN_HTTP_CMDS: Set<Int> = setOf(3007, 3010, 3011, 3013, 4004, 5001)
 
+    /** グラスの HTTP は応答を返さずに閉じることがある（実機で 3 回に 1 回ほど）ので 1 回だけ取り直す。 */
     internal fun get(url: String): String? = getOnce(url) ?: run {
         Thread.sleep(300)
         getOnce(url)
@@ -842,7 +832,7 @@ object G5WifiClient {
     }
 
     /** cmd=3015 の XML。通信できなければ null（空一覧と区別する）。 */
-    fun listFiles(): List<GlassFile>? {
+    private fun listFiles(): List<GlassFile>? {
         val c = appRef ?: return null
         val xml = get(base() + "?custom=1&cmd=3015") ?: return null
         runCatching { File(c.filesDir, "filelist.xml").writeText(xml) }
@@ -851,7 +841,6 @@ object G5WifiClient {
         return files
     }
 
-    /** グラス側の削除（cmd=4003）。 */
     /**
      * 取り込み済み（端末に同じサイズで保存済み）のファイルをグラスから消す（利用者決定 2026-12-13: 取り込んだら必ず削除）。
      * グラスの保存領域が満杯になると録画・録音が作られないため。失敗しても転送は続ける。
@@ -868,7 +857,7 @@ object G5WifiClient {
     private fun deleteRemoteChecked(path: String): Boolean {
         val url = base() + "?custom=1&cmd=4003&str=" + URLEncoder.encode(path, "UTF-8")
         val res = get(url) ?: return false
-        val status = Regex("<Status>\\s*(-?\\d+)\\s*</Status>", RegexOption.IGNORE_CASE).find(res)?.groupValues?.get(1)?.toIntOrNull()
+        val status = STATUS_REGEX.find(res)?.groupValues?.get(1)?.toIntOrNull()
         log("delete $path status=$status")
         return status == 0
     }
@@ -894,7 +883,6 @@ object G5WifiClient {
                 }
                 finish()
             }
-            is Request.One -> downloadFiles(listOf(r.file), gen)
             is Request.All, is Request.Kinds -> {
                 _transfer.value = TransferState.Listing
                 val files = listFiles()?.let { all ->
@@ -921,7 +909,7 @@ object G5WifiClient {
             if (base == null) { log("skip unsafe name ${f.name}"); continue }
             // 取り込み後にグラスから消すので、グラスは番号を振り直す（同じ名前の別ファイルが来る）。
             // 名前だけで「取り込み済み」とみなすと上書き・誤削除になる（実機 2026-12-13）
-            val local = localTarget(base, f.size)
+            val local = localTargetFor(base, f.size)
             if (f.size > 0 && local.length() == f.size) { ok++; deleteImported(f); continue }
             if (download(f, dir, local, i + 1, files.size, gen)) { ok++; deleteImported(f) }
         }
@@ -1036,12 +1024,6 @@ object G5WifiClient {
     private fun isCurrent(gen: Int): Boolean = gen == generation && !ending
 
     /** 取得先のファイル。ディレクトリ外へ出る名前は null（`<NAME>` 由来のパストラバーサル対策）。 */
-    /**
-     * 保存先。同じ名前で同じサイズのものがあれば同じファイル（取り込み済み）、
-     * 違うサイズの同名があれば `名前_2.拡張子` などへずらす（古い方を上書きしない）。
-     */
-    private fun localTarget(base: File, size: Long): File = localTargetFor(base, size)
-
     private fun safeLocal(dir: File, name: String): File? {
         val safe = safeFileName(name) ?: return null
         val f = File(dir, safe)
@@ -1085,7 +1067,6 @@ object G5WifiClient {
         unhook()
         // ③ lock は必ず解放する（保持していなければ何もしない）
         releaseLocks()
-        phase = phase.next(WifiSessionEvent.FINISH)
         sessionActive = false
         connected = false; connecting = false
     }
@@ -1106,7 +1087,6 @@ object G5WifiClient {
         GlassRepository.setWifiTransferActive(false)
         h.post {
             teardownLink()
-            phase = WifiSessionPhase.IDLE
             ending = false
             log("stopped")
         }
@@ -1136,8 +1116,6 @@ object G5WifiClient {
         if (isRunning()) _transfer.value = TransferState.Idle
         finish()
     }
-
-    fun dir(): File? = appRef?.let { downloadDir(it) }
 
     private fun base(): String = if (isAp()) "http://$AP_HOST/" else BASE
     private fun isAp(): Boolean = GlassRepository.capabilities.value.wifiMode == WifiTransportMode.AP

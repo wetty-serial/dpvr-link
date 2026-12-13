@@ -29,7 +29,7 @@ internal class G5FileSync(
         if (chunk.isNotEmpty()) buf.write(chunk)
         while (true) {
             val b = buf.toByteArray()
-            val start = indexOf(b, 0x52, 0x58, 0)
+            val start = indexOfHeader(b)
             if (start < 0) {
                 // ヘッダが通知境界で分断された: 末尾の 0x52 だけ残して次の通知と連結する
                 buf.reset()
@@ -110,8 +110,10 @@ internal class G5FileSync(
         ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
             ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
 
-    private fun indexOf(b: ByteArray, x: Int, y: Int, from: Int): Int {
-        for (i in from until b.size - 1) if (b[i].toInt() and 0xFF == x && b[i + 1].toInt() and 0xFF == y) return i
+    private fun indexOfHeader(b: ByteArray): Int {
+        for (i in 0 until b.size - 1) {
+            if (b[i].toInt() and 0xFF == 0x52 && b[i + 1].toInt() and 0xFF == 0x58) return i
+        }
         return -1
     }
 

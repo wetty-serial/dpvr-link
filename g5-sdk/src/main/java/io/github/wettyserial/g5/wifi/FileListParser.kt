@@ -62,9 +62,9 @@ object FileListParser {
     }
 
     private fun parseByIndex(xml: String): List<GlassFile> {
-        val names = findAll(xml, "NAME")
-        val sizes = findAll(xml, "SIZE")
-        val paths = findAll(xml, "FPATH")
+        val names = findAll(xml, NAME_IN_BLOCK)
+        val sizes = findAll(xml, SIZE_IN_BLOCK)
+        val paths = findAll(xml, PATH_IN_BLOCK)
         return names.mapIndexedNotNull { k, raw ->
             val name = safeFileName(unescape(raw)) ?: return@mapIndexedNotNull null
             GlassFile(
@@ -76,8 +76,8 @@ object FileListParser {
         }
     }
 
-    private fun findAll(xml: String, name: String): List<String> =
-        Regex("<$name>([^<]*)</$name>", RegexOption.IGNORE_CASE).findAll(xml).map { it.groupValues[1] }.toList()
+    private fun findAll(xml: String, regex: Regex): List<String> =
+        regex.findAll(xml).map { it.groupValues[1] }.toList()
 
     private fun fullPath(fpath: String, name: String): String = when {
         fpath.startsWith("/") -> fpath

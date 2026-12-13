@@ -164,7 +164,7 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
     /** RTSP のポート。URL に :port が無ければ 554（実機の既定）。 */
     private val port: Int = run {
         val authority = url.removePrefix("rtsp://").substringBefore('/')
-        Regex(":(\\d+)$").find(authority)?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_RTSP_PORT
+        PORT_SUFFIX.find(authority)?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_RTSP_PORT
     }
 
     private fun log(s: String) = G5BleTransport.log("RTSP $s")
@@ -239,8 +239,8 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
         }
     }
 
-    /** デバッグ（adb op=live）用: sec 秒受けて .h264 / JPEG を保存し、受けた AU 数を返す。 */
-    fun run(seconds: Int, snapEveryMs: Long = 2000): Int {
+    /** デバッグ（adb op=live）用: sec 秒受けて .h264 / timing.csv を保存し、受けた AU 数を返す。 */
+    fun run(seconds: Int): Int {
         if (outDir != null) {
             // PRIVATE で受けて捨てる。YUV_420_888 で読むと Qualcomm のデコーダが UBWC で出し、
             // acquireLatestImage が JNI abort でプロセスごと落ちる（実機 2026-12-07, c2.qti.avc.decoder）
@@ -293,8 +293,9 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
             ?: throw IllegalStateException("SDP に映像トラックなし")
         log("sdp len=${sdp.length} video=${video.encoding} audio=${audio?.encoding}")
 
-        sps = video.sprop?.let { Sprop.parse(it)?.first }
-        pps = video.sprop?.let { Sprop.parse(it)?.second }
+        val sprop = video.sprop?.let(Sprop::parse)
+        sps = sprop?.first
+        pps = sprop?.second
         spsSize = sps?.let { H264Sps.widthHeight(it) }
         hasAudio = audio != null
         if (audio != null) {
@@ -333,12 +334,12 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
     private fun parseSdp(sdp: String): Pair<Track, Track?>? {
         var video: Track? = null
         var audio: Track? = null
-        for (body in Regex("(?m)^m=").split(sdp).drop(1)) {
+        for (body in SDP_MEDIA.split(sdp).drop(1)) {
             val kind = body.substringBefore(' ').trim()
-            val control = Regex("(?m)^a=control:(\\S+)").find(body)?.groupValues?.get(1).orEmpty()
+            val control = SDP_CONTROL.find(body)?.groupValues?.get(1).orEmpty()
             // チャンネル付き rtpmap（例 MPEG4-GENERIC/16000/1）でもレートだけ拾えるようにする
-            val rtpmap = Regex("(?m)^a=rtpmap:\\d+ (\\S+)").find(body)?.groupValues?.get(1).orEmpty()
-            val fmtp = Regex("(?m)^a=fmtp:[^\\r\\n]*").find(body)?.value.orEmpty()
+            val rtpmap = SDP_RTPMAP.find(body)?.groupValues?.get(1).orEmpty()
+            val fmtp = SDP_FMTP.find(body)?.value.orEmpty()
             val encoding = rtpmap.substringBefore('/').trim()
             val rateText = rtpmap.substringAfter('/', "").substringBefore('/').trim()
             val clockRate = rateText.toIntOrNull() ?: 90_000
@@ -467,9 +468,9 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
             head.append(line).append('\n')
         }
         val status = head.lineSequence().first()
-        val len = Regex("(?im)^Content-Length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        Regex("(?im)^Session:\\s*([^;\\r\\n]+)").find(head)?.let { session = it.groupValues[1].trim() }
-        Regex("(?im)^Content-Base:\\s*(\\S+)").find(head)?.let { contentBase = it.groupValues[1].trim() }
+        val len = HDR_CONTENT_LENGTH.find(head)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        HDR_SESSION.find(head)?.let { session = it.groupValues[1].trim() }
+        HDR_CONTENT_BASE.find(head)?.let { contentBase = it.groupValues[1].trim() }
         val body = if (len > 0) ByteArray(len).also { input.readFully(it) }.toString(Charsets.UTF_8) else ""
         log("$method -> $status")
         if (!status.contains(" 200")) throw IllegalStateException("$method failed: $status")
@@ -648,11 +649,8 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
     private fun emitPlaying() {
         val w = width
         val h = height
-        val f = fps
-        val next = State.Playing(w, h, f, kbps, stalls)
-        if (_state.value == next) return
         if (w <= 0 && h <= 0) return
-        _state.value = next
+        _state.value = State.Playing(w, h, fps, kbps, stalls)
     }
 
     private fun releaseCodec() {
@@ -761,20 +759,27 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
         fun parse(value: String): Pair<ByteArray, ByteArray>? {
             val parts = value.split(',')
             if (parts.size < 2) return null
-            val s = parts[0].trim().takeIf { it.isNotEmpty() }?.let {
-                runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
-            } ?: return null
-            val p = parts[1].trim().takeIf { it.isNotEmpty() }?.let {
-                runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
-            } ?: return null
+            val s = decode(parts[0]) ?: return null
+            val p = decode(parts[1]) ?: return null
             return s to p
         }
+
+        private fun decode(part: String): ByteArray? =
+            part.trim().takeIf { it.isNotEmpty() }?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
     }
 
     private fun MediaFormat.getIntegerOrZero(key: String): Int =
         runCatching { if (containsKey(key)) getInteger(key) else 0 }.getOrDefault(0)
 
     private companion object {
+        val PORT_SUFFIX = Regex(":(\\d+)$")
+        val SDP_MEDIA = Regex("(?m)^m=")
+        val SDP_CONTROL = Regex("(?m)^a=control:(\\S+)")
+        val SDP_RTPMAP = Regex("(?m)^a=rtpmap:\\d+ (\\S+)")
+        val SDP_FMTP = Regex("(?m)^a=fmtp:[^\\r\\n]*")
+        val HDR_CONTENT_LENGTH = Regex("(?im)^Content-Length:\\s*(\\d+)")
+        val HDR_SESSION = Regex("(?im)^Session:\\s*([^;\\r\\n]+)")
+        val HDR_CONTENT_BASE = Regex("(?im)^Content-Base:\\s*(\\S+)")
         val SPROP = Regex("sprop-parameter-sets=([^;\\s]+)")
         val CONFIG = Regex("config=([0-9A-Fa-f]+)")
         val START_CODE = byteArrayOf(0, 0, 0, 1)

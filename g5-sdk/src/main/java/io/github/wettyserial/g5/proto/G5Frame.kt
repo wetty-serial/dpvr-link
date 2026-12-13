@@ -24,13 +24,11 @@ internal object G5Frame {
 
     fun encode(cmd: Int, data: ByteArray = ByteArray(0)): ByteArray {
         val len = data.size + 2
-        var crc = cmd and 0xFF
-        for (b in data) crc = (crc + (b.toInt() and 0xFF)) and 0xFF
         return byteArrayOf(
             HEAD0.toByte(), HEAD1.toByte(),
             (len shr 8).toByte(), len.toByte(),
-            cmd.toByte()
-        ) + data + byteArrayOf(crc.toByte())
+            cmd.toByte(),
+        ) + data + byteArrayOf(crc(cmd, data).toByte())
     }
 
     /** AC55/AB55 フレームを (cmd, data) に。ヘッダ・長さ・CRC が合わなければ null。 */
@@ -66,10 +64,14 @@ internal object G5Frame {
         val cmd = bytes[offset + 4].toInt() and 0xFF
         val dataLen = len - 2
         val data = if (dataLen > 0) bytes.copyOfRange(offset + 5, offset + 5 + dataLen) else ByteArray(0)
-        var crc = cmd
-        for (b in data) crc = (crc + (b.toInt() and 0xFF)) and 0xFF
-        if (crc != (bytes[offset + HEAD_LEN + len - 1].toInt() and 0xFF)) return null
+        if (crc(cmd, data) != (bytes[offset + HEAD_LEN + len - 1].toInt() and 0xFF)) return null
         return Frame(cmd, data)
+    }
+
+    private fun crc(cmd: Int, data: ByteArray): Int {
+        var sum = cmd and 0xFF
+        for (b in data) sum = (sum + (b.toInt() and 0xFF)) and 0xFF
+        return sum
     }
 
     fun hex(bytes: ByteArray?): String =

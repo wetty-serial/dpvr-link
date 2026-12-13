@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.ble
 
-import io.github.wettyserial.g5.hasBluetoothConnect
-
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -13,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import io.github.wettyserial.g5.hasBluetoothConnect
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.GlassRepository
 import kotlinx.coroutines.CoroutineScope
@@ -111,7 +110,7 @@ internal object G5Link {
  * 切断→再接続の待ち時間（2→5→15→30→60 秒、以降は 60 秒）。弱電界で 2 秒周期の接続嵐を起こさない。
  * グラスを起こし続けると BT SoC のスリープが阻害され発熱・放電の原因になる。
  */
-internal val RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
+private val RECONNECT_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 60_000L)
 
 internal fun reconnectDelayMs(attempt: Int): Long =
     RECONNECT_DELAYS_MS[attempt.coerceIn(0, RECONNECT_DELAYS_MS.lastIndex)]

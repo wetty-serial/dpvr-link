@@ -8,9 +8,6 @@ import io.github.wettyserial.g5.proto.VolumeTarget
  * 例 `0A 08 0F` は通知 10・メディア 8・通話 15。
  */
 data class VolumeState(val notification: Int, val media: Int, val call: Int) {
-    /** メディアだけを差し替えた値（ミュートの上書きに使う）。 */
-    fun withMedia(value: Int): VolumeState = copy(media = value.coerceIn(0, VolumeTarget.MEDIA.max))
-
     companion object {
         internal fun parse(data: ByteArray): VolumeState? {
             if (data.size < 3) return null

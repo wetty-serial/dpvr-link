@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.proto
 
+import java.time.LocalDateTime
+
 /**
  * 安全なコマンドのみ定義する。docs/SPEC.md §5 の禁止 CMD（設定変更・工場出荷・再起動・OTA）は
  * ここに置かない。G5CommandsSafetyTest が定数とソースの両方を検査する。
@@ -61,7 +63,7 @@ object G5Commands {
         0x46 -> "VOICE_DATA"
         0x97 -> "VOICE_START"
         0x99 -> "VOICE_END"
-        0x69 -> "VOLUME"
+        VOLUME -> "VOLUME"
         0x09, 0x0A -> "NOTIFY_CANDIDATE"
         else -> "UNKNOWN"
     }
@@ -73,7 +75,7 @@ object G5Commands {
     internal fun liveSupport(): ByteArray = G5Frame.encode(LIVE_SUPPORT)
 
     /** 状態を読むだけの問い合わせ (DATA 00) */
-    val QUERY_SAFE = setOf(FILE_COUNT_QUERY, ACTION_SYNC_QUERY, SWITCH_QUERY, VOICE_CMD_QUERY, 0x69)
+    val QUERY_SAFE = setOf(FILE_COUNT_QUERY, ACTION_SYNC_QUERY, SWITCH_QUERY, VOICE_CMD_QUERY, VOLUME)
     internal fun query(cmd: Int): ByteArray { require(cmd in QUERY_SAFE); return G5Frame.encode(cmd, byteArrayOf(0x00)) }
 
     /** 操作系: 撮影。0x30 撮影のみ / 0x31 撮影+HD 画像を aa15 で送信（PDF 準拠） */
@@ -92,14 +94,10 @@ object G5Commands {
     /** 操作系: ライブ開始(0x67)。0x30 AP / 0x31 P2P。応答 0x25 で SSID */
     internal fun liveStart(mode: Int): ByteArray = G5Frame.encode(LIVE, byteArrayOf(modeByte(mode)))
 
-    internal fun wifiOpenP2p(): ByteArray = wifiStart(MODE_P2P)
-    internal fun liveStartP2p(): ByteArray = liveStart(MODE_P2P)
-
-    /** 操作系: DL 完了(0x44)。30 00=ファイル数リセット+ISP 断 / 30 01=ファイル数そのまま+ISP 断 / 31 n=n 件減らす */
     internal fun reboot(): ByteArray = G5Frame.encode(REBOOT, byteArrayOf(0x00))
 
     /** スマホの現在時刻をグラスへ（写真・動画のファイル日時をそろえる）。 */
-    internal fun timeSync(t: java.time.LocalDateTime): ByteArray = G5Frame.encode(
+    internal fun timeSync(t: LocalDateTime): ByteArray = G5Frame.encode(
         TIME_SYNC,
         byteArrayOf((t.year - 2000).toByte(), t.monthValue.toByte(), t.dayOfMonth.toByte(), t.hour.toByte(), t.minute.toByte(), t.second.toByte()),
     )
@@ -110,6 +108,7 @@ object G5Commands {
         return G5Frame.encode(RECORD_LENGTH, byteArrayOf((sec shr 8).toByte(), (sec and 0xFF).toByte()))
     }
 
+    /** 操作系: DL 完了(0x44)。30 00=ファイル数リセット+ISP 断 / 30 01=ファイル数そのまま+ISP 断 / 31 n=n 件減らす */
     internal fun downloadDone(a: Int, b: Int) = G5Frame.encode(DOWNLOAD_DONE, byteArrayOf(a.toByte(), b.toByte()))
 
     /** 操作系: 音量設定（0x70）。通知・通話は 0〜15、メディアだけ 0〜16。 */

@@ -135,8 +135,6 @@ class RtpVideoDepacketizerTest {
 
         val withExt = ByteArray(12 + 8) { 0 }
         withExt[0] = (0x80 or 0x10).toByte()
-        withExt[12] = 0
-        withExt[13] = 0
         withExt[12] = 0xBE.toByte()
         withExt[13] = 0xDE.toByte()
         withExt[14] = 0

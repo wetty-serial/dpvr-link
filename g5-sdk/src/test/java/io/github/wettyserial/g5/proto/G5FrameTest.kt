@@ -102,7 +102,6 @@ class G5FrameTest {
         assertEquals(expected, encoded.last().toInt() and 0xFF)
     }
 
-
     @Test
     fun framesCompareByContent() {
         assertEquals(Frame(0x45, byteArrayOf(1, 2, 3)), Frame(0x45, byteArrayOf(1, 2, 3)))

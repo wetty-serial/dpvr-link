@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDateTime
 
 enum class ConnectionState { DISCONNECTED, CONNECTING, READY }
 enum class WearState { UNKNOWN, NOT_WORN, WORN }
@@ -62,7 +63,7 @@ private fun batteryDigit(b: Byte, max: Int): Int? {
 /**
  * アプリ唯一の状態ストア。接続/電池/装着/撮影状態/ファイル数/能力を StateFlow で持つ。
  * READY ごとに §2.3 の読取シーケンスを実行して Capabilities を決め、"CAPS <caps>" を G5App に 1 行出す。
- * 前面画面は startPolling()/stopPolling() を呼び、0x45/0x40 を 3 秒周期で同期する。
+ * 前面画面は startPolling()/stopPolling() を呼び、0x45/0x40 を 10 秒周期で同期する。
  */
 internal object GlassRepository {
     /** 待機中の定期同期。公式アプリは待機時送信ゼロのため、長めの 10 秒にする */
@@ -117,7 +118,7 @@ internal object GlassRepository {
         scope.launch { G5BleTransport.link.collect { onLink(it) } }
     }
 
-    /** 画面が前面の間 0x45/0x40 を 3 秒周期で問い合わせる（アプリ全体が前面のときだけ）。 */
+    /** 画面が前面の間 0x45/0x40 を 10 秒周期で問い合わせる（アプリ全体が前面のときだけ）。 */
     fun startPolling() {
         synchronized(lock) {
             pollUsers++
@@ -166,7 +167,7 @@ internal object GlassRepository {
     }
 
     /** 撮影コマンド送信の 1 秒後に 1 回だけ状態を読む。 */
-    fun pollAfterCapture() {
+    private fun pollAfterCapture() {
         scope.launch {
             delay(CAPTURE_POLL_MS)
             pollOnce()
@@ -183,14 +184,13 @@ internal object GlassRepository {
     /** グラス本体の音量を設定する（0x70）。値は対象ごとの上限に丸める。 */
     fun setVolume(target: VolumeTarget, value: Int) {
         if (_connection.value != ConnectionState.READY) return
-        G5BleTransport.send(G5Commands.volumeSet(target, value.coerceIn(0, target.max)))
+        val clamped = value.coerceIn(0, target.max)
+        G5BleTransport.send(G5Commands.volumeSet(target, clamped))
         _volume.update { current ->
             when (target) {
-                VolumeTarget.NOTIFY -> current?.copy(notification = value.coerceIn(0, target.max))
-                    ?: VolumeState(value.coerceIn(0, target.max), 0, 0)
-                VolumeTarget.MEDIA -> current?.withMedia(value) ?: VolumeState(0, value.coerceIn(0, target.max), 0)
-                VolumeTarget.CALL -> current?.copy(call = value.coerceIn(0, target.max))
-                    ?: VolumeState(0, 0, value.coerceIn(0, target.max))
+                VolumeTarget.NOTIFY -> current?.copy(notification = clamped) ?: VolumeState(clamped, 0, 0)
+                VolumeTarget.MEDIA -> current?.copy(media = clamped) ?: VolumeState(0, clamped, 0)
+                VolumeTarget.CALL -> current?.copy(call = clamped) ?: VolumeState(0, 0, clamped)
             }
         }
     }
@@ -271,7 +271,7 @@ internal object GlassRepository {
         probe = builder
         try {
             // グラスの時計は再起動で 2025/12/01 に戻る（実機 2026-12-08）。写真・動画の日時のため毎回合わせる
-            G5BleTransport.send(G5Commands.timeSync(java.time.LocalDateTime.now()))
+            G5BleTransport.send(G5Commands.timeSync(LocalDateTime.now()))
             for (cmd in PROBE_ORDER) {
                 if (cmd == G5Commands.SWITCH_QUERY) {
                     // 0x48 の応答は 0x48 ではなく項目ごとの CMD（0x01…0x61）で連続して届く。

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package io.github.wettyserial.g5.ble
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import io.github.wettyserial.g5.G5Log
@@ -33,8 +31,8 @@ private fun u(s: String) = UUID.fromString("0000$s-0000-1000-8000-00805f9b34fb")
 // 権限の有無は hasBluetoothConnect()/hasBluetoothScan() で入口ごとに確認する。
 @SuppressLint("MissingPermission")
 internal object G5BleTransport {
-    val SVC = u("aa12"); val WR = u("aa13"); val N_CMD = u("aa14"); val N_IMG = u("aa15")
-    val BATT_SVC = u("180f"); val BATT_LVL = u("2a19"); private val CCCD = u("2902")
+    private val SVC = u("aa12"); private val WR = u("aa13"); private val N_CMD = u("aa14"); private val N_IMG = u("aa15")
+    private val BATT_SVC = u("180f"); private val BATT_LVL = u("2a19"); private val CCCD = u("2902")
 
     /** 復号済みフレーム (cmd, data) の受け口 */
     @Volatile var onFrame: ((Int, ByteArray) -> Unit)? = null
@@ -42,7 +40,6 @@ internal object G5BleTransport {
     /** 複数の観測者（入力割当・入力プローブ）用。onFrame の後に呼ぶだけで挙動は変えない */
     private val frameListeners = CopyOnWriteArrayList<(Int, ByteArray) -> Unit>()
     fun addFrameListener(l: (Int, ByteArray) -> Unit) { frameListeners.add(l) }
-    fun removeFrameListener(l: (Int, ByteArray) -> Unit) { frameListeners.remove(l) }
     /** aa14 で受けた全フレーム。複数購読可（連結フレームは decodeAll で展開） */
     private val _frames = MutableSharedFlow<Frame>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val frames: SharedFlow<Frame> = _frames.asSharedFlow()
@@ -58,7 +55,7 @@ internal object G5BleTransport {
 
     private val h = Handler(Looper.getMainLooper())
     @Volatile private var gatt: BluetoothGatt? = null
-    @Volatile var ready = false; private set
+    @Volatile private var ready = false
     private val ops = ArrayDeque<(BluetoothGatt) -> Unit>()
     private var busy = false
     /** 現在の接続優先度（READY 時 LOW_POWER、aa15 転送中だけ HIGH） */
@@ -108,19 +105,17 @@ internal object G5BleTransport {
 
     /** main スレッドでだけ呼ぶ。状態を捨てて GATT を閉じる。 */
     private fun resetOnMain(g: BluetoothGatt?) {
-        run {
-            ready = false
-            busy = false
-            ops.clear()
-            priorityTask?.let { h.removeCallbacks(it) }
-            priorityTask = null
-            cancelHandshakeTimeout()
-            h.removeCallbacksAndMessages(null) // op タイムアウト・書込待ちを捨てる
-            priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
-            _link.value = LinkState.DISCONNECTED
-            runCatching { g?.close() }
-            if (gatt === g) gatt = null
-        }
+        ready = false
+        busy = false
+        ops.clear()
+        priorityTask?.let { h.removeCallbacks(it) }
+        priorityTask = null
+        cancelHandshakeTimeout()
+        h.removeCallbacksAndMessages(null) // op タイムアウト・書込待ちを捨てる
+        priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+        _link.value = LinkState.DISCONNECTED
+        runCatching { g?.close() }
+        if (gatt === g) gatt = null
     }
 
     fun send(frame: ByteArray) {
