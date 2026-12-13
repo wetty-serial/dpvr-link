@@ -119,5 +119,6 @@ g5.wifi.fetchAll(context)
 - `g5-sdk/`: Apache-2.0（[g5-sdk/LICENSE](g5-sdk/LICENSE)）。自分のアプリに組み込んでもライセンスを縛らない。
 - それ以外（DPVR Link アプリなど）: GPL-3.0-or-later（[LICENSE](LICENSE)）。録画の手振れ補正に GPL 版の ffmpeg-kit（vid.stab）を使うため、ビルドした APK も GPL の条件で配布する。
 
-使用ライブラリ: RootEncoder / OkHttp / Coil / stream-webrtc-android / AndroidX / Media3（Apache-2.0）、ffmpeg-kit-min-gpl（GPL-3.0）。
+使用ライブラリ: RootEncoder / OkHttp / Coil / stream-webrtc-android / AndroidX / Media3（Apache-2.0）、ffmpeg-kit-min-gpl（GPL-3.0）、NanoHTTPD（BSD-3-Clause）、ONNX Runtime（MIT）。
+写真の向き判定モデル [deep-image-orientation-detection](https://huggingface.co/DuarteBarbosa/deep-image-orientation-detection)（Duarte Barbosa, MIT）はリポジトリと APK に含めず、アプリが初回に Hugging Face から取得する。
 アプリ内の「設定 → 情報」にも一覧を表示する。

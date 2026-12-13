@@ -262,6 +262,8 @@
         <item>Media3 Apache-2.0</item>
         <item>ffmpeg-kit (FFmpeg, vid.stab) GPL-3.0</item>
         <item>NanoHTTPD BSD-3-Clause</item>
+        <item>ONNX Runtime MIT</item>
+        <item>deep-image-orientation-detection (Duarte Barbosa) MIT</item>
     </string-array>
     <!-- GPTライブ（T8・§4.2-4 / §7.5） -->
     <string name="ai_live_state_idle">待機</string>
