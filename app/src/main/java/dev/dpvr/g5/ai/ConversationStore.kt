@@ -133,9 +133,9 @@ class ConversationStore(
     private val scope: CoroutineScope,
     events: SharedFlow<HermesEvent> = ws.events,
     private val glassImage: suspend () -> ByteArray?,
-) {
+) : ChatBackend {
     private val _state = MutableStateFlow(ChatSessionState())
-    val state: StateFlow<ChatSessionState> = _state.asStateFlow()
+    override val state: StateFlow<ChatSessionState> = _state.asStateFlow()
 
     private val lock = Any()
     private val nextId = AtomicLong(0)
@@ -169,7 +169,7 @@ class ConversationStore(
     // ── セッション ──────────────────────────────────────────────────────────────────────────
 
     /** 新規セッションをサーバーに作る。 */
-    suspend fun newSession() {
+    override suspend fun newSession() {
         cancelTurn()
         _state.value = ChatSessionState()
         when (val result = ws.sessionCreate()) {
@@ -179,7 +179,7 @@ class ConversationStore(
     }
 
     /** 永続 ID（履歴の行）から会話を再開する。 */
-    suspend fun resume(storedId: String, title: String = "") {
+    override suspend fun resume(storedId: String, title: String) {
         if (storedId.isBlank()) return
         cancelTurn()
         when (val result = ws.sessionResume(storedId)) {
@@ -286,7 +286,7 @@ class ConversationStore(
     // ── 送信 ────────────────────────────────────────────────────────────────────────────────
 
     /** テキスト送信。応答は [state] のメッセージ列へ逐次入る。 */
-    suspend fun sendText(text: String) {
+    override suspend fun sendText(text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
         val images = appendUser(body)
@@ -294,7 +294,7 @@ class ConversationStore(
     }
 
     /** 連鎖音声ターンの本文送信（[VoiceChat] 用）。戻り値は最終本文、失敗時は null。 */
-    suspend fun submitVoice(text: String, onDelta: (String) -> Unit): String? {
+    override suspend fun submitVoice(text: String, onDelta: (String) -> Unit): String? {
         val body = text.trim()
         if (body.isEmpty()) return null
         val images = appendUser(body)
@@ -325,7 +325,7 @@ class ConversationStore(
      * 取消（[clearPendingImage]）を効かせるため、ここではサーバーへ送らない（P1-03）。
      * `image.attach_bytes` は送信直前の [runTurn] でだけ送る。
      */
-    suspend fun attachGlassImage(): Boolean {
+    override suspend fun attachGlassImage(): Boolean {
         ensureRuntime() ?: return false
         val jpeg = glassImage() ?: run {
             setError("glass image unavailable")
@@ -336,7 +336,7 @@ class ConversationStore(
     }
 
     /** ギャラリー等で選択したローカル JPEG 列を次ターンへの添付待ちへ追加する。 */
-    fun attachLocalImages(images: List<ByteArray>) {
+    override fun attachLocalImages(images: List<ByteArray>) {
         val valid = images.filter { it.isNotEmpty() }
         if (valid.isEmpty()) return
         _state.update { s ->
@@ -349,7 +349,7 @@ class ConversationStore(
     }
 
     /** 添付待ち画像の指定位置を 1 枚取り除く。 */
-    fun removePendingImageAt(index: Int) {
+    override fun removePendingImageAt(index: Int) {
         _state.update { s ->
             val current = s.allPendingImages
             if (index !in current.indices) return@update s
@@ -362,12 +362,12 @@ class ConversationStore(
     }
 
     /** 添付待ち画像をすべて破棄する（AI 画面の添付取消）。 */
-    fun clearPendingImage() {
+    override fun clearPendingImage() {
         _state.update { it.copy(pendingImage = null, extraPendingImages = emptyList()) }
     }
 
     /** `GET /api/sessions`（履歴シート用）。失敗は null。 */
-    suspend fun loadHistory(): List<HermesSession>? = when (val result = rest.listSessions()) {
+    override suspend fun loadHistory(): List<HermesSession>? = when (val result = rest.listSessions()) {
         is HermesResult.Ok -> result.value.sessions
         is HermesResult.Err -> {
             setError(result.error.message)
@@ -376,11 +376,11 @@ class ConversationStore(
     }
 
     /** 表示済みのエラーを消す（Snackbar を出した後）。 */
-    fun clearError() {
+    override fun clearError() {
         _state.update { it.copy(error = null) }
     }
 
-    fun cancelTurn() {
+    override fun cancelTurn() {
         var pending: CompletableDeferred<String>? = null
         synchronized(lock) {
             pending = turn
@@ -394,7 +394,7 @@ class ConversationStore(
         _state.update { it.copy(messages = it.messages.stopStreaming(), streaming = false) }
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         eventsJob?.cancel()
         eventsJob = null

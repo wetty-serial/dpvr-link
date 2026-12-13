@@ -154,9 +154,9 @@ fun AppScaffold(
     val fab = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     var hermesSendTargets by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     // 能力判定前(UNKNOWN)は全タブ、カメラ無しと判定できたらライブ/ギャラリーを隠す（§2.3）
-    // AI タブは上級者向け機能が ON のときだけ出す
+    // AI タブは常に出す（OpenAI 互換 API は誰でも使える。Hermes 方式だけが上級者向け）
     val tabs = Tab.entries.filter {
-        it == Tab.Home || (it == Tab.Ai && advanced) || caps.hasCamera || caps.series == DeviceSeries.UNKNOWN
+        it == Tab.Home || it == Tab.Ai || caps.hasCamera || caps.series == DeviceSeries.UNKNOWN
     }
     val isTab = tabs.any { it.route == route }
     val isSettings = SettingsRoutes.isSettings(route)
@@ -167,7 +167,7 @@ fun AppScaffold(
     // 消費後に startDestination が変わって NavHost が再構築されないよう初回値を固定する
     val startRoute = remember {
         initialRoute?.takeIf { it.isNotBlank() }
-            ?: if (pendingAction == AppShortcut.AI && advanced) Tab.Ai.route else Tab.Home.route
+            ?: if (pendingAction == AppShortcut.AI) Tab.Ai.route else Tab.Home.route
     }
     val title = if (isSettings) {
         stringResource(SettingsRoutes.title(route))
@@ -184,7 +184,7 @@ fun AppScaffold(
     LaunchedEffect(pendingAction) {
         val action = pendingAction ?: return@LaunchedEffect
         onConsumePendingAction()
-        if (action == AppShortcut.AI && advanced && nav.currentDestination?.route != Tab.Ai.route) {
+        if (action == AppShortcut.AI && nav.currentDestination?.route != Tab.Ai.route) {
             nav.navigateTab(Tab.Ai)
         }
     }

@@ -134,6 +134,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
     val captions by viewModel.captions.collectAsStateWithLifecycle()
     val muted by viewModel.muted.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
+    val hermes by viewModel.hermes.collectAsStateWithLifecycle()
     var showProfiles by rememberSaveable { mutableStateOf(false) }
 
     val clipboard = LocalClipboardManager.current
@@ -219,6 +220,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
             captions = captions,
             muted = muted,
             profile = profile,
+            hermes = hermes,
         ),
         draft = draft,
         actions = AiActions(
@@ -291,6 +293,8 @@ internal data class AiUiState(
     val muted: Boolean = false,
     /** 会話相手のプロファイル名（空 = 既定）。 */
     val profile: String = "",
+    /** Hermes 方式か。false（OpenAI 互換）ではライブ・プロファイル切替・ID コピーを出さない。 */
+    val hermes: Boolean = true,
     val extraPendingImages: List<ByteArray> = emptyList(),
 ) {
     /** 添付待ちの全画像。 */
@@ -340,6 +344,7 @@ internal fun AiScreenContent(
             onHistory = actions.onHistory,
             onCopyId = actions.onCopyId,
             onToggleMode = actions.onToggleMode,
+            hermes = state.hermes,
         )
         if (!state.configured) {
             UnconfiguredState(onOpenSettings = actions.onOpenSettings)
@@ -389,6 +394,7 @@ private fun SessionHeader(
     onHistory: () -> Unit,
     onCopyId: () -> Unit,
     onToggleMode: () -> Unit,
+    hermes: Boolean,
 ) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
@@ -401,7 +407,7 @@ private fun SessionHeader(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(enabled = enabled, onClick = onPickProfile),
+                    .clickable(enabled = enabled && hermes, onClick = onPickProfile),
             ) {
                 Text(
                     text = title.ifBlank { stringResource(R.string.ai_title_default) },
@@ -417,12 +423,14 @@ private fun SessionHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(
-                        Icons.Filled.ArrowDropDown,
-                        contentDescription = stringResource(R.string.ai_profile_pick),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (hermes) {
+                        Icon(
+                            Icons.Filled.ArrowDropDown,
+                            contentDescription = stringResource(R.string.ai_profile_pick),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
             IconButton(onClick = onHistory, enabled = enabled) {
@@ -431,7 +439,7 @@ private fun SessionHeader(
             IconButton(onClick = onNew, enabled = enabled) {
                 Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.ai_action_new))
             }
-            Box {
+            if (hermes) Box {
                 IconButton(onClick = { menu = true }, enabled = enabled) {
                     Icon(Icons.Filled.MoreVert, contentDescription = null)
                 }
@@ -445,7 +453,7 @@ private fun SessionHeader(
             }
         }
         // §3 U10-②: 音声入力 ⇔ ライブの切替（設定へ永続化）。今のモードが常に見える分割ボタンにする
-        SingleChoiceSegmentedButtonRow(
+        if (hermes) SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
         ) {
             val modes = listOf(AiMode.CHAINED, AiMode.LIVE)

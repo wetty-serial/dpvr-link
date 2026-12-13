@@ -91,10 +91,10 @@ internal data class AiSettingsActions(
     val onAiMode: (AiMode) -> Unit = {},
 )
 
-/** AI: Hermes 接続先・トークン・認証方式・プロファイル・音声モード・接続テスト。 */
+/** Hermes 方式の設定: 接続先・トークン・認証方式・プロファイル・音声モード・接続テスト。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiSettingsScreen(modifier: Modifier = Modifier) {
+internal fun HermesSettingsSection(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val repository = remember { SettingsRepository.get(context) }
     val settings by repository.settings.collectAsStateWithLifecycle()

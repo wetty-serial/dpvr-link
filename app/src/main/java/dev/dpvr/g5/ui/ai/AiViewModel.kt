@@ -39,8 +39,16 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
     val muted: StateFlow<Boolean> = AiRuntime.muted
 
     /** 会話相手のプロファイル名（空 = Hermes の既定プロファイル）。 */
-    val profile: StateFlow<String> = repository.settings.map { it.hermesProfile }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.settings.value.hermesProfile)
+    /** 会話相手の表示名（Hermes はプロファイル、OpenAI 互換はモデル名）。 */
+    val profile: StateFlow<String> = repository.settings.map(::partnerLabel)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, partnerLabel(repository.settings.value))
+
+    /** Hermes 方式か（ライブ・プロファイル切替・ID コピーは Hermes だけ）。 */
+    val hermes: StateFlow<Boolean> = repository.settings.map { it.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.settings.value.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES)
+
+    private fun partnerLabel(s: dev.dpvr.g5.core.Settings): String =
+        if (s.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES) s.hermesProfile else s.openAiModel
 
     init {
         // 常駐サービスが未起動でも画面から使えるようにする（二重起動は無害）

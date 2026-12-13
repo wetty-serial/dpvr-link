@@ -2,6 +2,7 @@ package dev.dpvr.g5.ai
 
 import android.content.Context
 import dev.dpvr.g5.core.AiMode
+import dev.dpvr.g5.core.AiProvider
 import dev.dpvr.g5.core.AuthMode
 import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.Settings
@@ -71,13 +72,21 @@ object AiRuntime {
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
-    private class Runtime(
+    /** Hermes のときだけある部品（ライブ・プロファイル・ギャラリー一括送信が使う）。 */
+    private class HermesParts(
         val config: HermesConfig,
         val rest: HermesClient,
         val ws: HermesWsClient,
         val store: ConversationStore,
+    )
+
+    private class Runtime(
+        /** 会話の相手（Hermes または OpenAI 互換）。 */
+        val store: ChatBackend,
+        val hermes: HermesParts?,
         val voice: VoiceTurn,
         val player: MediaAudioPlayer,
+        val release: () -> Unit = {},
     )
 
     /** 常駐サービス起動時（および AI 画面の初期化時）。2 回目以降は何もしない。 */
@@ -107,12 +116,18 @@ object AiRuntime {
     }
 
     private fun onSettings(settings: Settings) {
-        _aiMode.value = settings.aiMode
+        // ライブは Hermes だけ。OpenAI 互換では常に音声入力（連鎖）
+        _aiMode.value = if (settings.effectiveAiProvider == AiProvider.HERMES) settings.aiMode else AiMode.CHAINED
         val key = listOf(
             settings.hermesBaseUrl,
             settings.hermesToken,
             settings.authMode.name,
             settings.hermesProfile,
+            settings.effectiveAiProvider.name,
+            settings.openAiBaseUrl,
+            settings.openAiKey,
+            settings.openAiModel,
+            settings.openAiSttModel,
         ).joinToString("|")
         if (key == lastConfigKey) return
         lastConfigKey = key
@@ -122,29 +137,62 @@ object AiRuntime {
     private fun rebuild(settings: Settings) {
         disposeRuntime()
         val context = appContext ?: return
-        if (settings.hermesBaseUrl.isBlank()) {
-            _configured.value = false
-            return
-        }
-        val config = HermesConfig(
-            baseUrl = settings.hermesBaseUrl,
-            token = settings.hermesToken,
-            authMode = if (settings.authMode == AuthMode.BEARER) HermesAuthMode.BEARER else HermesAuthMode.SESSION_TOKEN,
-            profile = settings.hermesProfile.takeIf { it.isNotBlank() },
-        )
-        val rest = HermesClient(config)
-        val ws = HermesWsClient(config)
-        val store = ConversationStore(rest, ws, scope) { captureGlassJpeg() }
         val player = MediaAudioPlayer(context)
-        val voice = VoiceTurn(
-            scope = scope,
-            capture = ScoVoiceCapture(context),
-            transcriber = HermesTranscriber(rest),
-            chat = HermesVoiceChat(store),
-            synthesizer = HermesSynthesizer(rest),
-            player = player,
-        )
-        runtime = Runtime(config, rest, ws, store, voice, player)
+        val built: Runtime = when (settings.effectiveAiProvider) {
+            AiProvider.HERMES -> {
+                if (settings.hermesBaseUrl.isBlank()) {
+                    _configured.value = false
+                    return
+                }
+                val config = HermesConfig(
+                    baseUrl = settings.hermesBaseUrl,
+                    token = settings.hermesToken,
+                    authMode = if (settings.authMode == AuthMode.BEARER) HermesAuthMode.BEARER else HermesAuthMode.SESSION_TOKEN,
+                    profile = settings.hermesProfile.takeIf { it.isNotBlank() },
+                )
+                val rest = HermesClient(config)
+                val ws = HermesWsClient(config)
+                val store = ConversationStore(rest, ws, scope) { captureGlassJpeg() }
+                val voice = VoiceTurn(
+                    scope = scope,
+                    capture = ScoVoiceCapture(context),
+                    transcriber = HermesTranscriber(rest),
+                    chat = HermesVoiceChat(store),
+                    synthesizer = HermesSynthesizer(rest),
+                    player = player,
+                )
+                Runtime(store, HermesParts(config, rest, ws, store), voice, player)
+            }
+            AiProvider.OPENAI -> {
+                if (settings.openAiBaseUrl.isBlank() || settings.openAiModel.isBlank()) {
+                    _configured.value = false
+                    return
+                }
+                val client = OpenAiClient(
+                    OpenAiConfig(
+                        baseUrl = settings.openAiBaseUrl,
+                        apiKey = settings.openAiKey,
+                        model = settings.openAiModel,
+                        sttModel = settings.openAiSttModel,
+                    ),
+                )
+                val store = OpenAiChatStore(client, java.io.File(context.filesDir, "ai-chats"), scope) { captureGlassJpeg() }
+                // 音声認識は API の文字起こし → 失敗したら端末の音声認識。読み上げは端末の TTS
+                val synthesizer = AndroidSynthesizer(context)
+                val voice = VoiceTurn(
+                    scope = scope,
+                    capture = ScoVoiceCapture(context),
+                    transcriber = OpenAiTranscriber(client, AndroidTranscriber(context)),
+                    chat = BackendVoiceChat(store),
+                    synthesizer = synthesizer,
+                    player = player,
+                )
+                Runtime(store, null, voice, player, release = { synthesizer.shutdown() })
+            }
+        }
+        val store = built.store
+        val voice = built.voice
+        runtime = built
         if (queuedLocalImages.isNotEmpty()) {
             store.attachLocalImages(queuedLocalImages)
             queuedLocalImages = emptyList()
@@ -170,6 +218,7 @@ object AiRuntime {
         runtime?.voice?.cancel()
         runtime?.player?.stop()
         runtime?.store?.close()
+        runtime?.release?.invoke()
         runtime = null
         _chat.value = ChatSessionState()
         _voice.value = VoiceTurnState.Idle
@@ -272,7 +321,7 @@ object AiRuntime {
     suspend fun history(): List<HermesSession>? = runtime?.store?.loadHistory()
 
     /** 会話相手に選べるプロファイル一覧（`GET /api/profiles`）。未設定・失敗は null。 */
-    suspend fun profiles(): List<HermesProfile>? = runtime?.rest?.testConnection()?.valueOrNull()
+    suspend fun profiles(): List<HermesProfile>? = runtime?.hermes?.rest?.testConnection()?.valueOrNull()
 
     /**
      * ギャラリーの選択ファイルを新規セッションへ一括送信し、成功時は AI 画面の現在会話へ切り替える。
@@ -288,7 +337,7 @@ object AiRuntime {
         start(context)
         val normalizedProfile = profile?.takeIf { it.isNotBlank() }
         val title = instruction.trim().take(40)
-        val current = runtime
+        val current = runtime?.hermes
         val sameEndpoint = current != null &&
             current.config.baseUrl == config.baseUrl &&
             current.config.token == config.token &&
@@ -327,7 +376,9 @@ object AiRuntime {
             if (outcome is BatchSendOutcome.Success) {
                 val storedId = outcome.snapshot.storedSessionId.ifBlank { outcome.snapshot.sessionId }
                 if (storedId.isNotBlank()) {
-                    withStore { it.resumeWithProfile(storedId, title = title, profile = normalizedProfile) }
+                    runtime?.hermes?.store?.let { hermesStore ->
+                        scope.launch { runCatching { hermesStore.resumeWithProfile(storedId, title = title, profile = normalizedProfile) } }
+                    }
                 }
             }
             outcome
@@ -356,7 +407,8 @@ object AiRuntime {
 
     /** ライブ開始の実体。すべて Main（[scope]）上で直列に走る（P1-01）。 */
     private fun startLive() {
-        val current = runtime ?: return
+        // ライブ（リアルタイム音声）は Hermes の GPT-Live だけ
+        val current = runtime?.hermes ?: return
         val context = appContext ?: return
         if (liveVoice?.isActive == true) return
         stopLiveCollectors()
@@ -416,7 +468,7 @@ object AiRuntime {
         return GlassImageBus.awaitJpeg()
     }
 
-    private fun withStore(block: suspend (ConversationStore) -> Unit) {
+    private fun withStore(block: suspend (ChatBackend) -> Unit) {
         val store = runtime?.store ?: return
         scope.launch {
             try {

@@ -109,13 +109,17 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
         assignedActionCount(settings.actionMap),
     )
     val detailSummary = stringResource(R.string.settings_summary_detail, settings.streamProfiles.size)
-    val aiSummary = stringResource(
-        R.string.settings_summary_join,
-        urlHost(settings.hermesBaseUrl).ifBlank { none },
+    val aiSummary = if (settings.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES) {
         stringResource(
-            if (settings.aiMode == AiMode.LIVE) R.string.settings_ai_mode_live else R.string.settings_ai_mode_chained,
-        ),
-    )
+            R.string.settings_summary_join,
+            urlHost(settings.hermesBaseUrl).ifBlank { none },
+            stringResource(
+                if (settings.aiMode == AiMode.LIVE) R.string.settings_ai_mode_live else R.string.settings_ai_mode_chained,
+            ),
+        )
+    } else {
+        settings.openAiModel.ifBlank { none }
+    }
     val mcpSummary = stringResource(
         if (settings.mcpEnabled) R.string.settings_mcp_on else R.string.settings_mcp_off,
     )
@@ -156,6 +160,7 @@ internal fun SettingsContent(
         SettingsEntry(R.string.settings_section_sync_save, SettingsRoutes.SYNC, Icons.Outlined.Sync, summaries.sync),
         SettingsEntry(R.string.settings_section_capture, SettingsRoutes.CAPTURE, Icons.Outlined.CameraAlt, summaries.capture),
         SettingsEntry(R.string.settings_section_actions, SettingsRoutes.ACTIONS, Icons.Outlined.TouchApp, summaries.actions),
+        SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
     )
     val management = listOf(
         SettingsEntry(R.string.settings_section_detail, SettingsRoutes.DETAIL, Icons.Outlined.Settings, summaries.detail),
@@ -163,7 +168,6 @@ internal fun SettingsContent(
     )
     val advanced = if (summaries.advanced) {
         listOf(
-            SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
             SettingsEntry(R.string.settings_section_mcp, SettingsRoutes.MCP, Icons.Outlined.Hub, summaries.mcp),
             SettingsEntry(R.string.settings_input_test, SettingsRoutes.INPUT_TEST, Icons.Outlined.Keyboard, ""),
             SettingsEntry(

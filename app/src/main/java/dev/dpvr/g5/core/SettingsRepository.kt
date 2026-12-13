@@ -36,6 +36,12 @@ data class Settings(
     val authMode: AuthMode = AuthMode.SESSION_TOKEN,
     val hermesProfile: String = "",
     val aiMode: AiMode = AiMode.CHAINED,
+    /** AI の接続先。既定は OpenAI 互換 API。Hermes は上級者向け（既に Hermes を設定済みなら移行で HERMES）。 */
+    val aiProvider: AiProvider = AiProvider.OPENAI,
+    val openAiBaseUrl: String = "",
+    val openAiKey: String = "",
+    val openAiModel: String = "",
+    val openAiSttModel: String = "whisper-1",
     val streamProfiles: List<StreamProfile> = emptyList(),
     val actionMap: Map<String, GlassAction> = emptyMap(),
     /** ライブ映像の回転（時計回り、0/90/180/270）。未設定は null（機種の縦横撮影設定から決める）。 */
@@ -86,7 +92,11 @@ data class Settings(
     val firstRunDone: Boolean = false,
     /** 初回セットアップを途中まで進めた（ホームのバナーから再開）。 */
     val firstRunStarted: Boolean = false,
-)
+) {
+    /** 実際に使う AI の接続先。Hermes は上級者向けスイッチが ON のときだけ。 */
+    val effectiveAiProvider: AiProvider
+        get() = if (advancedEnabled) aiProvider else AiProvider.OPENAI
+}
 
 /**
  * 設定の単一ストア（DataStore Preferences）。トークンと配信キーは平文で置かず
@@ -116,6 +126,16 @@ class SettingsRepository private constructor(context: Context) {
     suspend fun setHermesProfile(profile: String) = store.edit { it[Keys.HERMES_PROFILE] = profile }
 
     suspend fun setAiMode(mode: AiMode) = store.edit { it[Keys.AI_MODE] = mode.name }
+
+    suspend fun setAiProvider(p: AiProvider) = store.edit { it[Keys.AI_PROVIDER] = p.name }
+
+    /** OpenAI 互換 API の接続先。キーは CryptoStore で暗号化して保存する。 */
+    suspend fun setOpenAi(baseUrl: String, key: String, model: String, sttModel: String) = store.edit {
+        it[Keys.OPENAI_URL] = baseUrl
+        it[Keys.OPENAI_KEY] = if (key.isEmpty()) "" else CryptoStore.encrypt(key)
+        it[Keys.OPENAI_MODEL] = model
+        it[Keys.OPENAI_STT_MODEL] = sttModel
+    }
 
     suspend fun setStreamProfiles(profiles: List<StreamProfile>) = store.edit {
         it[Keys.STREAM_PROFILES] = profileJson.encodeToString(profiles.map { p -> p.toStored() })
@@ -227,6 +247,13 @@ class SettingsRepository private constructor(context: Context) {
         authMode = enumOr(this[Keys.AUTH_MODE], AuthMode.SESSION_TOKEN),
         hermesProfile = this[Keys.HERMES_PROFILE].orEmpty(),
         aiMode = enumOr(this[Keys.AI_MODE], AiMode.CHAINED),
+        // 未保存なら、Hermes を設定済みの人は Hermes のまま（移行）、それ以外は OpenAI 互換
+        aiProvider = this[Keys.AI_PROVIDER]?.let { enumOr(it, AiProvider.OPENAI) }
+            ?: if (this[Keys.HERMES_URL].isNullOrBlank()) AiProvider.OPENAI else AiProvider.HERMES,
+        openAiBaseUrl = this[Keys.OPENAI_URL].orEmpty(),
+        openAiKey = CryptoStore.decrypt(this[Keys.OPENAI_KEY].orEmpty()),
+        openAiModel = this[Keys.OPENAI_MODEL].orEmpty(),
+        openAiSttModel = this[Keys.OPENAI_STT_MODEL]?.takeIf { it.isNotBlank() } ?: "whisper-1",
         streamProfiles = decodeProfiles(this[Keys.STREAM_PROFILES]),
         actionMap = actionMap(),
         liveRotation = this[Keys.LIVE_ROTATION],
@@ -271,6 +298,11 @@ class SettingsRepository private constructor(context: Context) {
         val AUTH_MODE = stringPreferencesKey("hermes_auth_mode")
         val HERMES_PROFILE = stringPreferencesKey("hermes_profile")
         val AI_MODE = stringPreferencesKey("ai_mode")
+        val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val OPENAI_URL = stringPreferencesKey("openai_base_url")
+        val OPENAI_KEY = stringPreferencesKey("openai_key_enc")
+        val OPENAI_MODEL = stringPreferencesKey("openai_model")
+        val OPENAI_STT_MODEL = stringPreferencesKey("openai_stt_model")
         val STREAM_PROFILES = stringPreferencesKey("stream_profiles_json")
         val ACTION_MAP = stringPreferencesKey("action_map_json")
         val LIVE_ROTATION = intPreferencesKey("live_rotation")
@@ -322,3 +354,6 @@ private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true
 
 private inline fun <reified T : Enum<T>> enumOr(value: String?, default: T): T =
     value?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
+
+/** AI の接続先。 */
+enum class AiProvider { OPENAI, HERMES }

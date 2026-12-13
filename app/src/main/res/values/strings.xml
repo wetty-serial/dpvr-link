@@ -440,8 +440,8 @@
     <string name="auto_capture_title">自動撮影</string>
     <string name="auto_capture_mode_photo">間隔写真</string>
     <string name="auto_capture_mode_video">間隔動画</string>
-    <string name="auto_capture_mode_continuous">連続動画</string>
-    <string name="auto_capture_mode_infinite">無限録画</string>
+    <string name="auto_capture_mode_continuous">連続録画</string>
+    <string name="auto_capture_mode_infinite">連続録画</string>
     <string name="auto_capture_mode_infinite_audio">無限録音</string>
     <string name="auto_capture_interval">間隔</string>
     <string name="auto_capture_clip_length">クリップ長</string>
@@ -604,4 +604,11 @@
     <string name="ai_profile_pick">会話相手</string>
     <string name="ai_profile_load_failed">取得失敗</string>
     <string name="ai_profile_close">閉じる</string>
+    <string name="ai_provider_openai">OpenAI 互換</string>
+    <string name="ai_provider_hermes">Hermes</string>
+    <string name="ai_openai_key">API キー</string>
+    <string name="ai_openai_model">モデル</string>
+    <string name="ai_openai_stt_model">文字起こしモデル</string>
+    <string name="ai_openai_stt_hint">使えない接続先では端末の音声認識を使う</string>
+    <string name="ai_openai_note">文字の会話と画像は全接続先で使えます。音声入力は文字起こし（使えなければ端末の音声認識）と端末の読み上げで動きます。ライブ（リアルタイム音声）は Hermes だけです。会話履歴はこの端末に保存します。</string>
 </resources>
