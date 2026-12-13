@@ -174,7 +174,7 @@ class G5AdbReceiver : BroadcastReceiver() {
                     1_000L,
                 )
             }
-            // 自動撮影の検証: --es mode photo|video_interval|video|infinite|stop / --ei interval 10 / --ei clip 15 / --ei total 0
+            // 自動撮影の検証: --es mode photo|video_interval|video|infinite|audio|stop / --ei interval 10 / --ei clip 15 / --ei segment 1800 / --ei total 0
             "autocap" -> {
                 val mode = i.getStringExtra("mode").orEmpty()
                 val ac = dev.dpvr.g5.core.AutoCaptureController
@@ -213,6 +213,15 @@ class G5AdbReceiver : BroadcastReceiver() {
                         "ADB autocap infinite=" + ac.start(
                             dev.dpvr.g5.core.AutoCaptureMode.INFINITE_VIDEO,
                             dev.dpvr.g5.core.AutoCaptureParams(clipSec = i.getIntExtra("clip", 15), totalSec = i.getIntExtra("total", 0)),
+                        ),
+                    )
+                    "audio" -> G5Log.i(
+                        "ADB autocap audio=" + ac.start(
+                            dev.dpvr.g5.core.AutoCaptureMode.INFINITE_AUDIO,
+                            dev.dpvr.g5.core.AutoCaptureParams(
+                                segmentSec = i.getIntExtra("segment", 1800),
+                                totalSec = i.getIntExtra("total", 0),
+                            ),
                         ),
                     )
                     else -> G5Log.i("ADB autocap state=${ac.state.value}")

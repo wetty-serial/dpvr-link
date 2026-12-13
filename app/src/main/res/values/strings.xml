@@ -439,8 +439,10 @@
     <string name="auto_capture_mode_video">間隔動画</string>
     <string name="auto_capture_mode_continuous">連続動画</string>
     <string name="auto_capture_mode_infinite">無限録画</string>
+    <string name="auto_capture_mode_infinite_audio">無限録音</string>
     <string name="auto_capture_interval">間隔</string>
     <string name="auto_capture_clip_length">クリップ長</string>
+    <string name="auto_capture_audio_segment">区切り長</string>
     <string name="auto_capture_total_duration">合計時間</string>
     <string name="auto_capture_unlimited">無制限</string>
     <string name="auto_capture_stop">停止</string>
@@ -451,6 +453,7 @@
     <string name="auto_capture_battery_caution">設定値未満で停止・電池 1%% で強制停止</string>
     <string name="auto_capture_count_photos">%1$d枚</string>
     <string name="auto_capture_count_clips">%1$d本</string>
+    <string name="auto_capture_count_segments">区切り%1$d本</string>
     <string name="auto_capture_chip">自動撮影・%1$s %2$s・%3$s</string>
     <string name="auto_capture_running_status">%1$s・%2$s・%3$s</string>
     <string name="auto_capture_notification_running">自動撮影・%1$s・%2$s・%3$s</string>

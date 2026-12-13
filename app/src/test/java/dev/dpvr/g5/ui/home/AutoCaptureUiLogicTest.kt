@@ -49,6 +49,7 @@ class AutoCaptureUiLogicTest {
         assertEquals(180, requiredRecordLengthSec(AutoCaptureMode.CONTINUOUS_VIDEO, clipSec = 180, currentRecordSec = null))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.PHOTO_INTERVAL, clipSec = 180, currentRecordSec = 60))
         assertNull(requiredRecordLengthSec(AutoCaptureMode.INFINITE_VIDEO, clipSec = 180, currentRecordSec = 60))
+        assertNull(requiredRecordLengthSec(AutoCaptureMode.INFINITE_AUDIO, clipSec = 180, currentRecordSec = 60))
     }
 
     @Test
@@ -82,6 +83,7 @@ class AutoCaptureUiLogicTest {
         assertEquals(R.string.auto_capture_mode_video, autoCaptureModeLabelRes(AutoCaptureMode.VIDEO_INTERVAL))
         assertEquals(R.string.auto_capture_mode_continuous, autoCaptureModeLabelRes(AutoCaptureMode.CONTINUOUS_VIDEO))
         assertEquals(R.string.auto_capture_mode_infinite, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_VIDEO))
+        assertEquals(R.string.auto_capture_mode_infinite_audio, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_AUDIO))
     }
 
     @Test

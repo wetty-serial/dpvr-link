@@ -60,6 +60,11 @@ internal val AUTO_CAPTURE_TOTAL_STEPS: List<Int> = listOf(
     900, 1800, 3600, 7200, 14400, 0,
 )
 
+/** 無限録音の区切り長スライダー段階値（5/10/15/30/60 分）。 */
+internal val AUTO_CAPTURE_AUDIO_SEGMENT_STEPS: List<Int> = listOf(
+    300, 600, 900, 1800, 3600,
+)
+
 /** 電池停止しきい値スライダー段階値（5〜50% + 解除=0）。1% 以下は設定に関係なく停止する。 */
 internal val AUTO_CAPTURE_BATTERY_STEPS: List<Int> = listOf(
     5, 10, 15, 20, 30, 50, 0,
@@ -102,7 +107,10 @@ internal fun requiredRecordLengthSec(
     AutoCaptureMode.VIDEO_INTERVAL,
     AutoCaptureMode.CONTINUOUS_VIDEO,
     -> if (currentRecordSec != clipSec) clipSec else null
-    AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureMode.INFINITE_VIDEO -> null
+    AutoCaptureMode.PHOTO_INTERVAL,
+    AutoCaptureMode.INFINITE_VIDEO,
+    AutoCaptureMode.INFINITE_AUDIO,
+    -> null
 }
 
 /** 開始拒否時の snackbar 文言。 */
@@ -145,6 +153,9 @@ internal fun AutoCaptureDialog(
     var infiniteTotalIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_TOTAL_STEPS, settings.autoInfiniteTotalSec))
     }
+    var audioSegmentIdx by remember {
+        mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_AUDIO_SEGMENT_STEPS, settings.autoAudioSegmentSec))
+    }
     var batteryStopIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_BATTERY_STEPS, settings.autoCaptureMinBatteryPercent))
     }
@@ -171,6 +182,10 @@ internal fun AutoCaptureDialog(
             clipSec = AUTO_CAPTURE_CLIP_STEPS[videoClipIdx],
             totalSec = AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
         )
+        AutoCaptureMode.INFINITE_AUDIO -> AutoCaptureParams(
+            segmentSec = AUTO_CAPTURE_AUDIO_SEGMENT_STEPS[audioSegmentIdx],
+            totalSec = AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
+        )
     }
 
     val confirmSec = pendingRecordSec
@@ -192,6 +207,7 @@ internal fun AutoCaptureDialog(
                 videoIntervalIdx = videoIntervalIdx,
                 videoClipIdx = videoClipIdx,
                 infiniteTotalIdx = infiniteTotalIdx,
+                audioSegmentIdx = audioSegmentIdx,
                 batteryStopIdx = batteryStopIdx,
                 onSelectMode = {
                     mode = it
@@ -201,6 +217,7 @@ internal fun AutoCaptureDialog(
                 onVideoIntervalChange = { videoIntervalIdx = it },
                 onVideoClipChange = { videoClipIdx = it },
                 onInfiniteTotalChange = { infiniteTotalIdx = it },
+                onAudioSegmentChange = { audioSegmentIdx = it },
                 onBatteryStopChange = {
                     batteryStopIdx = it
                     onBatteryStopChange(AUTO_CAPTURE_BATTERY_STEPS[it])
@@ -265,6 +282,8 @@ internal fun AutoCaptureDialogCard(
     onDismiss: () -> Unit,
     onStartClick: () -> Unit,
     onStopClick: () -> Unit,
+    audioSegmentIdx: Int = nearestStepIndex(AUTO_CAPTURE_AUDIO_SEGMENT_STEPS, 1800),
+    onAudioSegmentChange: (Int) -> Unit = {},
     fixedElapsedSec: Int? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -346,6 +365,25 @@ internal fun AutoCaptureDialogCard(
                         )
                     }
                     AutoCaptureMode.INFINITE_VIDEO -> {
+                        StepSliderRow(
+                            label = stringResource(R.string.auto_capture_total_duration),
+                            valueLabel = formatAutoCaptureDuration(
+                                AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
+                                zeroAsUnlimited = true,
+                            ),
+                            index = infiniteTotalIdx,
+                            lastIndex = AUTO_CAPTURE_TOTAL_STEPS.lastIndex,
+                            onIndexChange = onInfiniteTotalChange,
+                        )
+                    }
+                    AutoCaptureMode.INFINITE_AUDIO -> {
+                        StepSliderRow(
+                            label = stringResource(R.string.auto_capture_audio_segment),
+                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_AUDIO_SEGMENT_STEPS[audioSegmentIdx]),
+                            index = audioSegmentIdx,
+                            lastIndex = AUTO_CAPTURE_AUDIO_SEGMENT_STEPS.lastIndex,
+                            onIndexChange = onAudioSegmentChange,
+                        )
                         StepSliderRow(
                             label = stringResource(R.string.auto_capture_total_duration),
                             valueLabel = formatAutoCaptureDuration(

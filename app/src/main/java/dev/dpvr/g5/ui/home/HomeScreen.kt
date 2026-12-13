@@ -359,6 +359,10 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
                             AutoCaptureMode.CONTINUOUS_VIDEO -> settingsRepo.setAutoVideoClipSec(params.clipSec)
                             AutoCaptureMode.INFINITE_VIDEO ->
                                 settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
+                            AutoCaptureMode.INFINITE_AUDIO -> {
+                                settingsRepo.setAutoAudioSegmentSec(params.segmentSec)
+                                settingsRepo.setAutoInfiniteTotalSec(params.totalSec)
+                            }
                         }
                     }
                 } else {
@@ -693,7 +697,7 @@ private fun CapturePanel(
                         enabled = enabled,
                         elapsedKey = "audio",
                         onClick = { tap(onToggleAudio) },
-                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_VIDEO) } },
+                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_AUDIO) } },
                         modifier = Modifier.weight(1f),
                     )
                 }

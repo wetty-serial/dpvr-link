@@ -34,12 +34,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 自動撮影の 4 モード（排他）。 */
+/** 自動撮影の 5 モード（排他）。 */
 enum class AutoCaptureMode {
     PHOTO_INTERVAL,
     VIDEO_INTERVAL,
     CONTINUOUS_VIDEO,
     INFINITE_VIDEO,
+    INFINITE_AUDIO,
 }
 
 /** 自動撮影のフェーズ。UI や通知はこの状態を読むだけにする。 */
@@ -73,13 +74,16 @@ data class AutoCaptureParams(
     val intervalSec: Int = 60,
     /** 間隔動画・連続動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
     val clipSec: Int = 60,
-    /** 間隔動画・無限録画の合計時間（秒、0 = 無制限）。 */
+    /** 間隔動画・無限録画・無限録音の合計時間（秒、0 = 無制限）。 */
     val totalSec: Int = 0,
+    /** 無限録音の区切り長（秒）。 */
+    val segmentSec: Int = 1800,
 ) {
     internal fun sanitized(): AutoCaptureParams = copy(
         intervalSec = intervalSec.coerceAtLeast(1),
         clipSec = clipSec.coerceAtLeast(1),
         totalSec = totalSec.coerceAtLeast(0),
+        segmentSec = segmentSec.coerceAtLeast(1),
     )
 }
 
@@ -89,7 +93,7 @@ data class AutoCaptureState(
     val phase: AutoCapturePhase = AutoCapturePhase.IDLE,
     val params: AutoCaptureParams = AutoCaptureParams(),
     val startedAtMs: Long = 0L,
-    /** 間隔写真: ショット数 / 間隔動画・連続動画・無限録画: 完了したクリップ本数。 */
+    /** 間隔写真: ショット数 / 動画系: 完了したクリップ本数 / 無限録音: 完了した区切り本数。 */
     val count: Int = 0,
     val stopReason: AutoCaptureStopReason? = null,
     val lastError: String? = null,
@@ -128,6 +132,7 @@ interface AutoCaptureGateway {
 
     fun sendPhoto(): Boolean
     fun sendVideo(start: Boolean): Boolean
+    fun sendAudio(start: Boolean): Boolean
     fun pollOnce()
 }
 
@@ -148,9 +153,10 @@ internal fun isBatteryStopRequired(percent: Int, thresholdPercent: Int): Boolean
  * - 間隔動画: 録画開始 → 終了検知 → [AutoCaptureParams.intervalSec] 待機 → 反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
  * - 連続動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ [CLIP_GAP_MS] 待機 → 反復。
  * - 無限録画: 録画開始 → 終了検知 → 即座に次の録画開始を反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
+ * - 無限録音: 録音開始 → 区切り長経過で 0x34 00 → 停止確認 → [CLIP_GAP_MS] 待機 → 反復。[AutoCaptureParams.totalSec] 到達で停止。
  * - ガード: 電池が [AutoCaptureGateway.minBatteryPercent] 未満（既定 20%・0 は解除）で停止 /
  *   1% 以下は設定に関係なく停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
- *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 4 モード排他。
+ *   録画開始拒否は 10 秒間隔で最大 3 回再試行→停止 / ライブ中は開始拒否・開始されたら停止 / 5 モード排他。
  */
 class AutoCaptureEngine(
     private val scope: CoroutineScope,
@@ -165,6 +171,7 @@ class AutoCaptureEngine(
     private var sessionJob: Job? = null
     private var sessionToken: Long = 0L
     private var recordingActive: Boolean = false
+    private var audioActive: Boolean = false
 
     /**
      * 自動撮影を開始する。実行中の他モードがある・ライブ中・未接続・能力不足・
@@ -197,6 +204,7 @@ class AutoCaptureEngine(
                 AutoCaptureMode.CONTINUOUS_VIDEO,
                 AutoCaptureMode.INFINITE_VIDEO,
                 -> caps.hasVideo
+                AutoCaptureMode.INFINITE_AUDIO -> caps.hasAudioRecord
             }
             if (!supported) {
                 log("start refused: unsupported mode=$mode")
@@ -225,6 +233,7 @@ class AutoCaptureEngine(
             val sanitized = params.sanitized()
             val token = ++sessionToken
             recordingActive = false
+            audioActive = false
             val initialPhase = if (gateway.wifiTransferActive.value) {
                 AutoCapturePhase.PAUSED_TRANSFER
             } else {
@@ -242,7 +251,7 @@ class AutoCaptureEngine(
             )
             // 開始受理の副作用（0x02 送信など）の失敗で開始状態を壊さない
             runCatching { onAccepted() }.onFailure { log("onAccepted ERR ${it.javaClass.simpleName}") }
-            log("start mode=$mode interval=${sanitized.intervalSec}s clip=${sanitized.clipSec}s total=${sanitized.totalSec}s")
+            log("start mode=$mode interval=${sanitized.intervalSec}s clip=${sanitized.clipSec}s segment=${sanitized.segmentSec}s total=${sanitized.totalSec}s")
             sessionJob = scope.launch {
                 runSession(token, mode, sanitized, startedAt)
             }
@@ -250,10 +259,11 @@ class AutoCaptureEngine(
         }
     }
 
-    /** 実行中の自動撮影を手動停止する。録画中であれば安全に停止コマンドを送る。 */
+    /** 実行中の自動撮影を手動停止する。録画・録音中であれば安全に停止コマンドを送る。 */
     fun stop() {
         val job: Job?
         val wasRecording: Boolean
+        val wasAudio: Boolean
         synchronized(lock) {
             if (!_state.value.isActive) return
             sessionToken++
@@ -261,6 +271,8 @@ class AutoCaptureEngine(
             sessionJob = null
             wasRecording = recordingActive
             recordingActive = false
+            wasAudio = audioActive
+            audioActive = false
             _state.value = _state.value.copy(
                 phase = AutoCapturePhase.IDLE,
                 stopReason = AutoCaptureStopReason.USER,
@@ -268,6 +280,9 @@ class AutoCaptureEngine(
         }
         if (wasRecording) {
             trySendVideoStop("user_stop")
+        }
+        if (wasAudio) {
+            trySendAudioStop("user_stop")
         }
         job?.cancel()
         log("stop reason=USER")
@@ -349,6 +364,7 @@ class AutoCaptureEngine(
             AutoCaptureMode.CONTINUOUS_VIDEO ->
                 runContinuousVideo(token, params, startedAtMs, gapMs = AutoCaptureEngine.CLIP_GAP_MS)
             AutoCaptureMode.INFINITE_VIDEO -> runInfiniteVideo(token, params, startedAtMs)
+            AutoCaptureMode.INFINITE_AUDIO -> runInfiniteAudio(token, params, startedAtMs)
         }
     }
 
@@ -444,6 +460,244 @@ class AutoCaptureEngine(
                 return
             }
         }
+    }
+
+    /** 無限録音: 区切り長ごとに 0x34 00 で止めて次区切りを開始する。グラス側で止まった場合も再開する。 */
+    private suspend fun runInfiniteAudio(token: Long, params: AutoCaptureParams, startedAtMs: Long) {
+        val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
+        val segmentMs = params.segmentSec * 1_000L
+        while (isSessionCurrent(token)) {
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return
+            if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            if (!gateway.capabilities.value.hasAudioRecord) {
+                stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_audio")
+                return
+            }
+            if (!startAudioWithRetry(token)) {
+                stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "audio_start_rejected")
+                return
+            }
+            val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
+            val hitTotalLimit = remainingMs != null && remainingMs <= segmentMs
+            val effectiveDurationMs = if (hitTotalLimit) remainingMs!! else segmentMs
+            val stoppedExternally = awaitAudioSegmentEnd(effectiveDurationMs)
+
+            synchronized(lock) {
+                if (token == sessionToken) audioActive = false
+            }
+
+            if (!stoppedExternally) {
+                val why = if (hitTotalLimit) "total_duration_reached" else "segment_${params.segmentSec}s"
+                stopAudioAndAwaitEnd(why)
+            }
+
+            val n = incrementCount(token)
+            log("infinite audio segment #$n finished externalStop=$stoppedExternally hitTotalLimit=$hitTotalLimit")
+            if ((!stoppedExternally && hitTotalLimit) || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
+                stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
+                return
+            }
+            delay(AutoCaptureEngine.CLIP_GAP_MS)
+        }
+    }
+
+    /** 録音開始を送り、audio=true を観測して確認する。失敗時は動画と同じ回数・間隔で再試行する。 */
+    private suspend fun startAudioWithRetry(token: Long): Boolean {
+        for (attempt in 0..MAX_VIDEO_START_RETRIES) {
+            waitUntilReady()
+            if (!isSessionCurrent(token)) return false
+            if (attempt > 0) {
+                log("audio start retry $attempt/$MAX_VIDEO_START_RETRIES")
+            }
+            if (attemptStartAudio(token)) {
+                return true
+            }
+            log("audio start rejected (${attempt + 1}/${MAX_VIDEO_START_RETRIES + 1})")
+            if (attempt < MAX_VIDEO_START_RETRIES) {
+                delay(VIDEO_START_RETRY_DELAY_MS)
+            }
+        }
+        return false
+    }
+
+    private suspend fun attemptStartAudio(token: Long): Boolean = coroutineScope {
+        val confirmed = CompletableDeferred<Boolean>()
+        val eventWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            gateway.events.collect { ev ->
+                if (ev is G5Event.Action && ev.state.audio) {
+                    confirmed.complete(true)
+                }
+            }
+        }
+        val captureWatcher = if (!gateway.optimisticVideoState) {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                gateway.capture.collect { c ->
+                    if (c.audio && gateway.connection.value == ConnectionState.READY) {
+                        confirmed.complete(true)
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+        val sent = if (canSendAudio()) gateway.sendAudio(true) else false
+        if (!sent) {
+            eventWatcher.cancel()
+            captureWatcher?.cancel()
+            return@coroutineScope false
+        }
+        // 送信成功時点で録音中扱いにしておき、開始確認前の stop / 電池停止でも 0x34 00 を送れるようにする
+        synchronized(lock) {
+            if (token == sessionToken) audioActive = true
+        }
+
+        val poller = launch {
+            delay(START_CONFIRM_POLL_MS)
+            while (isActive && !confirmed.isCompleted) {
+                if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+                delay(START_CONFIRM_POLL_MS)
+            }
+        }
+
+        val ok = withTimeoutOrNull(VIDEO_START_TIMEOUT_MS) { confirmed.await() } == true
+        eventWatcher.cancel()
+        captureWatcher?.cancel()
+        poller.cancel()
+        if (!ok) {
+            synchronized(lock) {
+                if (token == sessionToken) audioActive = false
+            }
+        }
+        ok
+    }
+
+    /**
+     * 録音区切りの終了を待つ。
+     * グラス側で勝手に止まった（audio=false）場合は true、区切り長（または合計上限）到達なら false。
+     */
+    private suspend fun awaitAudioSegmentEnd(durationMs: Long): Boolean = coroutineScope {
+        val stoppedExternally = CompletableDeferred<Unit>()
+        val seenAudioFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        val audioStartedAt = nowMs()
+        fun endIfLongEnough() {
+            if (nowMs() - audioStartedAt >= AutoCaptureEngine.MIN_RECORDING_MS) {
+                stoppedExternally.complete(Unit)
+            }
+        }
+
+        val captureJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            var seenAudio = gateway.capture.value.audio
+            gateway.capture.collect { c ->
+                if (c.audio) {
+                    seenAudio = true
+                    seenAudioFlag.set(true)
+                } else if (seenAudio && gateway.connection.value == ConnectionState.READY) {
+                    endIfLongEnough()
+                }
+            }
+        }
+
+        val eventJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            gateway.events.collect { ev ->
+                when (ev) {
+                    is G5Event.Action -> if (ev.state.audio) {
+                        seenAudioFlag.set(true)
+                    } else if (seenAudioFlag.get()) {
+                        endIfLongEnough()
+                    }
+                    is G5Event.Other -> if (ev.cmd == G5Commands.AUDIO_REC && ev.data.firstOrNull()?.toInt() == 0) {
+                        endIfLongEnough()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        val pollJob = launch {
+            while (isActive && !stoppedExternally.isCompleted) {
+                delay(RECORD_POLL_MS)
+                if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+            }
+        }
+
+        val reconnectPollJob = launch {
+            var wasReady = gateway.connection.value == ConnectionState.READY
+            gateway.connection.collect { conn ->
+                val isReady = conn == ConnectionState.READY
+                if (isReady && !wasReady && !gateway.wifiTransferActive.value) {
+                    gateway.pollOnce()
+                }
+                wasReady = isReady
+            }
+        }
+
+        val endedEarly = withTimeoutOrNull(durationMs) {
+            stoppedExternally.await()
+            true
+        } == true
+
+        captureJob.cancel()
+        eventJob.cancel()
+        pollJob.cancel()
+        reconnectPollJob.cancel()
+        endedEarly
+    }
+
+    /** 0x34 00 を送り、audio=false になるのをタイムアウト付きで待つ。 */
+    private suspend fun stopAudioAndAwaitEnd(why: String) = coroutineScope {
+        val stopped = CompletableDeferred<Unit>()
+        val eventWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            gateway.events.collect { ev ->
+                when (ev) {
+                    is G5Event.Action -> if (!ev.state.audio) stopped.complete(Unit)
+                    is G5Event.Other -> if (ev.cmd == G5Commands.AUDIO_REC && ev.data.firstOrNull()?.toInt() == 0) {
+                        stopped.complete(Unit)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        val captureWatcher = if (!gateway.optimisticVideoState) {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                gateway.capture.collect { c ->
+                    if (!c.audio && gateway.connection.value == ConnectionState.READY) {
+                        stopped.complete(Unit)
+                    }
+                }
+            }
+        } else {
+            null
+        }
+
+        val sent = trySendAudioStop(why)
+        if (sent && !stopped.isCompleted) {
+            val poller = launch {
+                delay(START_CONFIRM_POLL_MS)
+                while (isActive && !stopped.isCompleted) {
+                    if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                        gateway.pollOnce()
+                    }
+                    delay(START_CONFIRM_POLL_MS)
+                }
+            }
+            withTimeoutOrNull(AUDIO_STOP_TIMEOUT_MS) { stopped.await() }
+            poller.cancel()
+        }
+        eventWatcher.cancel()
+        captureWatcher?.cancel()
     }
 
     /**
@@ -645,6 +899,11 @@ class AutoCaptureEngine(
             gateway.capabilities.value.hasVideo &&
             !gateway.wifiTransferActive.value
 
+    private fun canSendAudio(): Boolean =
+        gateway.connection.value == ConnectionState.READY &&
+            gateway.capabilities.value.hasAudioRecord &&
+            !gateway.wifiTransferActive.value
+
     private fun trySendVideoStop(why: String) {
         if (canSendVideo()) {
             gateway.sendVideo(false)
@@ -652,6 +911,16 @@ class AutoCaptureEngine(
         } else {
             log("video(false) skipped why=$why conn=${gateway.connection.value} transfer=${gateway.wifiTransferActive.value}")
         }
+    }
+
+    private fun trySendAudioStop(why: String): Boolean {
+        if (canSendAudio()) {
+            val sent = gateway.sendAudio(false)
+            log("audio(false) sent=$sent why=$why")
+            return sent
+        }
+        log("audio(false) skipped why=$why conn=${gateway.connection.value} transfer=${gateway.wifiTransferActive.value}")
+        return false
     }
 
     private fun isSessionCurrent(token: Long): Boolean = synchronized(lock) {
@@ -681,6 +950,7 @@ class AutoCaptureEngine(
     ) {
         val job: Job?
         val shouldStopVideo: Boolean
+        val shouldStopAudio: Boolean
         synchronized(lock) {
             if (token != sessionToken || !_state.value.isActive) return
             sessionToken++
@@ -688,6 +958,8 @@ class AutoCaptureEngine(
             sessionJob = null
             shouldStopVideo = stopVideo && recordingActive
             recordingActive = false
+            shouldStopAudio = stopVideo && audioActive
+            audioActive = false
             _state.value = _state.value.copy(
                 phase = AutoCapturePhase.STOPPED,
                 stopReason = reason,
@@ -696,6 +968,9 @@ class AutoCaptureEngine(
         }
         if (shouldStopVideo) {
             trySendVideoStop(reason.name.lowercase())
+        }
+        if (shouldStopAudio) {
+            trySendAudioStop(reason.name.lowercase())
         }
         log("stop reason=$reason error=$error")
         job?.cancel()
@@ -718,6 +993,8 @@ class AutoCaptureEngine(
         const val MIN_RECORDING_MS = 3_000L
         /** クリップの切れ目。グラスがファイルを閉じるのを待ってから次の 0x23 を送る。 */
         const val CLIP_GAP_MS = 1_500L
+        /** 録音停止（0x34 00）送信後に audio=false を待つ上限。 */
+        const val AUDIO_STOP_TIMEOUT_MS = 10_000L
     }
 }
 
@@ -897,6 +1174,24 @@ private class G5AutoCaptureGateway(
         }
         InputEvents.noteAppCommand(if (start) G5Commands.VIDEO_START else G5Commands.VIDEO_STOP)
         client.commands.video(start)
+        return true
+    }
+
+    override fun sendAudio(start: Boolean): Boolean {
+        if (client.connection.value != ConnectionState.READY) {
+            G5Log.i("AUTOCAP audio blocked: ${client.connection.value}")
+            return false
+        }
+        if (!client.capabilities.value.hasAudioRecord) {
+            G5Log.i("AUTOCAP audio blocked: no audio record")
+            return false
+        }
+        if (client.wifiTransferActive.value) {
+            G5Log.i("AUTOCAP audio blocked: wifi transfer")
+            return false
+        }
+        InputEvents.noteAppCommand(G5Commands.AUDIO_REC)
+        client.commands.audioRecord(start)
         return true
     }
 

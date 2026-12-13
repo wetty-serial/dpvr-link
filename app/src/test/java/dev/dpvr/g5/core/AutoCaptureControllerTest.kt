@@ -26,7 +26,7 @@ class AutoCaptureControllerTest {
 
     private class FakeGateway(
         initialBattery: Battery? = Battery(percent = 80, charging = false),
-        initialCaps: Capabilities = Capabilities(hasCamera = true, hasVideo = true, recordSec = 60),
+        initialCaps: Capabilities = Capabilities(hasCamera = true, hasVideo = true, hasAudioRecord = true, recordSec = 60),
         override val optimisticVideoState: Boolean = false,
         override var minBatteryPercent: Int = 20,
     ) : AutoCaptureGateway {
@@ -43,12 +43,18 @@ class AutoCaptureControllerTest {
 
         var photoCount = 0
         val videoCommands = mutableListOf<Boolean>()
+        val audioCommands = mutableListOf<Boolean>()
         var pollCount = 0
 
         /** true のとき sendVideo(true) が呼ばれたら自動で capture.video = true にする。 */
         var autoConfirmVideoStart: Boolean = true
         var onVideoStart: ((attemptIndex: Int) -> Unit)? = null
         private var videoStartAttempts = 0
+
+        /** true のとき sendAudio(true) が呼ばれたら自動で capture.audio = true にする。 */
+        var autoConfirmAudioStart: Boolean = true
+        var onAudioStart: ((attemptIndex: Int) -> Unit)? = null
+        private var audioStartAttempts = 0
 
         override fun sendPhoto(): Boolean {
             photoCount++
@@ -67,6 +73,22 @@ class AutoCaptureControllerTest {
                 }
             } else {
                 capture.value = capture.value.copy(video = false)
+            }
+            return true
+        }
+
+        override fun sendAudio(start: Boolean): Boolean {
+            audioCommands += start
+            if (start) {
+                val idx = audioStartAttempts++
+                val hook = onAudioStart
+                if (hook != null) {
+                    hook(idx)
+                } else if (autoConfirmAudioStart) {
+                    capture.value = capture.value.copy(audio = true)
+                }
+            } else {
+                capture.value = capture.value.copy(audio = false)
             }
             return true
         }
@@ -594,5 +616,69 @@ class AutoCaptureControllerTest {
         assertEquals(AutoCaptureMode.PHOTO_INTERVAL, eng.state.value.mode)
         assertEquals(60, eng.state.value.params.intervalSec)
         assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+    }
+
+    @Test
+    fun infiniteAudioStopsAtSegmentAndRestarts() = runTest {
+        val gw = FakeGateway()
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.INFINITE_AUDIO, AutoCaptureParams(segmentSec = 300)))
+        runCurrent()
+        assertEquals(listOf(true), gw.audioCommands)
+        assertEquals(0, eng.state.value.count)
+
+        // 区切り長未満では停止しない
+        advanceTimeBy(299_000)
+        runCurrent()
+        assertEquals(listOf(true), gw.audioCommands)
+
+        // 300 秒経過で 0x34 00 を送り、CLIP_GAP_MS 後に次区切りを開始
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(1, eng.state.value.count)
+        assertEquals(listOf(true, false), gw.audioCommands)
+
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
+        assertEquals(listOf(true, false, true), gw.audioCommands)
+    }
+
+    @Test
+    fun infiniteAudioRestartsWhenStoppedExternally() = runTest {
+        val gw = FakeGateway()
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.INFINITE_AUDIO, AutoCaptureParams(segmentSec = 300)))
+        runCurrent()
+        assertEquals(listOf(true), gw.audioCommands)
+
+        // グラス側で録音が止まったら次区切りを始める
+        advanceTimeBy(60_000)
+        gw.capture.value = CaptureState(audio = false)
+        runCurrent()
+        assertEquals(1, eng.state.value.count)
+        assertEquals(listOf(true), gw.audioCommands)
+
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
+        assertEquals(listOf(true, true), gw.audioCommands)
+    }
+
+    @Test
+    fun infiniteAudioManualStopSendsAudioStop() = runTest {
+        val gw = FakeGateway()
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.INFINITE_AUDIO, AutoCaptureParams(segmentSec = 300)))
+        runCurrent()
+        assertEquals(listOf(true), gw.audioCommands)
+
+        // 録音中の手動停止で 0x34 00 を送る
+        advanceTimeBy(10_000)
+        eng.stop()
+        assertEquals(listOf(true, false), gw.audioCommands)
+        assertEquals(AutoCapturePhase.IDLE, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.USER, eng.state.value.stopReason)
     }
 }

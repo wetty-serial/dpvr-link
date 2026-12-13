@@ -62,6 +62,8 @@ data class Settings(
     val autoVideoClipSec: Int = 60,
     /** 自動撮影（無限録画）の合計時間（秒、0 = 無制限）。 */
     val autoInfiniteTotalSec: Int = 0,
+    /** 自動撮影（無限録音）の区切り長（秒）。 */
+    val autoAudioSegmentSec: Int = 1800,
     /** 自動撮影の電池停止しきい値（%、0 = 解除。1% 以下は常に停止）。 */
     val autoCaptureMinBatteryPercent: Int = 20,
     /** Gemini API キー（保存時は CryptoStore で暗号化）。 */
@@ -139,6 +141,8 @@ class SettingsRepository private constructor(context: Context) {
 
     suspend fun setAutoInfiniteTotalSec(sec: Int) = store.edit { it[Keys.AUTO_INFINITE_TOTAL_SEC] = sec }
 
+    suspend fun setAutoAudioSegmentSec(sec: Int) = store.edit { it[Keys.AUTO_AUDIO_SEGMENT_SEC] = sec }
+
     /** 電池停止しきい値（%、0 = 解除）。UI の段階値に合わせて 0..50 に丸める。 */
     suspend fun setAutoCaptureMinBatteryPercent(percent: Int) = store.edit {
         it[Keys.AUTO_CAPTURE_MIN_BATTERY_PERCENT] = percent.coerceIn(0, 50)
@@ -190,6 +194,7 @@ class SettingsRepository private constructor(context: Context) {
         autoVideoIntervalSec = this[Keys.AUTO_VIDEO_INTERVAL_SEC] ?: 300,
         autoVideoClipSec = this[Keys.AUTO_VIDEO_CLIP_SEC] ?: 60,
         autoInfiniteTotalSec = this[Keys.AUTO_INFINITE_TOTAL_SEC] ?: 0,
+        autoAudioSegmentSec = this[Keys.AUTO_AUDIO_SEGMENT_SEC] ?: 1800,
         autoCaptureMinBatteryPercent = this[Keys.AUTO_CAPTURE_MIN_BATTERY_PERCENT] ?: 20,
         geminiApiKey = CryptoStore.decrypt(this[Keys.GEMINI_API_KEY].orEmpty()),
         geminiImageModel = this[Keys.GEMINI_IMAGE_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_GEMINI_IMAGE_MODEL,
@@ -228,6 +233,7 @@ class SettingsRepository private constructor(context: Context) {
         val AUTO_VIDEO_INTERVAL_SEC = intPreferencesKey("auto_video_interval_sec")
         val AUTO_VIDEO_CLIP_SEC = intPreferencesKey("auto_video_clip_sec")
         val AUTO_INFINITE_TOTAL_SEC = intPreferencesKey("auto_infinite_total_sec")
+        val AUTO_AUDIO_SEGMENT_SEC = intPreferencesKey("auto_audio_segment_sec")
         val AUTO_CAPTURE_MIN_BATTERY_PERCENT = intPreferencesKey("auto_capture_min_battery_percent")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_enc")
         val GEMINI_IMAGE_MODEL = stringPreferencesKey("gemini_image_model")

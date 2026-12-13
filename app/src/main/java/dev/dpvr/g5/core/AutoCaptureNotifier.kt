@@ -149,6 +149,7 @@ internal fun autoCaptureModeLabelRes(mode: AutoCaptureMode): Int = when (mode) {
     AutoCaptureMode.VIDEO_INTERVAL -> R.string.auto_capture_mode_video
     AutoCaptureMode.CONTINUOUS_VIDEO -> R.string.auto_capture_mode_continuous
     AutoCaptureMode.INFINITE_VIDEO -> R.string.auto_capture_mode_infinite
+    AutoCaptureMode.INFINITE_AUDIO -> R.string.auto_capture_mode_infinite_audio
 }
 
 internal fun autoCaptureStopReasonLabelRes(reason: AutoCaptureStopReason): Int? = when (reason) {
@@ -181,4 +182,5 @@ internal fun formatAutoCaptureCount(c: Context, mode: AutoCaptureMode, count: In
         AutoCaptureMode.CONTINUOUS_VIDEO,
         AutoCaptureMode.INFINITE_VIDEO,
         -> c.getString(R.string.auto_capture_count_clips, count)
+        AutoCaptureMode.INFINITE_AUDIO -> c.getString(R.string.auto_capture_count_segments, count)
     }
