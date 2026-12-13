@@ -73,6 +73,7 @@ class AutoCaptureUiLogicTest {
     fun stopReasonAndModeLabels_coverAllEnumValues() {
         assertNull(autoCaptureStopReasonLabelRes(AutoCaptureStopReason.USER))
         assertEquals(R.string.auto_capture_stop_battery_low, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.BATTERY_LOW))
+        assertEquals(R.string.auto_capture_stop_storage_full, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.STORAGE_FULL))
         assertEquals(R.string.auto_capture_stop_reconnect_timeout, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.RECONNECT_TIMEOUT))
         assertEquals(R.string.auto_capture_stop_video_start_failed, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.VIDEO_START_FAILED))
         assertEquals(R.string.auto_capture_stop_live_active, autoCaptureStopReasonLabelRes(AutoCaptureStopReason.LIVE_ACTIVE))

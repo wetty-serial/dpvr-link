@@ -61,6 +61,7 @@ enum class AutoCapturePhase {
 enum class AutoCaptureStopReason {
     USER,
     BATTERY_LOW,
+    STORAGE_FULL,
     RECONNECT_TIMEOUT,
     VIDEO_START_FAILED,
     LIVE_ACTIVE,
@@ -113,6 +114,8 @@ interface AutoCaptureGateway {
     val capabilities: StateFlow<Capabilities>
     val battery: StateFlow<Battery?>
     val capture: StateFlow<CaptureState>
+    /** グラスの保存ファイル件数（0x42）。未取得（null）のときは容量不足判定を行わない。 */
+    val fileCount: StateFlow<Int?>
     val wifiTransferActive: StateFlow<Boolean>
     val liveActive: StateFlow<Boolean>
     val events: SharedFlow<G5Event>
@@ -370,6 +373,8 @@ class AutoCaptureEngine(
 
     private suspend fun runPhotoInterval(token: Long, params: AutoCaptureParams) {
         val intervalMs = params.intervalSec * 1_000L
+        var baselineFileCount: Int? = null
+        var shotsWithoutIncrease = 0
         while (isSessionCurrent(token)) {
             waitUntilReady()
             if (!isSessionCurrent(token)) return
@@ -377,13 +382,47 @@ class AutoCaptureEngine(
                 stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_camera")
                 return
             }
+            val currentFileCount = gateway.fileCount.value
+            if (currentFileCount == null) {
+                baselineFileCount = null
+                shotsWithoutIncrease = 0
+            } else if (baselineFileCount == null || currentFileCount != baselineFileCount) {
+                baselineFileCount = currentFileCount
+                shotsWithoutIncrease = 0
+            }
+
+            var waitedMs = 0L
             if (canSendPhoto() && gateway.sendPhoto()) {
                 val n = incrementCount(token)
                 log("photo #$n")
+                if (baselineFileCount != null) {
+                    shotsWithoutIncrease++
+                    if (shotsWithoutIncrease >= STORAGE_FULL_PHOTO_SHOTS) {
+                        val checkStart = nowMs()
+                        // 撮影 3 回で件数未増加なら 0x40 で最終確認して容量不足停止
+                        delay(STORAGE_FULL_FILE_COUNT_WAIT_MS)
+                        if (!isSessionCurrent(token)) return
+                        if (gateway.connection.value == ConnectionState.READY && !gateway.wifiTransferActive.value) {
+                            gateway.pollOnce()
+                            delay(STORAGE_FULL_POLL_SETTLE_MS)
+                            if (!isSessionCurrent(token)) return
+                            val after = gateway.fileCount.value
+                            if (after != null && after == baselineFileCount) {
+                                log("photo storage full: $shotsWithoutIncrease shots without file count increase")
+                                stopWithReason(token, AutoCaptureStopReason.STORAGE_FULL, "storage_full")
+                                return
+                            } else if (after != null) {
+                                baselineFileCount = after
+                                shotsWithoutIncrease = 0
+                            }
+                        }
+                        waitedMs = (nowMs() - checkStart).coerceAtLeast(0L)
+                    }
+                }
             } else {
                 log("photo skipped: gate closed")
             }
-            delay(intervalMs)
+            delay((intervalMs - waitedMs).coerceAtLeast(0L))
         }
     }
 
@@ -395,6 +434,7 @@ class AutoCaptureEngine(
         gapMs: Long,
     ) {
         val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
+        var consecutiveShortNoFile = 0
         while (isSessionCurrent(token)) {
             if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
                 stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
@@ -410,12 +450,29 @@ class AutoCaptureEngine(
                 stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_video")
                 return
             }
+            val fileCountBefore = gateway.fileCount.value
             if (!startRecordingWithRetry(token)) {
                 stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "video_start_rejected")
                 return
             }
+            val confirmedAtMs = nowMs()
             val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
             val endedByTotal = awaitRecordingEnd(token, clipSec = params.clipSec, maxDurationMs = remainingMs)
+            val clipDurationMs = nowMs() - confirmedAtMs
+            val configuredClipSec = minOf(
+                params.clipSec,
+                gateway.capabilities.value.recordSec?.takeIf { it > 0 } ?: params.clipSec,
+            )
+            if (!endedByTotal && isShortClipWithoutFileIncrease(token, configuredClipSec, clipDurationMs, fileCountBefore)) {
+                consecutiveShortNoFile++
+                log("video short clip without new file ($consecutiveShortNoFile/$STORAGE_FULL_CONSECUTIVE_CLIPS)")
+                if (consecutiveShortNoFile >= STORAGE_FULL_CONSECUTIVE_CLIPS) {
+                    stopWithReason(token, AutoCaptureStopReason.STORAGE_FULL, "storage_full")
+                    return
+                }
+            } else {
+                consecutiveShortNoFile = 0
+            }
             val n = incrementCount(token)
             log("video clip #$n finished gap=${gapMs}ms endedByTotal=$endedByTotal")
             if (endedByTotal || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
@@ -430,6 +487,7 @@ class AutoCaptureEngine(
 
     private suspend fun runInfiniteVideo(token: Long, params: AutoCaptureParams, startedAtMs: Long) {
         val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
+        var consecutiveShortNoFile = 0
         while (isSessionCurrent(token)) {
             if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
                 stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
@@ -445,13 +503,26 @@ class AutoCaptureEngine(
                 stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_video")
                 return
             }
+            val fileCountBefore = gateway.fileCount.value
             if (!startRecordingWithRetry(token)) {
                 stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "video_start_rejected")
                 return
             }
+            val confirmedAtMs = nowMs()
             val effectiveClipSec = gateway.capabilities.value.recordSec?.takeIf { it > 0 } ?: params.clipSec
             val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
             val endedByTotal = awaitRecordingEnd(token, clipSec = effectiveClipSec, maxDurationMs = remainingMs)
+            val clipDurationMs = nowMs() - confirmedAtMs
+            if (!endedByTotal && isShortClipWithoutFileIncrease(token, effectiveClipSec, clipDurationMs, fileCountBefore)) {
+                consecutiveShortNoFile++
+                log("infinite video short clip without new file ($consecutiveShortNoFile/$STORAGE_FULL_CONSECUTIVE_CLIPS)")
+                if (consecutiveShortNoFile >= STORAGE_FULL_CONSECUTIVE_CLIPS) {
+                    stopWithReason(token, AutoCaptureStopReason.STORAGE_FULL, "storage_full")
+                    return
+                }
+            } else {
+                consecutiveShortNoFile = 0
+            }
             val n = incrementCount(token)
             log("infinite clip #$n finished endedByTotal=$endedByTotal")
             if (!endedByTotal) delay(AutoCaptureEngine.CLIP_GAP_MS)
@@ -466,6 +537,7 @@ class AutoCaptureEngine(
     private suspend fun runInfiniteAudio(token: Long, params: AutoCaptureParams, startedAtMs: Long) {
         val totalMs = if (params.totalSec > 0) params.totalSec * 1_000L else null
         val segmentMs = params.segmentSec * 1_000L
+        var consecutiveShortNoFile = 0
         while (isSessionCurrent(token)) {
             if (totalMs != null && nowMs() - startedAtMs >= totalMs) {
                 stopWithReason(token, AutoCaptureStopReason.TOTAL_DURATION_REACHED)
@@ -481,14 +553,17 @@ class AutoCaptureEngine(
                 stopWithReason(token, AutoCaptureStopReason.UNSUPPORTED, "no_audio")
                 return
             }
+            val fileCountBefore = gateway.fileCount.value
             if (!startAudioWithRetry(token)) {
                 stopWithReason(token, AutoCaptureStopReason.VIDEO_START_FAILED, "audio_start_rejected")
                 return
             }
+            val confirmedAtMs = nowMs()
             val remainingMs = totalMs?.let { (it - (nowMs() - startedAtMs)).coerceAtLeast(0L) }
             val hitTotalLimit = remainingMs != null && remainingMs <= segmentMs
             val effectiveDurationMs = if (hitTotalLimit) remainingMs!! else segmentMs
             val stoppedExternally = awaitAudioSegmentEnd(effectiveDurationMs)
+            val clipDurationMs = nowMs() - confirmedAtMs
 
             synchronized(lock) {
                 if (token == sessionToken) audioActive = false
@@ -499,6 +574,17 @@ class AutoCaptureEngine(
                 stopAudioAndAwaitEnd(why)
             }
 
+            if (stoppedExternally && isShortClipWithoutFileIncrease(token, params.segmentSec, clipDurationMs, fileCountBefore)) {
+                consecutiveShortNoFile++
+                log("infinite audio short segment without new file ($consecutiveShortNoFile/$STORAGE_FULL_CONSECUTIVE_CLIPS)")
+                if (consecutiveShortNoFile >= STORAGE_FULL_CONSECUTIVE_CLIPS) {
+                    stopWithReason(token, AutoCaptureStopReason.STORAGE_FULL, "storage_full")
+                    return
+                }
+            } else {
+                consecutiveShortNoFile = 0
+            }
+
             val n = incrementCount(token)
             log("infinite audio segment #$n finished externalStop=$stoppedExternally hitTotalLimit=$hitTotalLimit")
             if ((!stoppedExternally && hitTotalLimit) || (totalMs != null && nowMs() - startedAtMs >= totalMs)) {
@@ -507,6 +593,26 @@ class AutoCaptureEngine(
             }
             delay(AutoCaptureEngine.CLIP_GAP_MS)
         }
+    }
+
+    /** 5 秒未満終了かつ終了 3 秒後の 0x40 問い合わせで件数未増加なら true（clipSec < 5 や未取得は除外）。 */
+    private suspend fun isShortClipWithoutFileIncrease(
+        token: Long,
+        configuredClipSec: Int,
+        clipDurationMs: Long,
+        fileCountBefore: Int?,
+    ): Boolean {
+        if (configuredClipSec < STORAGE_FULL_MIN_CLIP_SEC) return false
+        if (fileCountBefore == null) return false
+        if (clipDurationMs >= STORAGE_FULL_SHORT_CLIP_MS) return false
+        delay(STORAGE_FULL_FILE_COUNT_WAIT_MS)
+        if (!isSessionCurrent(token)) return false
+        if (gateway.connection.value != ConnectionState.READY || gateway.wifiTransferActive.value) return false
+        gateway.pollOnce()
+        delay(STORAGE_FULL_POLL_SETTLE_MS)
+        if (!isSessionCurrent(token)) return false
+        val fileCountAfter = gateway.fileCount.value ?: return false
+        return fileCountAfter <= fileCountBefore
     }
 
     /** 録音開始を送り、audio=true を観測して確認する。失敗時は動画と同じ回数・間隔で再試行する。 */
@@ -995,6 +1101,18 @@ class AutoCaptureEngine(
         const val CLIP_GAP_MS = 1_500L
         /** 録音停止（0x34 00）送信後に audio=false を待つ上限。 */
         const val AUDIO_STOP_TIMEOUT_MS = 10_000L
+        /** 容量不足疑いとみなす短時間クリップの上限。 */
+        const val STORAGE_FULL_SHORT_CLIP_MS = 5_000L
+        /** 容量不足判定の対象とする最小クリップ長（秒）。 */
+        const val STORAGE_FULL_MIN_CLIP_SEC = 5
+        /** 短時間終了後に 0x40 を問い合わせるまでの待ち時間。 */
+        const val STORAGE_FULL_FILE_COUNT_WAIT_MS = 3_000L
+        /** 0x40 問い合わせ後に 0x42 応答を待つ猶予時間。 */
+        const val STORAGE_FULL_POLL_SETTLE_MS = 500L
+        /** 録画・録音で短時間＋件数未増加がこの回数連続したら容量不足停止。 */
+        const val STORAGE_FULL_CONSECUTIVE_CLIPS = 2
+        /** 間隔写真で件数未増加のままこの回数撮影したら容量不足停止。 */
+        const val STORAGE_FULL_PHOTO_SHOTS = 3
     }
 }
 
@@ -1122,6 +1240,7 @@ private class G5AutoCaptureGateway(
     override val capabilities: StateFlow<Capabilities> get() = client.capabilities
     override val battery: StateFlow<Battery?> get() = client.battery
     override val capture: StateFlow<CaptureState> get() = client.capture
+    override val fileCount: StateFlow<Int?> get() = client.fileCount
     override val wifiTransferActive: StateFlow<Boolean> get() = client.wifiTransferActive
     override val events: SharedFlow<G5Event> get() = client.events
 

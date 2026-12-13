@@ -125,11 +125,11 @@ object AutoCaptureNotifier {
     private fun notifyStopped(c: Context, reason: AutoCaptureStopReason) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(nm, c)
-        val reasonRes = autoCaptureStopReasonLabelRes(reason) ?: return
+        val bodyRes = autoCaptureStopNotificationBodyRes(reason) ?: return
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_glasses)
             .setContentTitle(c.getString(R.string.auto_capture_title))
-            .setContentText(c.getString(reasonRes))
+            .setContentText(c.getString(bodyRes))
             .setOngoing(false)
             .setAutoCancel(true)
             .apply { launchPendingIntent(c)?.let { setContentIntent(it) } }
@@ -155,11 +155,18 @@ internal fun autoCaptureModeLabelRes(mode: AutoCaptureMode): Int = when (mode) {
 internal fun autoCaptureStopReasonLabelRes(reason: AutoCaptureStopReason): Int? = when (reason) {
     AutoCaptureStopReason.USER -> null
     AutoCaptureStopReason.BATTERY_LOW -> R.string.auto_capture_stop_battery_low
+    AutoCaptureStopReason.STORAGE_FULL -> R.string.auto_capture_stop_storage_full
     AutoCaptureStopReason.RECONNECT_TIMEOUT -> R.string.auto_capture_stop_reconnect_timeout
     AutoCaptureStopReason.VIDEO_START_FAILED -> R.string.auto_capture_stop_video_start_failed
     AutoCaptureStopReason.LIVE_ACTIVE -> R.string.auto_capture_stop_live_active
     AutoCaptureStopReason.TOTAL_DURATION_REACHED -> R.string.auto_capture_stop_total_duration
     AutoCaptureStopReason.UNSUPPORTED -> R.string.auto_capture_stop_unsupported
+}
+
+/** 自動停止通知の本文リソース。容量不足のみ専用文言を返す。 */
+internal fun autoCaptureStopNotificationBodyRes(reason: AutoCaptureStopReason): Int? = when (reason) {
+    AutoCaptureStopReason.STORAGE_FULL -> R.string.auto_capture_notification_storage_full
+    else -> autoCaptureStopReasonLabelRes(reason)
 }
 
 internal fun autoCaptureElapsedSec(startedAtMs: Long, nowMs: Long = System.currentTimeMillis()): Int {

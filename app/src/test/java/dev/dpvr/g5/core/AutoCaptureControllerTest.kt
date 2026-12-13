@@ -29,11 +29,13 @@ class AutoCaptureControllerTest {
         initialCaps: Capabilities = Capabilities(hasCamera = true, hasVideo = true, hasAudioRecord = true, recordSec = 60),
         override val optimisticVideoState: Boolean = false,
         override var minBatteryPercent: Int = 20,
+        initialFileCount: Int? = null,
     ) : AutoCaptureGateway {
         override val connection = MutableStateFlow(ConnectionState.READY)
         override val capabilities = MutableStateFlow(initialCaps)
         override val battery = MutableStateFlow(initialBattery)
         override val capture = MutableStateFlow(CaptureState())
+        override val fileCount = MutableStateFlow(initialFileCount)
         override val wifiTransferActive = MutableStateFlow(false)
         override val liveActive = MutableStateFlow(false)
         override val events = MutableSharedFlow<G5Event>(
@@ -680,5 +682,120 @@ class AutoCaptureControllerTest {
         assertEquals(listOf(true, false), gw.audioCommands)
         assertEquals(AutoCapturePhase.IDLE, eng.state.value.phase)
         assertEquals(AutoCaptureStopReason.USER, eng.state.value.stopReason)
+    }
+
+    @Test
+    fun videoTwoConsecutiveShortClipsWithoutNewFileStopsStorageFull() = runTest {
+        val gw = FakeGateway(initialFileCount = 122)
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 0, clipSec = 60)))
+        runCurrent()
+        assertEquals(listOf(true), gw.videoCommands)
+
+        // 1 本目: 5 秒未満で終了かつ FILE_COUNT 据え置き → まだ継続
+        advanceTimeBy(4_000)
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        advanceTimeBy(
+            AutoCaptureEngine.STORAGE_FULL_FILE_COUNT_WAIT_MS +
+                AutoCaptureEngine.STORAGE_FULL_POLL_SETTLE_MS +
+                AutoCaptureEngine.CLIP_GAP_MS,
+        )
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+        assertEquals(listOf(true, true), gw.videoCommands)
+        assertTrue(gw.pollCount >= 1)
+
+        // 2 本目: 連続で 5 秒未満終了かつ FILE_COUNT 据え置き → STORAGE_FULL で停止
+        advanceTimeBy(4_000)
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        advanceTimeBy(
+            AutoCaptureEngine.STORAGE_FULL_FILE_COUNT_WAIT_MS +
+                AutoCaptureEngine.STORAGE_FULL_POLL_SETTLE_MS +
+                100,
+        )
+        runCurrent()
+        assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.STORAGE_FULL, eng.state.value.stopReason)
+        assertEquals(listOf(true, true), gw.videoCommands)
+    }
+
+    @Test
+    fun videoSingleShortClipWithoutNewFileContinues() = runTest {
+        val gw = FakeGateway(initialFileCount = 122)
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.CONTINUOUS_VIDEO, AutoCaptureParams(intervalSec = 0, clipSec = 60)))
+        runCurrent()
+
+        // 1 本目: 短時間終了かつ件数据え置き（1 回だけなら継続）
+        advanceTimeBy(4_000)
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        advanceTimeBy(
+            AutoCaptureEngine.STORAGE_FULL_FILE_COUNT_WAIT_MS +
+                AutoCaptureEngine.STORAGE_FULL_POLL_SETTLE_MS +
+                AutoCaptureEngine.CLIP_GAP_MS,
+        )
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+        assertEquals(listOf(true, true), gw.videoCommands)
+
+        // 2 本目: 通常録画で件数が増えれば連続カウントがリセットされる
+        advanceTimeBy(30_000)
+        gw.fileCount.value = 123
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        advanceTimeBy(AutoCaptureEngine.CLIP_GAP_MS + 100)
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+        assertEquals(listOf(true, true, true), gw.videoCommands)
+
+        // 3 本目: 再び 1 回だけ短時間＋件数据え置きでも停止しない
+        advanceTimeBy(4_000)
+        gw.capture.value = CaptureState(video = false)
+        runCurrent()
+        advanceTimeBy(
+            AutoCaptureEngine.STORAGE_FULL_FILE_COUNT_WAIT_MS +
+                AutoCaptureEngine.STORAGE_FULL_POLL_SETTLE_MS +
+                AutoCaptureEngine.CLIP_GAP_MS,
+        )
+        runCurrent()
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+        assertEquals(listOf(true, true, true, true), gw.videoCommands)
+    }
+
+    @Test
+    fun photoIntervalThreeShotsWithoutNewFileStopsStorageFull() = runTest {
+        val gw = FakeGateway(initialFileCount = 122)
+        val eng = engine(gw)
+
+        assertTrue(eng.start(AutoCaptureMode.PHOTO_INTERVAL, AutoCaptureParams(intervalSec = 30)))
+        runCurrent()
+        assertEquals(1, gw.photoCount)
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 2 回目: まだ継続
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(2, gw.photoCount)
+        assertEquals(AutoCapturePhase.RUNNING, eng.state.value.phase)
+
+        // 3 回目: 3 回送って FILE_COUNT が増えなければ STORAGE_FULL で停止
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(3, gw.photoCount)
+        advanceTimeBy(
+            AutoCaptureEngine.STORAGE_FULL_FILE_COUNT_WAIT_MS +
+                AutoCaptureEngine.STORAGE_FULL_POLL_SETTLE_MS +
+                100,
+        )
+        runCurrent()
+        assertEquals(AutoCapturePhase.STOPPED, eng.state.value.phase)
+        assertEquals(AutoCaptureStopReason.STORAGE_FULL, eng.state.value.stopReason)
+        assertEquals(3, gw.photoCount)
+        assertTrue(gw.pollCount >= 1)
     }
 }

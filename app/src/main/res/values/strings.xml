@@ -461,6 +461,8 @@
     <string name="auto_capture_paused_transfer">転送中一時停止</string>
     <string name="auto_capture_waiting_reconnect">再接続待機</string>
     <string name="auto_capture_stop_battery_low">電池不足</string>
+    <string name="auto_capture_stop_storage_full">容量不足</string>
+    <string name="auto_capture_notification_storage_full">グラスの空き容量不足で停止</string>
     <string name="auto_capture_stop_reconnect_timeout">再接続失敗</string>
     <string name="auto_capture_stop_video_start_failed">録画開始失敗</string>
     <string name="auto_capture_stop_live_active">ライブ実行中</string>
