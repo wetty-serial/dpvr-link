@@ -232,7 +232,7 @@ class HermesWsClient(
             // source は Hermes 側の固定値（cli/tui/gui/acp/tool/oneshot）しか受け付けない。
             // 以前の "dpvr-glass" は 2026-12 の Hermes で invalid params になっていた。名乗りは client で行う
             put("source", "gui")
-            put("client", buildJsonObject { put("name", "DPVR Link") })
+            put("client", buildJsonObject { put("name", "dpvr-link") })
         }))
 
     /** [storedId] is the persistent session id (the one the AI screen copies); the reply names the runtime id. */

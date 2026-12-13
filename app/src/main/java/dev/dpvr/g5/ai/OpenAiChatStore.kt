@@ -152,8 +152,9 @@ class OpenAiChatStore(
                 messages = s.messages.mapNotNull { m ->
                     when {
                         m.id != assistantId -> m
-                        m.text.isEmpty() -> null
-                        else -> m.copy(streaming = false)
+                        m.text.isBlank() -> null
+                        // 応答の先頭に空行が付く接続先がある（Hermes の API サーバー、実機 2026-12-13）
+                        else -> m.copy(text = m.text.trim(), streaming = false)
                     }
                 },
                 streaming = false,

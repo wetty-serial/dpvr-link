@@ -50,7 +50,6 @@ private val OPENAI_PRESETS = listOf(
     Triple("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     Triple("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-    Triple("Ollama", "http://192.168.1.10:11434/v1", "llama3.2"),
 )
 
 /**

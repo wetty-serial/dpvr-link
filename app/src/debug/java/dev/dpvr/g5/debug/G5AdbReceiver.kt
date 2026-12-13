@@ -107,6 +107,20 @@ class G5AdbReceiver : BroadcastReceiver() {
                 G5Log.i("ADB mcp enabled=${repo.settings.value.mcpEnabled}")
             }
             "timesync" -> g5.commands.syncTime()
+            // 音声入力の検証（debug のみ）: 16kHz mono WAV をグラスのウェイク音声として流す --es path /data/local/tmp/q.wav
+            "aiwav" -> {
+                val wav = java.io.File(i.getStringExtra("path").orEmpty()).readBytes()
+                dev.dpvr.g5.ai.AiRuntime.wakeStarted()
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ dev.dpvr.g5.ai.AiRuntime.wakeAudio(wav) }, 300)
+                G5Log.i("ADB aiwav bytes=${wav.size}")
+            }
+            // AI の接続先（debug のみ）: --es url http://127.0.0.1:8642/v1 --es key K --es model M [--es provider HERMES]
+            "aiopenai" -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
+                repo.setOpenAi(i.getStringExtra("url").orEmpty(), i.getStringExtra("key").orEmpty(), i.getStringExtra("model").orEmpty(), i.getStringExtra("stt") ?: "whisper-1")
+                repo.setAiProvider(dev.dpvr.g5.core.AiProvider.valueOf(i.getStringExtra("provider") ?: "OPENAI"))
+                G5Log.i("ADB aiopenai provider=${repo.settings.value.effectiveAiProvider} model=${repo.settings.value.openAiModel}")
+            }
             // グラス録画 1 本の長さ: --ei sec 600
             "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
             // 自動撮影検証: 0x22 0x30（撮影・保存）を 1 回送る

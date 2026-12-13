@@ -45,17 +45,21 @@ class AndroidTranscriber(private val context: Context) : VoiceTranscriber {
         }
         val (read, write) = ParcelFileDescriptor.createPipe()
         try {
+            // 端末内認識（Soda）は音声ファイル入力だと最終結果が空のことがある（実機 2026-12-13）。途中結果の最後を控える
+            var lastPartial = ""
             suspendCancellableCoroutine { cont ->
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onResults(results: Bundle?) {
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        val final = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                        val text = final.ifBlank { lastPartial }
+                        G5Log.i("AI device stt final=${final.length} partial=${lastPartial.length}")
                         if (cont.isActive) cont.resume(text)
                     }
 
                     override fun onError(error: Int) {
                         G5Log.i("AI device stt error=$error")
                         // 7 = 聞き取れない（発話なし）。空文字で返す
-                        if (cont.isActive) cont.resume("")
+                        if (cont.isActive) cont.resume(lastPartial)
                     }
 
                     override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -63,12 +67,19 @@ class AndroidTranscriber(private val context: Context) : VoiceTranscriber {
                     override fun onRmsChanged(rmsdB: Float) = Unit
                     override fun onBufferReceived(buffer: ByteArray?) = Unit
                     override fun onEndOfSpeech() = Unit
-                    override fun onPartialResults(partialResults: Bundle?) = Unit
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                            ?.takeIf { it.isNotBlank() }?.let { lastPartial = it }
+                    }
+                    override fun onSegmentResults(segmentResults: Bundle) {
+                        G5Log.i("AI device stt segment")
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)

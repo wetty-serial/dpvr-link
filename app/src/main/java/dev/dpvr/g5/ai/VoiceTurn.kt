@@ -156,6 +156,7 @@ class VoiceTurn(
                 }
                 _state.value = VoiceTurnState.Transcribing
                 val transcript = transcriber.transcribe(wav).trim()
+                io.github.wettyserial.g5.G5Log.i("VOICE transcript chars=${transcript.length}")
                 if (transcript.isEmpty()) {
                     _state.value = VoiceTurnState.Idle
                     return@launch
@@ -183,6 +184,7 @@ class VoiceTurn(
                 throw e
             } catch (e: Exception) {
                 player.stop()
+                io.github.wettyserial.g5.G5Log.i("VOICE error ${e.javaClass.simpleName}: ${e.message}")
                 _state.value = VoiceTurnState.Error(e.message ?: "音声処理に失敗")
             }
         }
