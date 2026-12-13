@@ -133,7 +133,8 @@ class McpProtocolHandler(
         return jsonResult(id, encodeToolResult(toolResult))
     }
 
-    private suspend fun dispatchTool(name: String, args: JsonObject): McpToolResult = when (name) {
+    private suspend fun dispatchTool(name: String, args: JsonObject): McpToolResult {
+        return when (name) {
         "glass_status" -> gateway.glassStatus()
         "take_photo" -> {
             val preview = args.booleanOrDefault("preview", true)
@@ -405,6 +406,7 @@ class McpProtocolHandler(
 
     private class UnknownToolException(val toolName: String) : Exception()
 }
+    }
 
 private data class OptionalInt(val value: Int?)
 
