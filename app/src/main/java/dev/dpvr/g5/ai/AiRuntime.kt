@@ -9,6 +9,7 @@ import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.media.MediaAudioPlayer
 import dev.dpvr.g5.media.ScoVoiceCapture
 import dev.dpvr.g5.service.G5ConnectionService
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,8 @@ object AiRuntime {
     // BLE Binder スレッド（0x97 / INVOKE_AI）と Main から触るので可視性を保証する（P1-01）。
     @Volatile private var runtime: Runtime? = null
     @Volatile private var liveVoice: LiveVoice? = null
+    /** ライブセッションの世代番号。旧 teardown が新セッションの音声経路を戻すのを防ぐ。 */
+    private val liveGeneration = AtomicLong(0)
     private var chatJob: Job? = null
     private var voiceJob: Job? = null
     private var liveJob: Job? = null
@@ -266,6 +269,7 @@ object AiRuntime {
         stopLiveCollectors()
         _captions.value = emptyList()
         _muted.value = false
+        val generation = liveGeneration.incrementAndGet()
         val live = LiveVoice(
             context = context,
             rest = current.rest,
@@ -274,7 +278,8 @@ object AiRuntime {
                 current.store.liveTurn(prompt, voiceContext, onInterim)
             },
             scope = scope,
-            onMicActive = ::setMicActive,
+            onMicActive = { active -> if (liveGeneration.get() == generation) setMicActive(active) },
+            shouldRestoreAudio = { liveGeneration.get() == generation },
         )
         liveVoice = live
         liveJob = scope.launch { live.state.collect { _live.value = it } }

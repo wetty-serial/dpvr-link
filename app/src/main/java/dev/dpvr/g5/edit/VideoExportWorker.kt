@@ -178,12 +178,14 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
             // runTransformer が Transformer.cancel() の完了（CountDownLatch）を待ってから戻るため、
             // ここでの削除は cancel 後に走る（P0-11: 後から .tmp_* が再作成されない）。
             temp?.let { runCatching { it.delete() } }
-            progress.close()
+            progress.cancel()
+            publisher.cancel()
             VideoExportStatus.cancelled(workId)
             throw e
         } catch (e: Exception) {
             temp?.let { runCatching { it.delete() } }
             progress.cancel()
+            publisher.cancel()
             val message = e.message ?: e.javaClass.simpleName
             VideoExportStatus.fail(workId, message)
             Result.failure(workDataOf(KEY_MESSAGE to message, KEY_SOURCE to request.sourceName))
@@ -316,6 +318,8 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 finish()
+                // 終了後にキャンセルが来ても 2 秒ブロックしないよう解放する
+                stopped.countDown()
                 if (cont.isActive) cont.resume(Unit)
             }
 
@@ -325,6 +329,7 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
                 exportException: ExportException,
             ) {
                 finish()
+                stopped.countDown()
                 if (cont.isActive) cont.resumeWithException(exportException)
             }
         }

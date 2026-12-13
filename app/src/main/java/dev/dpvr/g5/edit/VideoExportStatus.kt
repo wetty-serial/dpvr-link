@@ -52,11 +52,16 @@ object VideoExportStatus {
 
     internal fun publish(workId: String?, phase: VideoExportPhase, percent: Int, outputName: String? = null) {
         updateFor(workId) {
-            it.copy(
-                phase = phase,
-                percent = percent.coerceIn(0, 100),
-                outputName = outputName ?: it.outputName,
-            )
+            // 終端状態に到達した後の遅延進捗は無視する
+            if (it.isFinished) {
+                it
+            } else {
+                it.copy(
+                    phase = phase,
+                    percent = percent.coerceIn(0, 100),
+                    outputName = outputName ?: it.outputName,
+                )
+            }
         }
     }
 

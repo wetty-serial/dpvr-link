@@ -171,7 +171,14 @@ class HermesWsClient(
                                 HermesResult.Ok(ticket)
                             }
                         }
-                        reply.code == 401 || reply.code == 403 || reply.code == 404 -> HermesResult.Ok(null)
+                        reply.code == 404 -> HermesResult.Ok(null)
+                        reply.code == 401 || reply.code == 403 -> HermesResult.Err(
+                            HermesError(
+                                HermesErrorKind.AUTH,
+                                "ws-ticket unauthorized: HTTP ${reply.code}",
+                                httpStatus = reply.code,
+                            ),
+                        )
                         else -> HermesResult.Err(
                             HermesError(
                                 HermesErrorKind.HTTP,
@@ -299,29 +306,36 @@ class HermesWsClient(
         keepaliveJob = scope.launch {
             while (!closed) {
                 delay(pingIntervalMs)
-                when {
+                val result = when {
                     closed -> return@launch
                     !_isConnected.value -> connect()
-                    System.currentTimeMillis() - lastInboundAt >= silenceTimeoutMs -> reconnect()
-                    else -> sendPing()
+                    System.currentTimeMillis() - lastInboundAt >= silenceTimeoutMs ->
+                        reconnect("WebSocket silent for ${silenceTimeoutMs}ms")
+                    !sendPing() -> reconnect("WebSocket ping failed")
+                    else -> null
+                }
+                // 認証エラー時は再接続ループを止める
+                if (result is HermesResult.Err && result.error.kind == HermesErrorKind.AUTH) {
+                    return@launch
                 }
             }
         }
     }
 
-    private suspend fun reconnect() {
+    private suspend fun reconnect(reason: String): HermesResult<Unit> = connectMutex.withLock {
+        if (closed) return@withLock closedResult()
         val stale = socket
         socket = null
         _isConnected.value = false
         stale?.cancel()
-        failPending(HermesError(HermesErrorKind.TIMEOUT, "WebSocket silent for ${silenceTimeoutMs}ms"))
-        connect()
+        failPending(HermesError(HermesErrorKind.TIMEOUT, reason))
+        connectLocked()
     }
 
-    private fun sendPing() {
-        val webSocket = socket ?: return
+    private fun sendPing(): Boolean {
+        val webSocket = socket ?: return false
         val id = "ping-${idCounter.incrementAndGet()}"
-        webSocket.send(hermesJson.encodeToString(JsonRpcRequest(id = id, method = "gateway.ping")))
+        return webSocket.send(hermesJson.encodeToString(JsonRpcRequest(id = id, method = "gateway.ping")))
     }
 
     private fun handleFrame(text: String) {
@@ -367,7 +381,12 @@ class HermesWsClient(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val error = HermesError(HermesErrorKind.NETWORK, t.message ?: "WebSocket failure")
+            val code = response?.code
+            val error = if (code == 401 || code == 403) {
+                HermesError(HermesErrorKind.AUTH, "WebSocket unauthorized: HTTP $code", httpStatus = code)
+            } else {
+                HermesError(HermesErrorKind.NETWORK, t.message ?: "WebSocket failure", httpStatus = code)
+            }
             if (!opened.isCompleted) opened.completeExceptionally(HermesException(error))
             onSocketGone(webSocket, error)
         }

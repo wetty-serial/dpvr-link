@@ -321,7 +321,7 @@ class LiveController private constructor(private val context: Context) {
         monitor.enabled = false
         runCatching { client?.stop() }
         stopEverythingAsync(client)
-        G5WifiClient.stop()
+        stopWifi()
         _preview.value = G5RtspClient.State.Failed(
             reason ?: context.getString(R.string.live_reason_connection_failed),
         )

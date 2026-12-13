@@ -3,6 +3,8 @@ package dev.dpvr.g5.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.wifi.MediaExport
 import dev.dpvr.g5.wifi.MediaLibrary
@@ -238,13 +240,17 @@ internal object GeminiImagePreparer {
         ) ?: throw IOException("failed to decode image")
 
         val (targetW, targetH) = GeminiStyleTransform.computeDownscaleDimensions(decoded.width, decoded.height)
-        val finalBitmap = if (targetW != decoded.width || targetH != decoded.height) {
+        val scaled = if (targetW != decoded.width || targetH != decoded.height) {
             Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
                 if (it !== decoded) decoded.recycle()
             }
         } else {
             decoded
         }
+        // 再圧縮で EXIF Orientation が消えるため、回転・反転を画素へ焼き込む
+        val finalBitmap = applyExifOrientation(scaled, readOrientation(file))
+        val outW = finalBitmap.width
+        val outH = finalBitmap.height
         val out = ByteArrayOutputStream()
         try {
             if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, DOWNSCALE_JPEG_QUALITY, out)) {
@@ -253,12 +259,45 @@ internal object GeminiImagePreparer {
         } finally {
             finalBitmap.recycle()
         }
-        G5Log.i("GEMINI downscaled ${bounds.outWidth}x${bounds.outHeight} -> ${targetW}x${targetH} (${out.size()}B)")
+        G5Log.i("GEMINI downscaled ${bounds.outWidth}x${bounds.outHeight} -> ${outW}x${outH} (${out.size()}B)")
         return PreparedGeminiImage(
             bytes = out.toByteArray(),
             mimeType = "image/jpeg",
             downscaled = true,
         )
+    }
+
+    private fun readOrientation(file: File): Int = runCatching {
+        ExifInterface(file.absolutePath)
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                matrix.setRotate(180f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+        val upright = runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }.getOrNull() ?: return bitmap
+        if (upright !== bitmap) bitmap.recycle()
+        return upright
     }
 }
 

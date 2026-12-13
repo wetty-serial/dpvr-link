@@ -153,14 +153,19 @@ class LiveRecorder(context: Context) {
             audioTrack = -1
             muxerStarted = false
             clock.reset()
+            var stoppedOk = false
             if (m != null) {
-                runCatching { if (started) m.stop() }
-                    .onFailure { G5Log.i("REC stop ERR ${it.javaClass.simpleName}") }
+                if (started) {
+                    stoppedOk = runCatching { m.stop() }
+                        .onFailure { G5Log.i("REC stop ERR ${it.javaClass.simpleName}") }
+                        .isSuccess
+                }
                 runCatching { m.release() }
             }
-            if (!started || bytes <= 0) runCatching { out?.delete() }
+            // muxer.stop() 失敗時は壊れた MP4 を残さず後処理へ渡さない
+            if (!stoppedOk || bytes <= 0) runCatching { out?.delete() }
             else out?.let { LiveStabilizer.processAsync(app, it) }
-            G5Log.i("REC stop ${out?.name} bytes=$bytes started=$started")
+            G5Log.i("REC stop ${out?.name} bytes=$bytes started=$started ok=$stoppedOk")
             bytes = 0
             _state.value = State.Idle
         }

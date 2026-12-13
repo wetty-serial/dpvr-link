@@ -90,11 +90,14 @@ object VideoMotionEstimator {
         width: Int,
         height: Int,
         out: FloatArray,
+        cropLeft: Int = 0,
+        cropTop: Int = 0,
     ): Boolean {
-        if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride <= 0) return false
+        if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride <= 0 || cropLeft < 0 || cropTop < 0) return false
         val (aw, ah) = analysisSize(width, height)
         if (out.size < aw * ah) return false
-        val base = src.position()
+        // Image.cropRect の left/top オフセットを加算して有効領域から読む
+        val base = src.position().toLong() + cropTop.toLong() * rowStride + cropLeft.toLong() * pixelStride
         val offset = DECIMATION / 2
         val limit = src.limit()
         var o = 0
@@ -237,9 +240,13 @@ object VideoMotionEstimator {
                                 try {
                                     val plane = image.planes[0]
                                     val crop = image.cropRect
+                                    var cropLeft = 0
+                                    var cropTop = 0
                                     if (crop.width() > 0 && crop.height() > 0) {
                                         planeW = crop.width()
                                         planeH = crop.height()
+                                        cropLeft = crop.left.coerceAtLeast(0)
+                                        cropTop = crop.top.coerceAtLeast(0)
                                     }
                                     val (aw, ah) = analysisSize(planeW, planeH)
                                     analysisW = aw
@@ -248,7 +255,7 @@ object VideoMotionEstimator {
                                     var buf = scratch
                                     if (buf == null || buf.size < need) buf = FloatArray(need)
                                     gray = buf
-                                    downscaleY(plane.buffer, plane.rowStride, plane.pixelStride, planeW, planeH, buf)
+                                    downscaleY(plane.buffer, plane.rowStride, plane.pixelStride, planeW, planeH, buf, cropLeft, cropTop)
                                 } finally {
                                     image.close()
                                 }

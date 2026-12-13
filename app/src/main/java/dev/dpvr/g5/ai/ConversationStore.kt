@@ -111,11 +111,23 @@ class ConversationStore(
 
     /** WS イベント購読。close() で必ず止める（P1-01）。 */
     private var eventsJob: Job? = null
+    private var connectionJob: Job? = null
 
     @Volatile private var closed = false
 
     init {
         eventsJob = scope.launch { events.collect(::onEvent) }
+        connectionJob = scope.launch {
+            var wasConnected = false
+            ws.isConnected.collect { connected ->
+                // 送信後の WS 切断で 120 秒ハングしないよう進行中ターンを即失敗させる
+                if (wasConnected && !connected && !closed) {
+                    val hasTurn = synchronized(lock) { turn != null }
+                    if (hasTurn) failTurn("WebSocket disconnected")
+                }
+                wasConnected = connected
+            }
+        }
     }
 
     // ── セッション ──────────────────────────────────────────────────────────────────────────
@@ -243,13 +255,15 @@ class ConversationStore(
             turnInterim = null
         }
         pending?.cancel()
-        _state.update { it.copy(streaming = false) }
+        _state.update { it.copy(messages = it.messages.stopStreaming(), streaming = false) }
     }
 
     fun close() {
         closed = true
         eventsJob?.cancel()
         eventsJob = null
+        connectionJob?.cancel()
+        connectionJob = null
         cancelTurn()
         ws.close()
     }
@@ -423,8 +437,11 @@ class ConversationStore(
     }
 
     private fun setError(message: String) {
-        _state.update { it.copy(error = message, streaming = false) }
+        _state.update { it.copy(messages = it.messages.stopStreaming(), error = message, streaming = false) }
     }
+
+    private fun List<ChatMessage>.stopStreaming(): List<ChatMessage> =
+        if (any { it.streaming }) map { if (it.streaming) it.copy(streaming = false) else it } else this
 
     private fun List<ChatMessage>.replaceOrAppend(id: Long, message: ChatMessage): List<ChatMessage> =
         if (any { it.id == id }) map { if (it.id == id) message else it } else this + message

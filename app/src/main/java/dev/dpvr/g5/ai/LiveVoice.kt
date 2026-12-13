@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -81,6 +82,7 @@ class LiveVoice(
     private val delegation: LiveDelegation,
     private val scope: CoroutineScope,
     private val onMicActive: (Boolean) -> Unit,
+    private val shouldRestoreAudio: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow<LiveVoiceState>(LiveVoiceState.Idle)
     val state: StateFlow<LiveVoiceState> = _state.asStateFlow()
@@ -140,12 +142,12 @@ class LiveVoice(
     fun close() {
         if (!running || finalized.get() || closing) return
         closing = true
-        val sent = send(sessionCloseEvent())
         // 起動途中（SCO 待機・ICE 収集・HTTP 応答待ち）でも破棄後の再開を防ぐ（P0-03）。
         if (job?.isActive == true) job?.cancel()
         delegationJob?.cancel()
         delegationJob = null
         scope.launch {
+            val sent = send(sessionCloseEvent())
             if (sent) withTimeoutOrNull(CLOSE_TIMEOUT_MS) { closed.await() }
             finish()
         }
@@ -153,9 +155,15 @@ class LiveVoice(
 
     /** ミュート。ローカルトラックの有効/無効と DataChannel 通知の両方を行う。 */
     fun setMuted(muted: Boolean) {
+        if (finalized.get()) return
         _muted.value = muted
-        localTrack?.setEnabled(!muted)
-        send(inputAudioMuteEvent(muted, nextEventId(if (muted) "mute" else "unmute")))
+        val payload = inputAudioMuteEvent(muted, nextEventId(if (muted) "mute" else "unmute"))
+        // teardown の dispose と競合しないよう同一ディスパッチャ上で実行する
+        scope.launch(WEBRTC_DISPATCHER) {
+            if (finalized.get()) return@launch
+            runCatching { localTrack?.setEnabled(!muted) }
+            sendOnWebRtcThread(payload)
+        }
     }
 
     // ── session ────────────────────────────────────────────────────────────────────────────
@@ -303,6 +311,8 @@ class LiveVoice(
     /** 委任 1 件: 会話窓から本文と文脈を作り、Hermes ターンの結果を commentary で戻す。 */
     private fun delegate(id: String) {
         if (finalized.get()) return
+        // 前の委任が残っていれば中止して上書きを防ぐ
+        delegationJob?.cancel()
         activeDelegation = id
         lastThinking = null
         _state.value = LiveVoiceState.Delegating
@@ -310,8 +320,10 @@ class LiveVoice(
         delegationJob = scope.launch {
             if (prompt.prompt.isBlank()) {
                 send(thinkingAppend(id, nextEventId("think"), NO_SPEECH_NOTE))
-                activeDelegation = null
-                if (!finalized.get()) _state.value = if (started) LiveVoiceState.Listening else _state.value
+                if (activeDelegation == id) {
+                    activeDelegation = null
+                    if (!finalized.get() && started) _state.value = LiveVoiceState.Listening
+                }
                 return@launch
             }
             if (send(thinkingAppend(id, nextEventId("think"), PROGRESS_NOTE))) lastThinking = PROGRESS_NOTE
@@ -319,7 +331,11 @@ class LiveVoice(
                 delegation.submit(prompt.prompt, prompt.context) { interim ->
                     if (interim != lastThinking) {
                         val sent = thinkingAppend(id, nextEventId("think"), interim)
-                        if (sent != null && send(sent)) lastThinking = interim
+                        if (sent != null) {
+                            scope.launch(WEBRTC_DISPATCHER) {
+                                if (sendOnWebRtcThread(sent)) lastThinking = interim
+                            }
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -335,8 +351,10 @@ class LiveVoice(
                     send(commentaryAppend(id, nextEventId("say"), chunk))
                 }
             }
-            if (activeDelegation == id) activeDelegation = null
-            if (!finalized.get()) _state.value = if (started) LiveVoiceState.Listening else _state.value
+            if (activeDelegation == id) {
+                activeDelegation = null
+                if (!finalized.get() && started) _state.value = LiveVoiceState.Listening
+            }
         }
     }
 
@@ -345,8 +363,14 @@ class LiveVoice(
         _captions.value = trimTranscript(_captions.value + fragment)
     }
 
-    private fun send(payload: String?): Boolean {
-        if (payload == null) return false
+    private suspend fun send(payload: String?): Boolean {
+        if (payload == null || finalized.get()) return false
+        return withContext(WEBRTC_DISPATCHER) { sendOnWebRtcThread(payload) }
+    }
+
+    /** [WEBRTC_DISPATCHER] 上でのみ呼ぶ（`teardown()` の dispose と直列化する）。 */
+    private fun sendOnWebRtcThread(payload: String?): Boolean {
+        if (payload == null || finalized.get()) return false
         val channel = events ?: return false
         if (channel.state() != DataChannel.State.OPEN) return false
         return runCatching {
@@ -482,8 +506,11 @@ class LiveVoice(
         runCatching { adm?.release() }
         adm = null
         audioManager?.let { manager ->
-            runCatching { manager.clearCommunicationDevice() }
-            runCatching { manager.mode = AudioManager.MODE_NORMAL }
+            // 新セッションが開始済みなら音声経路を戻さない
+            if (shouldRestoreAudio()) {
+                runCatching { manager.clearCommunicationDevice() }
+                runCatching { manager.mode = AudioManager.MODE_NORMAL }
+            }
         }
         audioManager = null
     }
