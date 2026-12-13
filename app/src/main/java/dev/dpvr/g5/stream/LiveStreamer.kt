@@ -34,6 +34,8 @@ class LiveStreamer(context: Context) {
         data class Reconnecting(val attempt: Int, val max: Int) : State
         data class Live(val kbps: Int, val elapsedSec: Long) : State
         data class Failed(val reason: String) : State
+
+        val isActive: Boolean get() = this is Connecting || this is Reconnecting || this is Live
     }
 
     private class SessionConfig(
@@ -97,13 +99,7 @@ class LiveStreamer(context: Context) {
         synchronized(lock) {
             val gen = ++clientGen
             c = createClient(profile.protocol, gen)
-            if (sps != null && pps != null) c.videoInfo(sps, pps)
-            if (plan.audio) {
-                c.audioInfo(audioSampleRate)
-            } else {
-                // 音声が無い配信で RootEncoder に偽の音声トラックを宣言させない
-                c.onlyVideo()
-            }
+            configureClient(c, sps, pps, plan.audio, audioSampleRate)
             sessionConfig = cfg
             client = c
             reconnectAttempt = 0
@@ -143,15 +139,33 @@ class LiveStreamer(context: Context) {
     /** 接続前に諦める（トランスコーダの初期化失敗など）。 */
     fun fail(reason: String) {
         G5Log.i("STREAM fail $reason")
-        val oldClient = resetSession()
-        runCatching { oldClient?.disconnect() }
-        _state.value = State.Failed(reason)
+        closeSession(State.Failed(reason))
     }
 
     fun stop() {
+        closeSession(State.Idle)
+    }
+
+    private fun closeSession(nextState: State) {
         val oldClient = resetSession()
         runCatching { oldClient?.disconnect() }
-        _state.value = State.Idle
+        _state.value = nextState
+    }
+
+    private fun configureClient(
+        c: Client,
+        sps: ByteArray?,
+        pps: ByteArray?,
+        hasAudio: Boolean,
+        audioSampleRate: Int,
+    ) {
+        if (sps != null && pps != null) c.videoInfo(sps, pps)
+        if (hasAudio) {
+            c.audioInfo(audioSampleRate)
+        } else {
+            // 音声が無い配信で RootEncoder に偽の音声トラックを宣言させない
+            c.onlyVideo()
+        }
     }
 
     private fun resetSession(): Client? = synchronized(lock) {
@@ -214,43 +228,49 @@ class LiveStreamer(context: Context) {
         }
     }
 
+    private sealed interface DisconnectAction {
+        data object Ignore : DisconnectAction
+        data object Exhausted : DisconnectAction
+        class Retry(val oldClient: Client?, val attempt: Int, val delayMs: Long, val waitGen: Long) : DisconnectAction
+    }
+
     private fun handleDisconnect(gen: Long, cause: String) {
-        val oldClient: Client?
-        val nextAttempt: Int
-        val delayMs: Long
-        val waitGen: Long
-        synchronized(lock) {
+        val action: DisconnectAction = synchronized(lock) {
             // stop() 後や古いクライアントからの重複コールバックは無視する
-            if (!active || gen != clientGen) return
-            nextAttempt = reconnectAttempt + 1
-            val d = streamReconnectDelayMs(nextAttempt)
-            if (d == null) {
-                oldClient = null
-                delayMs = -1L
-                waitGen = -1L
+            if (!active || gen != clientGen) {
+                DisconnectAction.Ignore
             } else {
-                reconnectAttempt = nextAttempt
-                clientGen++
-                waitGen = clientGen
-                oldClient = client
-                client = null
-                delayMs = d
-                _state.value = State.Reconnecting(nextAttempt, STREAM_RECONNECT_MAX)
+                val nextAttempt = reconnectAttempt + 1
+                val d = streamReconnectDelayMs(nextAttempt)
+                if (d == null) {
+                    DisconnectAction.Exhausted
+                } else {
+                    reconnectAttempt = nextAttempt
+                    val waitGen = ++clientGen
+                    val oldClient = client
+                    client = null
+                    _state.value = State.Reconnecting(nextAttempt, STREAM_RECONNECT_MAX)
+                    DisconnectAction.Retry(oldClient, nextAttempt, d, waitGen)
+                }
             }
         }
-        if (delayMs < 0L) {
-            fail(app.getString(R.string.live_reason_connection_failed))
-            return
+        val retry = when (action) {
+            DisconnectAction.Ignore -> return
+            DisconnectAction.Exhausted -> {
+                fail(app.getString(R.string.live_reason_connection_failed))
+                return
+            }
+            is DisconnectAction.Retry -> action
         }
-        G5Log.i("STREAM reconnect $nextAttempt/$STREAM_RECONNECT_MAX in ${delayMs}ms ($cause)")
-        runCatching { oldClient?.disconnect() }
+        G5Log.i("STREAM reconnect ${retry.attempt}/$STREAM_RECONNECT_MAX in ${retry.delayMs}ms ($cause)")
+        runCatching { retry.oldClient?.disconnect() }
         val t = Thread({
             try {
-                Thread.sleep(delayMs)
+                Thread.sleep(retry.delayMs)
             } catch (_: InterruptedException) {
                 return@Thread
             }
-            reconnect(waitGen)
+            reconnect(retry.waitGen)
         }, "g5-stream-reconnect").apply {
             isDaemon = true
             setUncaughtExceptionHandler { _, e ->
@@ -258,7 +278,7 @@ class LiveStreamer(context: Context) {
             }
         }
         val shouldStart = synchronized(lock) {
-            if (active && clientGen == waitGen) {
+            if (active && clientGen == retry.waitGen) {
                 reconnectThread = t
                 true
             } else {
@@ -277,14 +297,7 @@ class LiveStreamer(context: Context) {
             cfg = sessionConfig ?: return
             newGen = ++clientGen
             newClient = createClient(cfg.protocol, newGen)
-            val sps = cfg.sps
-            val pps = cfg.pps
-            if (sps != null && pps != null) newClient.videoInfo(sps, pps)
-            if (cfg.hasAudio) {
-                newClient.audioInfo(cfg.audioSampleRate)
-            } else {
-                newClient.onlyVideo()
-            }
+            configureClient(newClient, cfg.sps, cfg.pps, cfg.hasAudio, cfg.audioSampleRate)
             client = newClient
             reconnectThread = null
         }

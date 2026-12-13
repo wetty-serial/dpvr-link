@@ -42,13 +42,6 @@ object RotationMath {
             0f, 0f, 0f, 1f,
         )
     }
-
-    /** [matrix] を点 (x, y, 0) に適用する（検算・テスト用）。 */
-    fun mapPoint(matrix: FloatArray, x: Float, y: Float): Pair<Float, Float> {
-        val px = matrix[0] * x + matrix[4] * y + matrix[12]
-        val py = matrix[1] * x + matrix[5] * y + matrix[13]
-        return px to py
-    }
 }
 
 /** 受信スレッドから渡す 1 フレーム分の H.264 Access Unit（Annex-B）。 */
@@ -67,25 +60,17 @@ class AccessUnitQueue(capacity: Int = DEFAULT_CAPACITY) {
     private val items = ArrayList<AccessUnit>(max)
 
     /** 入れたら true、捨てたら false。 */
-    fun offer(au: AccessUnit): Boolean = lock.withLock {
-        when {
-            items.size < max -> {
-                items.add(au)
-                notEmpty.signalAll()
-                true
-            }
-            !au.keyFrame -> false
-            else -> {
+    fun offer(au: AccessUnit): Boolean {
+        return lock.withLock {
+            if (items.size >= max) {
+                if (!au.keyFrame) return false
                 val victim = items.indexOfFirst { !it.keyFrame }
-                if (victim < 0) {
-                    false
-                } else {
-                    items.removeAt(victim)
-                    items.add(au)
-                    notEmpty.signalAll()
-                    true
-                }
+                if (victim < 0) return false
+                items.removeAt(victim)
             }
+            items.add(au)
+            notEmpty.signalAll()
+            true
         }
     }
 

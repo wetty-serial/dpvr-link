@@ -21,7 +21,6 @@ class StreamStartPlanTest {
         // LiveController は回転時に sps/pps = null を渡すが、渡してしまっても遅延する
         val plan = planStreamStart(deferVideo = true, sps = sps, pps = pps, audioSampleRate = 16000)
         assertFalse(plan.immediate)
-        assertTrue(plan.deferred)
         assertTrue(plan.video)
         assertTrue(plan.audio)
     }
@@ -38,7 +37,6 @@ class StreamStartPlanTest {
     fun passthroughConnectsImmediatelyWhenSpsAndPpsExist() {
         val plan = planStreamStart(deferVideo = false, sps = sps, pps = pps, audioSampleRate = 16000)
         assertTrue(plan.immediate)
-        assertFalse(plan.deferred)
         assertTrue(plan.audio)
     }
 

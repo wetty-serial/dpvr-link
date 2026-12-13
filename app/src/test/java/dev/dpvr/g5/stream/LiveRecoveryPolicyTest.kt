@@ -11,10 +11,8 @@ class LiveRecoveryPolicyTest {
     @Test
     fun threeAttemptsThenGiveUp() {
         val p = LiveRecoveryPolicy(maxAttempts = 3, delayMs = 2_000)
-        assertFalse(p.active)
         assertFalse(p.exhausted)
         assertEquals(2_000L, p.nextDelay())
-        assertTrue(p.active)
         assertEquals(2_000L, p.nextDelay())
         assertEquals(2_000L, p.nextDelay())
         assertTrue(p.exhausted)

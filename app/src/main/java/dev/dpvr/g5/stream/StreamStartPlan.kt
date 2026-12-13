@@ -14,10 +14,7 @@ data class StreamStartPlan(
     val immediate: Boolean,
     /** 音声を送るか（SDP に AAC トラックがあったか）。 */
     val audio: Boolean,
-) {
-    /** 接続待ちのまま、トランスコーダの SPS/PPS を待つ状態か。 */
-    val deferred: Boolean get() = video && !immediate
-}
+)
 
 /** [LiveStreamer.start] の引数から計画を立てる。 */
 fun planStreamStart(

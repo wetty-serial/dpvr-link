@@ -20,9 +20,6 @@ class RecorderClock {
     private var videoArrivalMapUs: Long? = null
     private var audioArrivalMapUs: Long? = null
 
-    /** 映像が始まったか（この時点で muxer.start してよい）。 */
-    val started: Boolean get() = originUs != null
-
     /**
      * 映像 AU（pts = [ptsUs]）が受信口に届いた時刻。最初の 1 回だけ覚える。
      * 鮮明化（トランスコーダ経由）でも遅延の無い受信口で呼ぶこと（実機 2026-12-13: 変換遅延分だけ音が先行していた）。

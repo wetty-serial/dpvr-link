@@ -1,6 +1,7 @@
 package dev.dpvr.g5.stream
 
 import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.rtsp.AvcCsd
 
 import android.content.Context
 import android.media.MediaCodec
@@ -32,7 +33,7 @@ class LiveRecorder(context: Context) {
 
     sealed interface State {
         data object Idle : State
-        data class Recording(val elapsedMs: Long, val bytes: Long) : State
+        data class Recording(val elapsedMs: Long) : State
         data class Failed(val reason: String) : State
     }
 
@@ -99,7 +100,7 @@ class LiveRecorder(context: Context) {
                 startedAtMs = System.currentTimeMillis()
                 active = true
             }
-            _state.value = State.Recording(0, 0)
+            _state.value = State.Recording(0)
             startTicker()
             G5Log.i("REC start ${out.name} ${width}x$height rot=${LiveRotation.normalize(rotation)} audio=${a >= 0}")
         } catch (e: Exception) {
@@ -152,9 +153,9 @@ class LiveRecorder(context: Context) {
 
     /** 書き込みが始まる前に止めたら空ファイルを残さない。二重停止・未開始でも安全。 */
     fun stop() {
-        ticker?.interrupt()
-        ticker = null
         synchronized(lock) {
+            ticker?.interrupt()
+            ticker = null
             active = false
             val m = muxer
             val out = file
@@ -197,7 +198,7 @@ class LiveRecorder(context: Context) {
                     if (!active) break
                     // stop() が Idle にした後で Recording を書き戻さないよう原子的に更新する
                     _state.update { cur ->
-                        if (cur is State.Recording) State.Recording(System.currentTimeMillis() - startedAtMs, bytes) else cur
+                        if (cur is State.Recording) State.Recording(System.currentTimeMillis() - startedAtMs) else cur
                     }
                 }
             } catch (_: InterruptedException) {
@@ -220,8 +221,8 @@ class LiveRecorder(context: Context) {
     /** MediaMuxer の AVC トラックは csd に開始コード付き SPS/PPS を要求する（デコーダと同じ形）。 */
     private fun videoFormat(width: Int, height: Int, sps: ByteArray, pps: ByteArray): MediaFormat =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setByteBuffer("csd-0", ByteBuffer.wrap(START_CODE + sps))
-            setByteBuffer("csd-1", ByteBuffer.wrap(START_CODE + pps))
+            setByteBuffer("csd-0", ByteBuffer.wrap(AvcCsd.withStartCode(sps)))
+            setByteBuffer("csd-1", ByteBuffer.wrap(AvcCsd.withStartCode(pps)))
         }
 
     /** SDP の config=（AudioSpecificConfig）をそのまま csd-0 にする。G5 は 1408 = AAC-LC 16 kHz mono。 */
@@ -230,8 +231,4 @@ class LiveRecorder(context: Context) {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setByteBuffer("csd-0", ByteBuffer.wrap(asc))
         }
-
-    private companion object {
-        val START_CODE = byteArrayOf(0, 0, 0, 1)
-    }
 }

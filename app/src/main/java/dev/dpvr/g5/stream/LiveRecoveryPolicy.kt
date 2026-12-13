@@ -17,14 +17,14 @@ class LiveRecoveryPolicy(
     /** これまでに予約した試行回数。 */
     val attempts: Int get() = synchronized(lock) { count }
 
-    /** 復帰中か（UI を Failed に落とさない判断に使う）。 */
-    val active: Boolean get() = synchronized(lock) { count > 0 }
-
     /** 次の試行までの待ち時間。上限に達していたら null。 */
     fun nextDelay(): Long? = synchronized(lock) {
-        if (count >= maxAttempts) return null
-        count++
-        delayMs
+        if (count >= maxAttempts) {
+            null
+        } else {
+            count++
+            delayMs
+        }
     }
 
     /** 復帰できたので回数を戻す。 */

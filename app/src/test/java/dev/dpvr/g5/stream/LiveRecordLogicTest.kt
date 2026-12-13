@@ -1,9 +1,7 @@
 package dev.dpvr.g5.stream
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
 
@@ -13,10 +11,8 @@ class LiveRecordLogicTest {
     fun dropsVideoUntilFirstKeyFrame() {
         val clock = RecorderClock()
         assertNull(clock.videoPts(1_000, keyFrame = false))
-        assertFalse(clock.started)
         // 最初のキーフレームが原点（0）
         assertEquals(0L, clock.videoPts(5_000, keyFrame = true))
-        assertTrue(clock.started)
     }
 
     @Test
@@ -42,7 +38,6 @@ class LiveRecordLogicTest {
         val clock = RecorderClock()
         clock.videoPts(5_000, keyFrame = true)
         clock.reset()
-        assertFalse(clock.started)
         assertNull(clock.videoPts(9_000, keyFrame = false))
     }
 

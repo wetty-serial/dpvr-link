@@ -161,7 +161,6 @@ internal data class LiveUiState(
     val lowLight: Boolean = false,
     val enhance: Boolean = true,
     val stabilize: Boolean = true,
-    val rotation: Int = 270,
     val profiles: List<StreamProfile> = emptyList(),
     val selected: StreamProfile? = null,
     val selectedIndex: Int = if (selected != null) profiles.indexOf(selected).coerceAtLeast(0) else 0,
@@ -205,10 +204,6 @@ private fun LiveContent(connection: ConnectionState, caps: Capabilities, modifie
     val effectiveSelectedIndex = if (selectedIndex in profiles.indices) selectedIndex else 0
     val selected: StreamProfile? = profiles.getOrNull(effectiveSelectedIndex)
     var fullscreen by rememberSaveable { mutableStateOf(false) }
-    // 暗所補正は保存値が単一の真実（全画面とも共有）。切替は即座にプレビューへ反映する。
-    val toggleLowLight: (Boolean) -> Unit = { on -> scope.launch { repository.setLiveLowLight(on) } }
-    // 鮮明化: 表示は即時、録画・配信は次に開始したときから反映
-    val toggleEnhance: (Boolean) -> Unit = { on -> scope.launch { repository.setLiveEnhance(on) } }
 
     LiveScreenContent(
         state = LiveUiState(
@@ -220,7 +215,6 @@ private fun LiveContent(connection: ConnectionState, caps: Capabilities, modifie
             lowLight = lowLight,
             enhance = enhance,
             stabilize = stabilize,
-            rotation = rotation,
             profiles = profiles,
             selected = selected,
             selectedIndex = effectiveSelectedIndex,
@@ -236,8 +230,10 @@ private fun LiveContent(connection: ConnectionState, caps: Capabilities, modifie
         onToggleRecording = { controller.toggleRecording() },
         onRotate = { scope.launch { repository.setLiveRotation(LiveRotation.normalize(rotation + 90)) } },
         onAudio = { controller.setAudioMonitor(it) },
-        onLowLight = toggleLowLight,
-        onEnhance = toggleEnhance,
+        // 暗所補正は保存値が単一の真実（全画面とも共有）。切替は即座にプレビューへ反映する
+        onLowLight = { on -> scope.launch { repository.setLiveLowLight(on) } },
+        // 鮮明化: 表示は即時、録画・配信は次に開始したときから反映
+        onEnhance = { on -> scope.launch { repository.setLiveEnhance(on) } },
         onStabilize = { on -> scope.launch { repository.setLiveStabilize(on) } },
         onStartStream = { selected?.let { controller.startStream(it) } },
         onStopStream = { controller.stopStream() },
@@ -290,10 +286,8 @@ internal fun LiveScreenContent(
 ) {
     val preview = state.preview
     val playing = preview as? G5RtspClient.State.Playing
-    val previewRunning = preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing
-    val streaming = state.stream is LiveStreamer.State.Live ||
-        state.stream is LiveStreamer.State.Connecting ||
-        state.stream is LiveStreamer.State.Reconnecting
+    val previewRunning = preview.isActive
+    val streaming = state.stream.isActive
     val recording = state.record is LiveRecorder.State.Recording
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -315,7 +309,6 @@ internal fun LiveScreenContent(
                     preview = preview,
                     record = state.record,
                     playing = playing,
-                    recording = recording,
                     showVideo = !fullscreen,
                     onRotate = onRotate,
                     onFullscreen = onFullscreen,
@@ -397,6 +390,13 @@ private fun LiveHeader(
  * 音声・暗所補正・鮮明化・手振れ補正の縦セグメント。行全体がチェックボックスとして切り替わる。
  * 音声と暗所補正は再生中だけ、鮮明化と手振れ補正は常に切り替えられる。
  */
+private data class ToggleItem(
+    val label: String,
+    val checked: Boolean,
+    val enabled: Boolean,
+    val onCheckedChange: (Boolean) -> Unit,
+)
+
 @Composable
 private fun CorrectionList(
     audio: Boolean,
@@ -410,12 +410,11 @@ private fun CorrectionList(
     onStabilize: (Boolean) -> Unit,
 ) {
     val rows = listOf(
-        Triple(stringResource(R.string.live_audio), audio, playing != null),
-        Triple(stringResource(R.string.live_low_light), lowLight, playing != null),
-        Triple(stringResource(R.string.live_enhance), enhance, true),
-        Triple(stringResource(R.string.live_stabilize), stabilize, true),
+        ToggleItem(stringResource(R.string.live_audio), audio, playing != null, onAudio),
+        ToggleItem(stringResource(R.string.live_low_light), lowLight, playing != null, onLowLight),
+        ToggleItem(stringResource(R.string.live_enhance), enhance, true, onEnhance),
+        ToggleItem(stringResource(R.string.live_stabilize), stabilize, true, onStabilize),
     )
-    val callbacks = listOf(onAudio, onLowLight, onEnhance, onStabilize)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -423,13 +422,13 @@ private fun CorrectionList(
             .padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        rows.forEachIndexed { index, (label, checked, enabled) ->
+        rows.forEachIndexed { index, item ->
             ToggleRow(
-                label = label,
-                checked = checked,
-                enabled = enabled,
+                label = item.label,
+                checked = item.checked,
+                enabled = item.enabled,
                 shape = segmentShape(index, rows.size),
-                onCheckedChange = callbacks[index],
+                onCheckedChange = item.onCheckedChange,
             )
         }
     }
@@ -636,36 +635,28 @@ private fun StreamStatusLine(stream: LiveStreamer.State) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        is LiveStreamer.State.Failed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.live_state_failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text(
-                stream.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        is LiveStreamer.State.Failed -> StatusErrorLine(
+            label = stringResource(R.string.live_state_failed),
+            reason = stream.reason,
+        )
     }
 }
 
 @Composable
 private fun RecordStatusLine(record: LiveRecorder.State) {
     if (record is LiveRecorder.State.Failed) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.live_rec_failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text(
-                record.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        StatusErrorLine(
+            label = stringResource(R.string.live_rec_failed),
+            reason = record.reason,
+        )
+    }
+}
+
+@Composable
+private fun StatusErrorLine(label: String, reason: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -696,30 +687,20 @@ private fun BottomActions(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (recording) {
-            Button(
-                onClick = onToggleRecording,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(64.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                RecordingLabel(recording = true)
-            }
-        } else {
-            FilledTonalButton(
-                onClick = onToggleRecording,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(64.dp),
-                shape = CircleShape,
-            ) {
-                RecordingLabel(recording = false)
-            }
+        val stopColors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        )
+        val defaultColors = ButtonDefaults.filledTonalButtonColors()
+        FilledTonalButton(
+            onClick = onToggleRecording,
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp),
+            shape = CircleShape,
+            colors = if (recording) stopColors else defaultColors,
+        ) {
+            RecordingLabel(recording = recording)
         }
         FilledTonalButton(
             onClick = { if (streaming) onStopStream() else onStartStream() },
@@ -728,14 +709,7 @@ private fun BottomActions(
                 .weight(1f)
                 .height(64.dp),
             shape = CircleShape,
-            colors = if (streaming) {
-                ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                )
-            } else {
-                ButtonDefaults.filledTonalButtonColors()
-            },
+            colors = if (streaming) stopColors else defaultColors,
         ) {
             Text(stringResource(if (streaming) R.string.live_stream_stop else R.string.live_stream_start))
         }
@@ -762,7 +736,6 @@ private fun VideoPane(
     preview: G5RtspClient.State,
     record: LiveRecorder.State,
     playing: G5RtspClient.State.Playing?,
-    recording: Boolean,
     showVideo: Boolean,
     onRotate: () -> Unit,
     onFullscreen: () -> Unit,
@@ -781,7 +754,7 @@ private fun VideoPane(
         if (showVideo) {
             // 映像面は接続中から置いておく。デコーダは Surface が無いと作られず、
             // Playing はデコード出力で初めて立つため、Playing まで待つと永遠に黒画面になる。
-            if (preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing) {
+            if (preview.isActive) {
                 surface(Modifier.fillMaxSize())
             }
             when (preview) {
@@ -802,7 +775,7 @@ private fun VideoPane(
                     onAction = onRetry,
                 )
             }
-            if (recording && record is LiveRecorder.State.Recording) {
+            if (record is LiveRecorder.State.Recording) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -870,9 +843,6 @@ private fun VideoMessage(
     progress: Boolean = false,
     action: String? = null,
     onAction: (() -> Unit)? = null,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    accentColor: Color = MaterialTheme.colorScheme.primary,
 ) {
     Column(
         modifier = Modifier
@@ -883,24 +853,24 @@ private fun VideoMessage(
     ) {
         when {
             progress -> CircularProgressIndicator(
-                color = accentColor,
+                color = MaterialTheme.colorScheme.primary,
                 strokeWidth = Spacing.stroke,
                 modifier = Modifier.size(28.dp),
             )
             icon != null -> Icon(
                 icon,
                 contentDescription = null,
-                tint = secondaryColor,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(40.dp),
             )
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text(text, color = contentColor, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
         if (detail != null) {
             Spacer(Modifier.height(Spacing.xs))
             Text(
                 detail,
-                color = secondaryColor,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -1078,7 +1048,7 @@ private fun FullscreenLive(
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val fitted = fit(maxWidth, maxHeight, ratio)
                 // Connecting でも面を出す（デコーダは Surface が無いと作られず Playing に到達しない）
-                if (preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing) {
+                if (preview.isActive) {
                     VideoSurface(controller, rotation, lowLight, enhance, Modifier.size(fitted.first, fitted.second))
                 } else {
                     VideoMessage(
@@ -1116,6 +1086,9 @@ private fun fit(maxWidth: Dp, maxHeight: Dp, ratio: Float): Pair<Dp, Dp> {
     val width = if (maxWidth / maxHeight > ratio) maxHeight * ratio else maxWidth
     return width to width / ratio
 }
+
+private val G5RtspClient.State.isActive: Boolean
+    get() = this is G5RtspClient.State.Connecting || this is G5RtspClient.State.Playing
 
 /** G5 ライブ映像の短辺（640x480 固定。docs/live-investigation.md）。表示の鮮明化の近傍距離に使う。 */
 private const val SOURCE_SHORT_SIDE = 480f

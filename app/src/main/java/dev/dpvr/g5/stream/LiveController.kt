@@ -11,6 +11,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.LiveRotation
@@ -29,7 +31,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -106,11 +107,10 @@ class LiveController private constructor(private val context: Context) {
     @Volatile private var wifiStarted = false
     /** 前面にある Activity 数（0 = アプリが裏に回った）。 */
     private val activityStarted = AtomicInteger(0)
-    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** 現在の配信先（未接続なら null）。 */
-    var currentProfile: StreamProfile? = null
-        private set
+    @Volatile private var currentProfile: StreamProfile? = null
 
     init {
         watchAppBackground()
@@ -124,8 +124,7 @@ class LiveController private constructor(private val context: Context) {
         scope.launch {
             settings.settings.map { it.liveRotation }.distinctUntilChanged().drop(1).collect {
                 val profile = currentProfile ?: return@collect
-                val st = streamer.state.value
-                if (st is LiveStreamer.State.Live || st is LiveStreamer.State.Connecting || st is LiveStreamer.State.Reconnecting) {
+                if (streamer.state.value.isActive) {
                     G5Log.i("LIVE rotation changed: restart stream")
                     val client = rtsp ?: return@collect
                     val playing = _preview.value as? G5RtspClient.State.Playing ?: return@collect
@@ -228,28 +227,7 @@ class LiveController private constructor(private val context: Context) {
     }
 
     fun stopPreview() {
-        val client = synchronized(previewLock) { rtsp.also { rtsp = null } }
-        if (client == null && !wifiStarted) return
-        pendingProfile = null
-        previewJob?.cancel()
-        previewJob = null
-        recoverJob?.cancel()
-        recoverJob = null
-        wifiJob?.cancel()
-        wifiJob = null
-        recovery.reset()
-        G5WifiClient.onReady = null
-        pendingRecord = false
-        currentProfile = null
-        // UI のトグルは即座に戻す（AudioTrack の解放は engine 上で行う）
-        _audioMonitor.value = false
-        monitor.enabled = false
-        // ソケットは即閉じ、スレッド・コーデックの解放は IO スレッドで待ちきる
-        runCatching { client?.stop() }
-        stopEverythingAsync(client)
-        // 0x44（DL 完了通知）と P2P 切断まで必ず行う。残すとグラスの ISP が電源 ON のまま発熱する
-        stopWifi()
-        _preview.value = G5RtspClient.State.Idle
+        teardownPreview(nextState = G5RtspClient.State.Idle, skipIfInactive = true)
     }
 
     /**
@@ -312,7 +290,17 @@ class LiveController private constructor(private val context: Context) {
      * （中途半端に残すと「再試行」が `rtsp != null` で空振りし、WifiLock も残留する）。
      */
     private fun failPreview(reason: String?) {
+        teardownPreview(
+            nextState = G5RtspClient.State.Failed(
+                reason ?: context.getString(R.string.live_reason_connection_failed),
+            ),
+            skipIfInactive = false,
+        )
+    }
+
+    private fun teardownPreview(nextState: G5RtspClient.State, skipIfInactive: Boolean) {
         val client = synchronized(previewLock) { rtsp.also { rtsp = null } }
+        if (skipIfInactive && client == null && !wifiStarted) return
         pendingProfile = null
         pendingRecord = false
         currentProfile = null
@@ -324,14 +312,15 @@ class LiveController private constructor(private val context: Context) {
         wifiJob = null
         recovery.reset()
         G5WifiClient.onReady = null
+        // UI のトグルは即座に戻す（AudioTrack の解放は engine 上で行う）
         _audioMonitor.value = false
         monitor.enabled = false
+        // ソケットは即閉じ、スレッド・コーデックの解放は IO スレッドで待ちきる
         runCatching { client?.stop() }
         stopEverythingAsync(client)
+        // 0x44（DL 完了通知）と P2P 切断まで必ず行う。残すとグラスの ISP が電源 ON のまま発熱する
         stopWifi()
-        _preview.value = G5RtspClient.State.Failed(
-            reason ?: context.getString(R.string.live_reason_connection_failed),
-        )
+        _preview.value = nextState
     }
 
     fun togglePreview() {
@@ -408,16 +397,18 @@ class LiveController private constructor(private val context: Context) {
         onEngine {
             recordViaTranscoder = true
             ensureTranscoderOnEngine(client, playing)
-            val open: (TranscodedInfo) -> Unit = { info ->
-                onEngine {
-                    if (recordViaTranscoder) recorder.start(info.width, info.height, 0, info.sps, info.pps, asc, rate)
-                    transcoder?.requestKeyFrame()
-                }
-            }
+            val open = transcodedRecordStarter(asc, rate)
             val ready = synchronized(transLock) {
                 transcodedInfo ?: run { pendingTranscodedRecord = open; null }
             }
             ready?.let(open)
+        }
+    }
+
+    private fun transcodedRecordStarter(asc: ByteArray?, rate: Int): (TranscodedInfo) -> Unit = { info ->
+        onEngine {
+            if (recordViaTranscoder) recorder.start(info.width, info.height, 0, info.sps, info.pps, asc, rate)
+            transcoder?.requestKeyFrame()
         }
     }
 
@@ -426,8 +417,7 @@ class LiveController private constructor(private val context: Context) {
     // ------------------------------------------------------------ 配信
 
     fun toggleStream() {
-        val state = streamer.state.value
-        if (state is LiveStreamer.State.Live || state is LiveStreamer.State.Connecting || state is LiveStreamer.State.Reconnecting) {
+        if (streamer.state.value.isActive) {
             stopStream()
         } else {
             settings.settings.value.streamProfiles.firstOrNull()?.let { startStream(it) }
@@ -464,7 +454,7 @@ class LiveController private constructor(private val context: Context) {
     }
 
     /** RTSP スレッドの終了（[G5RtspClient.stopAndJoin]）から順に、残るものを全部畳む。 */
-    private fun stopEverythingAsync(client: G5RtspClient? = null) = onEngine {
+    private fun stopEverythingAsync(client: G5RtspClient?) = onEngine {
         // 受信スレッドが止まってからコーデックを触る（逆順だと別スレッドから release して落ちる）
         client?.stopAndJoin()
         streamViaTranscoder = false
@@ -563,16 +553,8 @@ class LiveController private constructor(private val context: Context) {
         transcoder = t
         transcoderConfig = config
         if (reopenRecord) {
-            val asc = client.audioConfig
-            val rate = client.audioSampleRate
-            synchronized(transLock) {
-                pendingTranscodedRecord = { info ->
-                    onEngine {
-                        if (recordViaTranscoder) recorder.start(info.width, info.height, 0, info.sps, info.pps, asc, rate)
-                        transcoder?.requestKeyFrame()
-                    }
-                }
-            }
+            val open = transcodedRecordStarter(client.audioConfig, client.audioSampleRate)
+            synchronized(transLock) { pendingTranscodedRecord = open }
         }
         t.start(
             config,
@@ -660,11 +642,8 @@ class LiveController private constructor(private val context: Context) {
         })
     }
 
-    private fun recordingOrStreaming(): Boolean {
-        if (recorder.state.value is LiveRecorder.State.Recording) return true
-        val s = streamer.state.value
-        return s is LiveStreamer.State.Live || s is LiveStreamer.State.Connecting || s is LiveStreamer.State.Reconnecting
-    }
+    private fun recordingOrStreaming(): Boolean =
+        recorder.state.value is LiveRecorder.State.Recording || streamer.state.value.isActive
 
     companion object {
         /** 裏に回った判定の猶予（回転・Activity 再生成で誤爆しないため）。 */

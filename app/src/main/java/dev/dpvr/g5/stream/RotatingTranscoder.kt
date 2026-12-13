@@ -14,6 +14,7 @@ import android.opengl.EGLExt
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.graphics.SurfaceTexture
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
@@ -23,6 +24,7 @@ import dev.dpvr.g5.media.LiveEnhance
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -79,7 +81,7 @@ class RotatingTranscoder {
      * 待たずに続けて出すと SurfaceTexture が新しい方だけを取り込み、間のコマが消える
      * （鮮明化つき録画が約 5fps になっていた原因: 2026-12-08）。
      */
-    private val consumed = java.util.concurrent.Semaphore(1)
+    private val consumed = Semaphore(1)
     private val frameLock = ReentrantLock()
     private val frameReady = frameLock.newCondition()
     private var frameAvailable = false
@@ -158,7 +160,7 @@ class RotatingTranscoder {
             setUncaughtExceptionHandler { _, t ->
                 log("gl uncaught ${t.javaClass.simpleName}: ${t.message}")
                 running = false
-                runCatching { listener?.onFailure(t.message ?: t.javaClass.simpleName) }
+                runCatching { listener.onFailure(t.message ?: t.javaClass.simpleName) }
             }
             start()
         }
@@ -169,7 +171,7 @@ class RotatingTranscoder {
     fun requestKeyFrame() {
         val enc = encoder ?: return
         runCatching {
-            enc.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+            enc.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         }
     }
 
@@ -548,21 +550,29 @@ class RotatingTranscoder {
 
     private fun createProgram(vertexSrc: String, fragmentSrc: String): Int {
         val vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexSrc)
-        val fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSrc)
-        val p = GLES20.glCreateProgram()
-        GLES20.glAttachShader(p, vertex)
-        GLES20.glAttachShader(p, fragment)
-        GLES20.glLinkProgram(p)
-        val status = IntArray(1)
-        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
-        if (status[0] != GLES20.GL_TRUE) {
-            val log = GLES20.glGetProgramInfoLog(p)
-            GLES20.glDeleteProgram(p)
-            throw IllegalStateException("link failed: $log")
+        val fragment = try {
+            compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSrc)
+        } catch (t: Throwable) {
+            GLES20.glDeleteShader(vertex)
+            throw t
         }
-        GLES20.glDeleteShader(vertex)
-        GLES20.glDeleteShader(fragment)
-        return p
+        val p = GLES20.glCreateProgram()
+        try {
+            GLES20.glAttachShader(p, vertex)
+            GLES20.glAttachShader(p, fragment)
+            GLES20.glLinkProgram(p)
+            val status = IntArray(1)
+            GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
+            if (status[0] != GLES20.GL_TRUE) {
+                val log = GLES20.glGetProgramInfoLog(p)
+                GLES20.glDeleteProgram(p)
+                throw IllegalStateException("link failed: $log")
+            }
+            return p
+        } finally {
+            GLES20.glDeleteShader(vertex)
+            GLES20.glDeleteShader(fragment)
+        }
     }
 
     private fun compileShader(type: Int, src: String): Int {
@@ -658,7 +668,6 @@ class RotatingTranscoder {
         const val CONSUME_WAIT_MS = 200L
         const val INPUT_TIMEOUT_US = 10_000L
         const val FRAME_STEP_NS = 16_666_667L
-        val START_CODE = byteArrayOf(0, 0, 0, 1)
         /** High → Baseline → 指定なし（端末既定）。使える最初のものを使う。 */
         val PROFILES = intArrayOf(
             MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,

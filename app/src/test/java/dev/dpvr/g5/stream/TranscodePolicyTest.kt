@@ -12,6 +12,9 @@ class TranscodePolicyTest {
     private fun au(ptsUs: Long, keyFrame: Boolean = false) =
         AccessUnit(byteArrayOf(0, 0, 0, 1, 0x41), keyFrame, ptsUs)
 
+    private fun mapPoint(matrix: FloatArray, x: Float, y: Float): Pair<Float, Float> =
+        (matrix[0] * x + matrix[4] * y + matrix[12]) to (matrix[1] * x + matrix[5] * y + matrix[13])
+
     // ------------------------------------------------------------------ サイズ
 
     @Test
@@ -38,7 +41,7 @@ class TranscodePolicyTest {
         assertEquals(1f, m[5], 1e-6f)
         assertEquals(1f, m[10], 1e-6f)
         assertEquals(1f, m[15], 1e-6f)
-        val (x, y) = RotationMath.mapPoint(m, 0.3f, -0.7f)
+        val (x, y) = mapPoint(m, 0.3f, -0.7f)
         assertEquals(0.3f, x, 1e-6f)
         assertEquals(-0.7f, y, 1e-6f)
     }
@@ -51,23 +54,23 @@ class TranscodePolicyTest {
     fun matrixRotatesClockwiseInPixelSpace() {
         val m90 = RotationMath.matrix(90)
         // 右 → 下（時計回り）
-        val (x90, y90) = RotationMath.mapPoint(m90, 1f, 0f)
+        val (x90, y90) = mapPoint(m90, 1f, 0f)
         assertEquals(0f, x90, 1e-6f)
         assertEquals(-1f, y90, 1e-6f)
         // 上 → 右（時計回り）
-        val (ux90, uy90) = RotationMath.mapPoint(m90, 0f, 1f)
+        val (ux90, uy90) = mapPoint(m90, 0f, 1f)
         assertEquals(1f, ux90, 1e-6f)
         assertEquals(0f, uy90, 1e-6f)
 
         // 270° は逆に 上 → 左
         val m270 = RotationMath.matrix(270)
-        val (x270, y270) = RotationMath.mapPoint(m270, 0f, 1f)
+        val (x270, y270) = mapPoint(m270, 0f, 1f)
         assertEquals(-1f, x270, 1e-6f)
         assertEquals(0f, y270, 1e-6f)
 
         // 180° は点対称
         val m180 = RotationMath.matrix(180)
-        val (x180, y180) = RotationMath.mapPoint(m180, 1f, 0.5f)
+        val (x180, y180) = mapPoint(m180, 1f, 0.5f)
         assertEquals(-1f, x180, 1e-6f)
         assertEquals(-0.5f, y180, 1e-6f)
     }
@@ -79,7 +82,7 @@ class TranscodePolicyTest {
     @Test
     fun clockwise90PutsSourceTopLeftAtTopRight() {
         val m = RotationMath.matrix(90)
-        val (nx, ny) = RotationMath.mapPoint(m, -1f, 1f)
+        val (nx, ny) = mapPoint(m, -1f, 1f)
         val x = (nx + 1f) / 2f * 480f
         val y = (1f - ny) / 2f * 640f
         assertEquals(480f, x, 1e-3f)
