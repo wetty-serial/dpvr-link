@@ -2,18 +2,16 @@ package dev.dpvr.g5.ui.gallery
 
 import dev.dpvr.g5.g5
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -121,8 +119,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.theme.Spacing
-import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.Locale
 
 internal enum class Filter(val labelRes: Int) {
@@ -219,7 +215,7 @@ fun GalleryScreen(
         (glassCount - media.count { !it.isEdited && !it.isLiveRecording }).coerceAtLeast(0)
     }
     val fetch = { G5WifiClient.fetchAll(context) }
-    fun notify(@androidx.annotation.StringRes message: Int) {
+    fun notify(@StringRes message: Int) {
         scope.launch { snackbar.showSnackbar(context.getString(message)) }
     }
     // 書出完了で一覧を再読込＋Snackbar（設計 §3.1）。失敗も 1 回だけ知らせる。
@@ -297,21 +293,16 @@ fun GalleryScreen(
         PreviewDialog(
             media = item,
             loader = loader,
-            onEdit = when (item.kind) {
-                GlassFile.Kind.PHOTO -> {
-                    {
-                        // 編集口が未接続の間はプレビューを閉じてから「準備中」を出す（共通 Snackbar はダイアログの背後に隠れるため）
-                        preview = null
-                        if (onEditPhoto != null) onEditPhoto(item) else notify(R.string.common_preparing)
-                    }
+            onEdit = if (item.kind == GlassFile.Kind.AUDIO) {
+                null
+            } else {
+                val handler = if (item.kind == GlassFile.Kind.PHOTO) onEditPhoto else onEditVideo
+                val action: () -> Unit = {
+                    // 編集口が未接続の間はプレビューを閉じてから「準備中」を出す（共通 Snackbar はダイアログの背後に隠れるため）
+                    preview = null
+                    if (handler != null) handler(item) else notify(R.string.common_preparing)
                 }
-                GlassFile.Kind.VIDEO -> {
-                    {
-                        preview = null
-                        if (onEditVideo != null) onEditVideo(item) else notify(R.string.common_preparing)
-                    }
-                }
-                GlassFile.Kind.AUDIO -> null
+                action
             },
             onDismiss = { preview = null },
             onPlay = {
@@ -806,13 +797,13 @@ private fun MediaCell(
             }
         }
         if (selectionMode) {
+            val badgeModifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(Spacing.xs)
+                .size(24.dp)
             if (selected) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.xs)
-                        .size(24.dp)
-                        .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                    modifier = badgeModifier.background(MaterialTheme.colorScheme.secondary, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -824,10 +815,7 @@ private fun MediaCell(
                 }
             } else {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.xs)
-                        .size(24.dp)
+                    modifier = badgeModifier
                         .background(Color.Black.copy(alpha = 0.32f), CircleShape)
                         .border(2.dp, Color.White, CircleShape),
                 )
@@ -1081,42 +1069,28 @@ private fun playExternal(context: Context, media: LocalMedia): Boolean = try {
     }
     context.startActivity(intent)
     true
-} catch (e: ActivityNotFoundException) {
-    false
-} catch (e: Exception) {
-    // FileProvider 未設定・権限なし等でも落とさない
+} catch (_: Exception) {
+    // 再生アプリ不在・FileProvider 未設定・権限なし等でも落とさない
     false
 }
 
 /** MediaStore の Pictures/DPVR・Movies/DPVR・Music/DPVR へコピーする。 */
 private fun saveToMediaStore(context: Context, media: LocalMedia): Boolean {
-    val (collection, relative, mime) = when (media.kind) {
-        GlassFile.Kind.PHOTO -> Triple(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            "${Environment.DIRECTORY_PICTURES}/DPVR",
-            mimeOf(media),
-        )
-        GlassFile.Kind.VIDEO -> Triple(
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            "${Environment.DIRECTORY_MOVIES}/DPVR",
-            mimeOf(media),
-        )
-        GlassFile.Kind.AUDIO -> Triple(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            "${Environment.DIRECTORY_MUSIC}/DPVR",
-            mimeOf(media),
-        )
+    val (collection, relative) = when (media.kind) {
+        GlassFile.Kind.PHOTO -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_PICTURES}/DPVR"
+        GlassFile.Kind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MOVIES}/DPVR"
+        GlassFile.Kind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MUSIC}/DPVR"
     }
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, media.file.name)
-        put(MediaStore.MediaColumns.MIME_TYPE, mime)
+        put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(media))
         put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val resolver = context.contentResolver
     val uri = try {
         resolver.insert(collection, values) ?: return false
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         return false
     }
     // 失敗したら IS_PENDING=1 の幽霊行を必ず消す
@@ -1131,7 +1105,7 @@ private fun saveToMediaStore(context: Context, media: LocalMedia): Boolean {
         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
         true
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         runCatching { resolver.delete(uri, null, null) }
         false
     }
@@ -1142,33 +1116,22 @@ private fun shareItems(context: Context, items: List<LocalMedia>): Boolean {
     if (items.isEmpty()) return false
     return try {
         val authority = "${context.packageName}.fileprovider"
-        val uris = ArrayList<Uri>(items.size)
-        for (item in items) {
-            uris.add(FileProvider.getUriForFile(context, authority, item.file))
-        }
-        val mime = GallerySelection.shareMimeType(items.map { it.kind })
-        val intent = if (uris.size == 1) {
-            Intent(Intent.ACTION_SEND).apply {
-                type = mime
+        val uris = ArrayList(items.map { FileProvider.getUriForFile(context, authority, it.file) })
+        val intent = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            type = GallerySelection.shareMimeType(items.map { it.kind })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val clip = ClipData.newRawUri(null, uris[0])
+            if (uris.size == 1) {
                 putExtra(Intent.EXTRA_STREAM, uris[0])
-                clipData = ClipData.newRawUri(null, uris[0])
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        } else {
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = mime
+            } else {
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                val clip = ClipData.newRawUri(null, uris[0])
-                for (i in 1 until uris.size) {
-                    clip.addItem(ClipData.Item(uris[i]))
-                }
-                clipData = clip
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
             }
+            clipData = clip
         }
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.share)))
         true
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         false
     }
 }
@@ -1177,28 +1140,4 @@ private fun mimeOf(media: LocalMedia): String = when (media.kind) {
     GlassFile.Kind.PHOTO -> if (media.file.extension.equals("png", true)) "image/png" else "image/jpeg"
     GlassFile.Kind.VIDEO -> "video/mp4"
     GlassFile.Kind.AUDIO -> if (media.file.extension.equals("mp3", true)) "audio/mpeg" else "audio/wav"
-}
-
-/** ギャラリー写真を Hermes 添付向けに長辺 1600px 以内の JPEG へ縮小・再圧縮する。 */
-internal fun prepareImageForHermes(file: File, maxEdge: Int = 1600): ByteArray? = try {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-    if (maxDim <= 0) {
-        null
-    } else {
-        var sample = 1
-        while (maxDim / (sample * 2) >= maxEdge) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
-        try {
-            ByteArrayOutputStream().use { out ->
-                if (bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) out.toByteArray() else null
-            }
-        } finally {
-            bitmap.recycle()
-        }
-    }
-} catch (_: Exception) {
-    null
 }

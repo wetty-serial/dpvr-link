@@ -20,6 +20,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -122,10 +123,6 @@ internal val BLE_PERMISSIONS: List<String> = listOf(
 internal fun Context.missingPermissions(permissions: List<String>): List<String> =
     permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-/** セットアップカードの表示条件（§1.2-7 / U6-②）: 未関連付け、または必須権限の不足。 */
-internal fun needsSetup(associated: Boolean, missingPermissions: List<String>): Boolean =
-    !associated || missingPermissions.isNotEmpty()
-
 /** 接続カードの表示状態（§1.2-8 / U7-①）。CONNECTING は初回試行と再接続を区別する。 */
 internal enum class ConnectionLabel { CONNECTED, CONNECTING, RECONNECTING, DISCONNECTED }
 
@@ -134,18 +131,6 @@ internal fun connectionLabel(connection: ConnectionState, everReady: Boolean): C
     connection == ConnectionState.CONNECTING && everReady -> ConnectionLabel.RECONNECTING
     connection == ConnectionState.CONNECTING -> ConnectionLabel.CONNECTING
     else -> ConnectionLabel.DISCONNECTED
-}
-
-/** 電池アイコンの帯（§1.2-8 / U7-③）。20% 以下は充電中でも警告色。 */
-internal enum class BatteryLevel { ALERT, CHARGING, LOW, MEDIUM, HIGH, FULL }
-
-internal fun batteryLevel(percent: Int, charging: Boolean): BatteryLevel = when {
-    percent <= 20 -> BatteryLevel.ALERT
-    charging -> BatteryLevel.CHARGING
-    percent <= 40 -> BatteryLevel.LOW
-    percent <= 70 -> BatteryLevel.MEDIUM
-    percent <= 90 -> BatteryLevel.HIGH
-    else -> BatteryLevel.FULL
 }
 
 /** 能力判定前（未接続）はボタンを出し、無効表示で能力を示す（§1.2-9 / U7-④）。 */
@@ -208,7 +193,6 @@ fun HomeScreen(
     var showPairing by rememberSaveable { mutableStateOf(false) }
     var showAutoCapture by rememberSaveable { mutableStateOf(false) }
     var autoCaptureInitialMode by rememberSaveable { mutableStateOf(AutoCaptureMode.PHOTO_INTERVAL) }
-    var lastAutoCaptureMode by rememberSaveable { mutableStateOf(AutoCaptureMode.PHOTO_INTERVAL) }
     // ON_RESUME のたびに進め、権限・機器名・関連付けを読み直す（§1.2-8 / U7-②）
     var resumeTick by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -336,13 +320,11 @@ fun HomeScreen(
             initialMode = autoCaptureInitialMode,
             settings = appSettings,
             onDismiss = { showAutoCapture = false },
-            onModeSelected = { lastAutoCaptureMode = it },
             onBatteryStopChange = { percent ->
                 scope.launch { settingsRepo.setAutoCaptureMinBatteryPercent(percent) }
             },
             onStart = { mode, params ->
                 val started = AutoCaptureController.start(mode, params)
-                lastAutoCaptureMode = mode
                 showAutoCapture = false
                 if (started) {
                     scope.launch {
@@ -391,7 +373,6 @@ internal fun HomeContent(
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: (AutoCaptureMode) -> Unit = {},
     onStopAutoCapture: () -> Unit = {},
-    onOpenAudioCapturePopup: () -> Unit = {},
     onVolumeChange: (Int) -> Unit = {},
     onVolumeMutedChange: (Boolean) -> Unit = {},
     onFirstRunResume: () -> Unit = {},
@@ -772,8 +753,52 @@ private fun ShootKey(
     }
 }
 
-/** 右上の録画キー。録画中は error 塗り＋経過、待機は secondaryContainer に朱点。 */
+/** 録画・録音キーの共通枠（色・押し操作を共有し、中身だけ呼び出し側で描く）。 */
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CaptureToggleKey(
+    active: Boolean,
+    enabled: Boolean,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+        active -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        active -> MaterialTheme.colorScheme.onError
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        shape = shape,
+        color = container,
+        contentColor = contentColor,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+                .padding(Spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            content = content,
+        )
+    }
+}
+
+/** 右上の録画キー。録画中は error 塗り＋経過、待機は secondaryContainer に朱点。 */
 @Composable
 private fun VideoKey(
     label: String,
@@ -783,54 +808,31 @@ private fun VideoKey(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
-        active -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.secondaryContainer
-    }
-    val content = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-        active -> MaterialTheme.colorScheme.onError
-        else -> MaterialTheme.colorScheme.onSecondaryContainer
-    }
     val elapsed = elapsedLabel(active, "video")
-    Surface(
-        modifier = modifier.fillMaxHeight(),
+    CaptureToggleKey(
+        active = active,
+        enabled = enabled,
         shape = RoundedCornerShape(topStart = 8.dp, topEnd = 28.dp, bottomEnd = 8.dp, bottomStart = 8.dp),
-        color = container,
-        contentColor = content,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .combinedClickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-                .padding(Spacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (active) {
+        if (active) {
+            Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(elapsed, style = TimerTextStyle())
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
                 Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(elapsed, style = TimerTextStyle())
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
-                    Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
             }
         }
     }
 }
 
 /** 右下の録音キー。録音中は error 色（既存どおり本体の赤に合わせる）。 */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AudioKey(
     label: String,
@@ -840,43 +842,21 @@ private fun AudioKey(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
-        active -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.secondaryContainer
-    }
-    val content = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-        active -> MaterialTheme.colorScheme.onError
-        else -> MaterialTheme.colorScheme.onSecondaryContainer
-    }
     val elapsed = elapsedLabel(active, "audio")
-    Surface(
-        modifier = modifier.fillMaxHeight(),
+    CaptureToggleKey(
+        active = active,
+        enabled = enabled,
         shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 8.dp),
-        color = container,
-        contentColor = content,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .combinedClickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-                .padding(Spacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (active) {
-                Text(
-                    text = elapsed,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
+        Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (active) {
+            Text(
+                text = elapsed,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            )
         }
     }
 }
@@ -994,7 +974,7 @@ private fun rememberAutoCaptureRemainingText(state: AutoCaptureState): String? {
  * 録画・録音の開始時刻（プロセス内）。タブを移動してホームを作り直しても経過時間を続ける。
  * 録画中かどうかの真実は `g5.capture` 側で、ここは開始時刻だけを持つ。
  */
-internal object CaptureClock {
+private object CaptureClock {
     private val starts = ConcurrentHashMap<String, Long>()
 
     fun start(key: String) {
@@ -1042,7 +1022,7 @@ private const val RECENT_SLOTS = 3
 /** 権限が揃っていれば常駐サービスを起こす（許可直後に未接続のままにしない）。 */
 @SuppressLint("MissingPermission")
 private fun startServiceIfReady(context: Context) {
-    val association = g5.pairing.association() ?: return
+    if (g5.pairing.association() == null) return
     if (context.missingPermissions(BLE_PERMISSIONS).isNotEmpty()) return
     g5.pairing.onAssociated()
 }

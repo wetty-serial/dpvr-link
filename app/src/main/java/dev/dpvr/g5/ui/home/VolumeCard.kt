@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  * スライダーの段数。仕様書のメディア音量は 0〜16 だが、実機（2026-12-12）は 11〜16 を受け付けず
  * 10 で頭打ちになるため、UI は 0〜10 にする（それ以上は動かしても何も起きない）。
  */
-internal const val GLASS_VOLUME_MAX = 10
+private const val GLASS_VOLUME_MAX = 10
 
 /**
  * ホームの音量行。グラス本体のメディア音量をスライダーで決め、

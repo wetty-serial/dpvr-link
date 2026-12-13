@@ -24,7 +24,4 @@ object EditRoutes {
 
     /** 共通 TopAppBar / NavigationBar を隠す画面か。 */
     fun isEdit(route: String?): Boolean = route != null && route.startsWith(PREFIX)
-
-    /** ルート引数から元のファイル名へ戻す。 */
-    fun fileName(encoded: String?): String = Uri.decode(encoded.orEmpty())
 }

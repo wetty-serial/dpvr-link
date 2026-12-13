@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -93,7 +94,6 @@ import dev.dpvr.g5.edit.PhotoExportResult
 import dev.dpvr.g5.edit.PhotoExporter
 import dev.dpvr.g5.edit.PhotoShader
 import dev.dpvr.g5.ui.LocalSnackbarHostState
-import dev.dpvr.g5.wifi.MediaLibrary
 import java.io.File
 import java.util.Locale
 import kotlin.math.min
@@ -209,16 +209,13 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                 val result = PhotoExporter.export(context, file, vm.params)
                 exporting = false
                 // onExit で画面スコープが破棄されても通知が残るよう Toast で出す
-                when (result) {
-                    is PhotoExportResult.Success -> {
-                        Toast.makeText(context.applicationContext, R.string.save_done, Toast.LENGTH_SHORT).show()
-                        onExit()
-                    }
-                    PhotoExportResult.DecodeFailed ->
-                        Toast.makeText(context.applicationContext, R.string.edit_corrupt_file, Toast.LENGTH_SHORT).show()
-                    is PhotoExportResult.Failed ->
-                        Toast.makeText(context.applicationContext, R.string.edit_save_failed, Toast.LENGTH_SHORT).show()
+                val toastRes = when (result) {
+                    is PhotoExportResult.Success -> R.string.save_done
+                    PhotoExportResult.DecodeFailed -> R.string.edit_corrupt_file
+                    is PhotoExportResult.Failed -> R.string.edit_save_failed
                 }
+                Toast.makeText(context.applicationContext, toastRes, Toast.LENGTH_SHORT).show()
+                if (result is PhotoExportResult.Success) onExit()
             }
         }
     }
@@ -330,8 +327,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 contentAlignment = Alignment.Center,
             ) {
-                val bitmap = preview
-                if (bitmap == null) {
+                if (preview == null) {
                     if (loadFailed) {
                         Text(
                             stringResource(R.string.edit_corrupt_file),
@@ -342,7 +338,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                     }
                 } else {
                     PreviewArea(
-                        bitmap = bitmap,
+                        bitmap = preview,
                         params = params,
                         showOriginal = comparing,
                         cropEditing = tool == EditTool.CROP,
@@ -411,15 +407,8 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                             ratioIndex = index
                             val selected = CROP_RATIOS[index].value
                             if (selected != null) {
-                                val bitmap = preview
-                                val aspect = if (bitmap == null) {
-                                    frameAspect
-                                } else {
-                                    val frame = PhotoEditGeometry.rotatedSize(bitmap.width, bitmap.height, params.rotate90)
-                                    frame.width.toFloat() / frame.height.toFloat()
-                                }
                                 commitParams(
-                                    params.copy(crop = PhotoEditGeometry.centeredCrop(selected, aspect)),
+                                    params.copy(crop = PhotoEditGeometry.centeredCrop(selected, frameAspect)),
                                 )
                             }
                         },
@@ -431,18 +420,11 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
     }
 
     if (discardDialog) {
-        AlertDialog(
-            onDismissRequest = { discardDialog = false },
-            title = { Text(stringResource(R.string.edit_discard)) },
-            text = { Text(stringResource(R.string.edit_discard_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    discardDialog = false
-                    onExit()
-                }) { Text(stringResource(R.string.edit_discard)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { discardDialog = false }) { Text(stringResource(R.string.cancel)) }
+        EditDiscardDialog(
+            onDismiss = { discardDialog = false },
+            onDiscard = {
+                discardDialog = false
+                onExit()
             },
         )
     }
@@ -610,10 +592,10 @@ private fun AdjustPanel(
             TextButton(onClick = onReset) { Text(stringResource(R.string.edit_reset)) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            items(ADJUST_SPECS) { entry ->
+            itemsIndexed(ADJUST_SPECS) { index, entry ->
                 FilterChip(
                     selected = entry == spec,
-                    onClick = { specIndex = ADJUST_SPECS.indexOf(entry) },
+                    onClick = { specIndex = index },
                     label = { Text(stringResource(entry.label)) },
                 )
             }
@@ -629,7 +611,7 @@ private fun AdjustPanel(
             )
             Spacer(Modifier.size(Spacing.sm))
             Text(
-                text = formatValue(spec.get(params), spec.bipolar),
+                text = formatPercentValue(spec.get(params), spec.bipolar),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(44.dp),
@@ -647,10 +629,6 @@ private fun FilterPanel(
 ) {
     val density = LocalDensity.current
     val thumbPx = with(density) { 64.dp.toPx() }
-    // pointerInput(Unit) は初回のクロージャを保持してしまうため、最新の params を参照する（P1-34-2）
-    val currentParams by rememberUpdatedState(params)
-    val currentOnChange by rememberUpdatedState(onChange)
-    val currentOnCommit by rememberUpdatedState(onCommit)
     val thumbImage = remember(bitmap) { bitmap?.asImageBitmap() }
     Column(
         modifier = Modifier
@@ -675,8 +653,8 @@ private fun FilterPanel(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
-                            currentOnChange(currentParams.copy(filter = preset))
-                            currentOnCommit()
+                            onChange(params.copy(filter = preset))
+                            onCommit()
                         }
                         .padding(Spacing.xs),
                 ) {
@@ -725,7 +703,7 @@ private fun FilterPanel(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = formatValue(params.filterStrength, bipolar = false),
+                text = formatPercentValue(params.filterStrength, bipolar = false),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(44.dp),
@@ -795,10 +773,10 @@ private fun CropPanel(
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
     ) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            items(CROP_RATIOS) { entry ->
+            itemsIndexed(CROP_RATIOS) { index, entry ->
                 FilterChip(
-                    selected = CROP_RATIOS.indexOf(entry) == ratioIndex,
-                    onClick = { onRatio(CROP_RATIOS.indexOf(entry)) },
+                    selected = index == ratioIndex,
+                    onClick = { onRatio(index) },
                     label = { Text(stringResource(entry.label)) },
                 )
             }
@@ -855,8 +833,24 @@ private fun filterLabel(preset: FilterPreset): Int = when (preset) {
     FilterPreset.HIGH_CONTRAST -> R.string.edit_filter_high_contrast
 }
 
+/** 変更破棄の確認ダイアログ（写真・動画編集で共用）。 */
+@Composable
+internal fun EditDiscardDialog(onDismiss: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.edit_discard)) },
+        text = { Text(stringResource(R.string.edit_discard_message)) },
+        confirmButton = {
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.edit_discard)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
 /** スライダ数値表示。双極系は符号付き、単極系は 0..100。 */
-private fun formatValue(value: Float, bipolar: Boolean): String {
+internal fun formatPercentValue(value: Float, bipolar: Boolean = true): String {
     val scaled = (value * 100f).roundToInt()
     return if (bipolar && scaled > 0) "+$scaled" else "$scaled"
 }

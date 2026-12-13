@@ -51,6 +51,11 @@ fun CropOverlay(
 
     Canvas(
         modifier = modifier.pointerInput(Unit) {
+            val finishDrag = {
+                corner = null
+                if (dragged) currentCommit()
+                dragged = false
+            }
             detectDragGestures(
                 onDragStart = { offset ->
                     // 0 除算・負サイズの保護（レイアウト前のイベントでも落ちない）
@@ -65,16 +70,8 @@ fun CropOverlay(
                         ny = offset.y / size.height,
                     )
                 },
-                onDragEnd = {
-                    corner = null
-                    if (dragged) currentCommit()
-                    dragged = false
-                },
-                onDragCancel = {
-                    corner = null
-                    if (dragged) currentCommit()
-                    dragged = false
-                },
+                onDragEnd = finishDrag,
+                onDragCancel = finishDrag,
                 onDrag = { change, dragAmount ->
                     val target = corner ?: return@detectDragGestures
                     if (size.width <= 0 || size.height <= 0) return@detectDragGestures

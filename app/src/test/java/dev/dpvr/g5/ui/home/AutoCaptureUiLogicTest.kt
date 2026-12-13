@@ -1,7 +1,11 @@
 package dev.dpvr.g5.ui.home
 
 import dev.dpvr.g5.R
+import dev.dpvr.g5.core.AutoCaptureController
 import dev.dpvr.g5.core.AutoCaptureMode
+import dev.dpvr.g5.core.AutoCaptureParams
+import dev.dpvr.g5.core.AutoCapturePhase
+import dev.dpvr.g5.core.AutoCaptureState
 import dev.dpvr.g5.core.AutoCaptureStopReason
 import dev.dpvr.g5.core.autoCaptureElapsedSec
 import dev.dpvr.g5.core.autoCaptureModeLabelRes
@@ -39,18 +43,17 @@ class AutoCaptureUiLogicTest {
     @Test
     fun desiredRecordSec_isClipOnlyWhileVideoAutoCaptureRuns() {
         // 普段はグラスの最大（止めるまで録る）。動画の自動撮影中だけ 1 本の長さ
-        val max = dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC
-        val p = dev.dpvr.g5.core.AutoCaptureParams(clipSec = 180)
-        fun st(mode: AutoCaptureMode?, phase: dev.dpvr.g5.core.AutoCapturePhase) =
-            dev.dpvr.g5.core.AutoCaptureState(mode = mode, phase = phase, params = p)
-        val run = dev.dpvr.g5.core.AutoCapturePhase.RUNNING
-        val c = dev.dpvr.g5.core.AutoCaptureController
-        assertEquals(max, c.desiredRecordSec(dev.dpvr.g5.core.AutoCaptureState()))
-        assertEquals(180, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, run)))
-        assertEquals(180, c.desiredRecordSec(st(AutoCaptureMode.VIDEO_INTERVAL, run)))
-        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, dev.dpvr.g5.core.AutoCapturePhase.STOPPED)))
-        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.PHOTO_INTERVAL, run)))
-        assertEquals(max, c.desiredRecordSec(st(AutoCaptureMode.INFINITE_AUDIO, run)))
+        val max = AutoCaptureController.GLASS_MAX_RECORD_SEC
+        val p = AutoCaptureParams(clipSec = 180)
+        fun st(mode: AutoCaptureMode?, phase: AutoCapturePhase) =
+            AutoCaptureState(mode = mode, phase = phase, params = p)
+        val run = AutoCapturePhase.RUNNING
+        assertEquals(max, AutoCaptureController.desiredRecordSec(AutoCaptureState()))
+        assertEquals(180, AutoCaptureController.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, run)))
+        assertEquals(180, AutoCaptureController.desiredRecordSec(st(AutoCaptureMode.VIDEO_INTERVAL, run)))
+        assertEquals(max, AutoCaptureController.desiredRecordSec(st(AutoCaptureMode.INFINITE_VIDEO, AutoCapturePhase.STOPPED)))
+        assertEquals(max, AutoCaptureController.desiredRecordSec(st(AutoCaptureMode.PHOTO_INTERVAL, run)))
+        assertEquals(max, AutoCaptureController.desiredRecordSec(st(AutoCaptureMode.INFINITE_AUDIO, run)))
     }
 
     @Test
@@ -86,24 +89,5 @@ class AutoCaptureUiLogicTest {
         assertEquals(R.string.auto_capture_mode_continuous, autoCaptureModeLabelRes(AutoCaptureMode.CONTINUOUS_VIDEO))
         assertEquals(R.string.auto_capture_mode_infinite, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_VIDEO))
         assertEquals(R.string.auto_capture_mode_infinite_audio, autoCaptureModeLabelRes(AutoCaptureMode.INFINITE_AUDIO))
-    }
-
-    @Test
-    fun audioPopupState_coversStoppedRecordingAndTransfer() {
-        // 停止中: recording=false, elapsed=0
-        val stopped = AudioCaptureSheetState(recording = false, elapsedSec = 0)
-        assertEquals(false, stopped.recording)
-        assertEquals(0, stopped.elapsedSec)
-
-        // 録音中: recording=true, elapsed>0
-        val recording = AudioCaptureSheetState(recording = true, elapsedSec = 125)
-        assertEquals(true, recording.recording)
-        assertEquals(125, recording.elapsedSec)
-        // formatAutoCaptureElapsed で整形できること
-        assertEquals("02:05", formatAutoCaptureElapsed(recording.elapsedSec))
-
-        // 転送中も recording の値には影響しない（UI 側で transferActive を優先表示）
-        val transferWhileRecording = AudioCaptureSheetState(recording = true, elapsedSec = 60)
-        assertEquals(true, transferWhileRecording.recording)
     }
 }

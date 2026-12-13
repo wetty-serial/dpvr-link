@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,7 +56,7 @@ fun HistorySheet(
 ) {
     var sessions by remember { mutableStateOf<List<HermesSession>?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var attempt by remember { mutableStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(attempt) {
         loading = true
@@ -78,6 +79,7 @@ fun HistorySheet(
                     Text(stringResource(R.string.ai_action_close))
                 }
             }
+            val list = sessions
             when {
                 loading -> Box(
                     modifier = Modifier.fillMaxWidth().height(160.dp),
@@ -86,7 +88,7 @@ fun HistorySheet(
                     CircularProgressIndicator()
                 }
                 // §3 U10-⑧: 失敗時は理由と再試行、余白を出す。
-                sessions == null -> Column(
+                list == null -> Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
@@ -99,14 +101,14 @@ fun HistorySheet(
                         Text(stringResource(R.string.common_retry))
                     }
                 }
-                sessions.isNullOrEmpty() -> Text(
+                list.isEmpty() -> Text(
                     text = stringResource(R.string.ai_history_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = Spacing.lg),
                 )
                 else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-                    items(sessions.orEmpty()) { session ->
+                    items(list) { session ->
                         HistoryRow(session = session, onResume = onResume, onCopy = onCopy)
                     }
                 }

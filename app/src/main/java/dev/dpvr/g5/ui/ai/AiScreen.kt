@@ -1,45 +1,27 @@
 package dev.dpvr.g5.ui.ai
 
-import dev.dpvr.g5.ai.HermesProfile
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TextField
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.History
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,29 +32,43 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -101,6 +98,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.ChatMessage
 import dev.dpvr.g5.ai.ChatRole
+import dev.dpvr.g5.ai.HermesProfile
 import dev.dpvr.g5.ai.LiveSpeaker
 import dev.dpvr.g5.ai.LiveTranscriptFragment
 import dev.dpvr.g5.ai.LiveVoiceState
@@ -109,10 +107,10 @@ import dev.dpvr.g5.core.AiMode
 import dev.dpvr.g5.ui.LocalAppNavigate
 import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.ui.settings.SettingsRoutes
+import dev.dpvr.g5.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import dev.dpvr.g5.ui.theme.Spacing
 
 /**
  * AI 画面（設計 §4.2-4・§7.4）。上部にセッションタイトルとモード、新規・履歴・ID コピー。
@@ -185,7 +183,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
                         context.startActivity(
                             Intent(
                                 AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.fromParts("package", context.packageName, null),
+                                Uri.fromParts("package", context.packageName, null),
                             ),
                         )
                     }
@@ -825,19 +823,12 @@ private fun LivePane(
 @Composable
 private fun LiveStatusIndicator(state: LiveVoiceState) {
     val colors = MaterialTheme.colorScheme
-    val container = when (state) {
-        is LiveVoiceState.Listening -> colors.primaryContainer
-        is LiveVoiceState.Responding -> colors.tertiaryContainer
-        is LiveVoiceState.Delegating -> colors.secondaryContainer
-        is LiveVoiceState.Error -> colors.errorContainer
-        else -> colors.surfaceContainerHigh
-    }
-    val content = when (state) {
-        is LiveVoiceState.Error -> colors.onErrorContainer
-        is LiveVoiceState.Listening -> colors.onPrimaryContainer
-        is LiveVoiceState.Responding -> colors.onTertiaryContainer
-        is LiveVoiceState.Delegating -> colors.onSecondaryContainer
-        else -> colors.onSurfaceVariant
+    val (container, content) = when (state) {
+        is LiveVoiceState.Listening -> colors.primaryContainer to colors.onPrimaryContainer
+        is LiveVoiceState.Responding -> colors.tertiaryContainer to colors.onTertiaryContainer
+        is LiveVoiceState.Delegating -> colors.secondaryContainer to colors.onSecondaryContainer
+        is LiveVoiceState.Error -> colors.errorContainer to colors.onErrorContainer
+        else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
     }
     // §3 U10-⑥: 接続中・委任処理中は処理中であることを外周のリングで示す。
     val busy = state is LiveVoiceState.Connecting || state is LiveVoiceState.Delegating

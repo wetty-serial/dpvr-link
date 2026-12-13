@@ -30,7 +30,6 @@ class PhotoEditViewModelTest {
         assertEquals(PhotoEditParams.DEFAULT, vm.params)
         assertEquals(0, vm.toolIndex)
         assertFalse(vm.canUndo)
-        assertFalse(vm.canRedo)
         assertFalse(vm.comparing)
         assertFalse(vm.loadFailed)
     }
@@ -49,20 +48,6 @@ class PhotoEditViewModelTest {
         vm.undo()
         assertEquals(PhotoEditParams.DEFAULT, vm.params)
         assertFalse(vm.canUndo)
-    }
-
-    @Test
-    fun redoRestoresUndoneState() {
-        val vm = newVm()
-        vm.commitParams(params(1))
-        vm.commitParams(params(2))
-        vm.undo()
-        assertTrue(vm.canRedo)
-
-        vm.redo()
-        assertEquals(params(2), vm.params)
-        assertFalse(vm.canRedo)
-        assertTrue(vm.canUndo)
     }
 
     @Test

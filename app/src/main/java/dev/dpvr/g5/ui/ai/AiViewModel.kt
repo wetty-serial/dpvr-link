@@ -15,6 +15,8 @@ import dev.dpvr.g5.ai.LiveTranscriptFragment
 import dev.dpvr.g5.ai.LiveVoiceState
 import dev.dpvr.g5.ai.VoiceTurnState
 import dev.dpvr.g5.core.AiMode
+import dev.dpvr.g5.core.AiProvider
+import dev.dpvr.g5.core.Settings
 import dev.dpvr.g5.core.SettingsRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +29,7 @@ import kotlinx.coroutines.launch
  * [AiRuntime] が所有するので、ここは同じ StateFlow を購読して操作を委譲するだけ
  * （画面が無くなってもウェイクワード・INVOKE_AI が動く）。
  */
-class AiViewModel(private val app: Application) : AndroidViewModel(app) {
+class AiViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = SettingsRepository.get(app)
 
     val configured: StateFlow<Boolean> = AiRuntime.configured
@@ -38,17 +40,17 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
     val captions: StateFlow<List<LiveTranscriptFragment>> = AiRuntime.captions
     val muted: StateFlow<Boolean> = AiRuntime.muted
 
-    /** 会話相手のプロファイル名（空 = Hermes の既定プロファイル）。 */
     /** 会話相手の表示名（Hermes はプロファイル、OpenAI 互換はモデル名）。 */
     val profile: StateFlow<String> = repository.settings.map(::partnerLabel)
         .stateIn(viewModelScope, SharingStarted.Eagerly, partnerLabel(repository.settings.value))
 
     /** Hermes 方式か（ライブ・プロファイル切替・ID コピーは Hermes だけ）。 */
-    val hermes: StateFlow<Boolean> = repository.settings.map { it.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.settings.value.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES)
+    val hermes: StateFlow<Boolean> = repository.settings.map { it.isHermes }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.settings.value.isHermes)
 
-    private fun partnerLabel(s: dev.dpvr.g5.core.Settings): String =
-        if (s.effectiveAiProvider == dev.dpvr.g5.core.AiProvider.HERMES) s.hermesProfile else s.openAiModel
+    private val Settings.isHermes: Boolean get() = effectiveAiProvider == AiProvider.HERMES
+
+    private fun partnerLabel(s: Settings): String = if (s.isHermes) s.hermesProfile else s.openAiModel
 
     init {
         // 常駐サービスが未起動でも画面から使えるようにする（二重起動は無害）
@@ -93,13 +95,9 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun voiceToggle() = AiRuntime.voiceToggle()
 
-    fun stopPlayback() = AiRuntime.stopPlayback()
-
     fun liveStart() = AiRuntime.liveStart()
 
     fun liveStop() = AiRuntime.liveStop()
-
-    fun liveToggle() = AiRuntime.liveToggle()
 
     fun liveMute(muted: Boolean) = AiRuntime.liveMute(muted)
 

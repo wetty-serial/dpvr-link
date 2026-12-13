@@ -53,7 +53,6 @@ import dev.dpvr.g5.core.AuthMode
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.ui.theme.Spacing
 import dev.dpvr.g5.wifi.LocalMedia
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -299,6 +298,11 @@ fun HermesSendSheet(
             }
 
             // 取消・送信ボタン
+            fun resetSend() {
+                sending = false
+                progress = null
+                sendJob = null
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
@@ -307,9 +311,7 @@ fun HermesSendSheet(
                     onClick = {
                         if (sending) {
                             sendJob?.cancel()
-                            sendJob = null
-                            sending = false
-                            progress = null
+                            resetSend()
                         } else {
                             onDismiss()
                         }
@@ -324,6 +326,7 @@ fun HermesSendSheet(
                         sending = true
                         progress = BatchSendProgress.Preparing
                         sendJob = scope.launch {
+                            var succeeded = false
                             try {
                                 val outcome = AiRuntime.sendMediaBatch(
                                     context = context,
@@ -334,12 +337,7 @@ fun HermesSendSheet(
                                     onProgress = { progress = it },
                                 )
                                 when (outcome) {
-                                    is BatchSendOutcome.Success -> {
-                                        sending = false
-                                        progress = null
-                                        sendJob = null
-                                        onSent()
-                                    }
+                                    is BatchSendOutcome.Success -> succeeded = true
                                     is BatchSendOutcome.Failure -> {
                                         errorMessage = if (outcome.fileName != null) {
                                             context.getString(
@@ -350,17 +348,12 @@ fun HermesSendSheet(
                                         } else {
                                             outcome.reason
                                         }
-                                        sending = false
-                                        progress = null
-                                        sendJob = null
                                     }
                                 }
-                            } catch (e: CancellationException) {
-                                sending = false
-                                progress = null
-                                sendJob = null
-                                throw e
+                            } finally {
+                                resetSend()
                             }
+                            if (succeeded) onSent()
                         }
                     },
                 ) {

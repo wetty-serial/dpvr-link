@@ -32,13 +32,9 @@ class PhotoEditViewModel(
     val params: PhotoEditParams get() = paramsState.value
 
     private val undoStack = ArrayDeque<PhotoEditParams>()
-    private val redoStack = ArrayDeque<PhotoEditParams>()
 
     private val canUndoState = mutableStateOf(false)
     val canUndo: Boolean get() = canUndoState.value
-
-    private val canRedoState = mutableStateOf(false)
-    val canRedo: Boolean get() = canRedoState.value
 
     private val toolIndexState =
         mutableIntStateOf(savedStateHandle.get<Int>(KEY_TOOL_INDEX) ?: 0)
@@ -80,34 +76,18 @@ class PhotoEditViewModel(
         if (next == committed) return
         if (undoStack.size >= MAX_UNDO_STEPS) undoStack.removeFirst()
         undoStack.addLast(committed)
-        redoStack.clear()
         committed = next
         paramsState.value = next
         canUndoState.value = true
-        canRedoState.value = false
         persistParams()
     }
 
     /** 1 手戻す。履歴が空なら現状維持。 */
     fun undo() {
         if (undoStack.isEmpty()) return
-        redoStack.addLast(committed)
         committed = undoStack.removeLast()
         paramsState.value = committed
         canUndoState.value = undoStack.isNotEmpty()
-        canRedoState.value = true
-        persistParams()
-    }
-
-    /** 1 手やり直す。 */
-    fun redo() {
-        if (redoStack.isEmpty()) return
-        if (undoStack.size >= MAX_UNDO_STEPS) undoStack.removeFirst()
-        undoStack.addLast(committed)
-        committed = redoStack.removeLast()
-        paramsState.value = committed
-        canUndoState.value = true
-        canRedoState.value = redoStack.isNotEmpty()
         persistParams()
     }
 

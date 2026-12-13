@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,7 +45,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
@@ -92,12 +91,10 @@ import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
 import dev.dpvr.g5.edit.VideoExportStatus
 import dev.dpvr.g5.edit.VideoStabilize
-import dev.dpvr.g5.wifi.MediaLibrary
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -202,7 +199,7 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
                     emptyList()
                 }
                 Triple(duration, aspect, frames)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             } finally {
                 runCatching { retriever.release() }
@@ -404,18 +401,11 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     }
 
     if (discardDialog) {
-        AlertDialog(
-            onDismissRequest = { discardDialog = false },
-            title = { Text(stringResource(R.string.edit_discard)) },
-            text = { Text(stringResource(R.string.edit_discard_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    discardDialog = false
-                    onExit()
-                }) { Text(stringResource(R.string.edit_discard)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { discardDialog = false }) { Text(stringResource(R.string.cancel)) }
+        EditDiscardDialog(
+            onDismiss = { discardDialog = false },
+            onDiscard = {
+                discardDialog = false
+                onExit()
             },
         )
     }
@@ -645,10 +635,10 @@ private fun TonePanel(request: VideoEditRequest, onChange: (VideoEditRequest) ->
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
     ) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            items(TONE_SPECS) { entry ->
+            itemsIndexed(TONE_SPECS) { index, entry ->
                 FilterChip(
                     selected = entry == spec,
-                    onClick = { specIndex = TONE_SPECS.indexOf(entry) },
+                    onClick = { specIndex = index },
                     label = { Text(stringResource(entry.label)) },
                 )
             }
@@ -663,7 +653,7 @@ private fun TonePanel(request: VideoEditRequest, onChange: (VideoEditRequest) ->
             )
             Spacer(Modifier.size(Spacing.sm))
             Text(
-                text = formatTone(spec.get(request)),
+                text = formatPercentValue(spec.get(request)),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(44.dp),
@@ -728,10 +718,4 @@ private fun stabilizeLabel(stabilize: VideoStabilize): Int = when (stabilize) {
 private fun formatTime(ms: Long): String {
     val tenths = ms.coerceAtLeast(0L) / 100L
     return String.format(Locale.US, "%02d:%02d.%d", tenths / 600, (tenths / 10) % 60, tenths % 10)
-}
-
-/** 色調スライダの数値表示（双極 -100..+100）。 */
-private fun formatTone(value: Float): String {
-    val scaled = (value * 100f).roundToInt()
-    return if (scaled > 0) "+$scaled" else "$scaled"
 }

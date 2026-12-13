@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
@@ -32,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import dev.dpvr.g5.R
+import dev.dpvr.g5.core.AutoCaptureController
 import dev.dpvr.g5.core.AutoCaptureMode
 import dev.dpvr.g5.core.AutoCaptureParams
 import dev.dpvr.g5.core.AutoCapturePhase
@@ -54,7 +54,7 @@ internal val AUTO_CAPTURE_INTERVAL_STEPS: List<Int> = listOf(
 
 /** 1 本の長さのスライダー段階値（間隔と同じ＋最後に「分割なし」＝グラスの最大）。 */
 internal val AUTO_CAPTURE_CLIP_STEPS: List<Int> =
-    AUTO_CAPTURE_INTERVAL_STEPS + dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC
+    AUTO_CAPTURE_INTERVAL_STEPS + AutoCaptureController.GLASS_MAX_RECORD_SEC
 
 /** 無限録画の合計時間スライダー段階値（15/30/60/120/240 分 + 無制限=0）。 */
 internal val AUTO_CAPTURE_TOTAL_STEPS: List<Int> = listOf(
@@ -114,7 +114,6 @@ internal fun AutoCaptureDialog(
     initialMode: AutoCaptureMode,
     settings: Settings,
     onDismiss: () -> Unit,
-    onModeSelected: (AutoCaptureMode) -> Unit,
     onBatteryStopChange: (Int) -> Unit,
     onStart: (mode: AutoCaptureMode, params: AutoCaptureParams) -> Unit,
     onStop: () -> Unit,
@@ -122,7 +121,8 @@ internal fun AutoCaptureDialog(
     // 停止中は押したボタンのモードを選ぶ（前回のモードが残ると「録画」長押しで間隔写真が開く）
     // 連続動画は連続録画（INFINITE_VIDEO）に統合した（2026-12-13）。古い呼び出しは連続録画として開く
     var mode by remember {
-        mutableStateOf((if (state.isActive) state.mode ?: initialMode else initialMode).let { if (it == AutoCaptureMode.CONTINUOUS_VIDEO) AutoCaptureMode.INFINITE_VIDEO else it })
+        val raw = if (state.isActive) state.mode ?: initialMode else initialMode
+        mutableStateOf(if (raw == AutoCaptureMode.CONTINUOUS_VIDEO) AutoCaptureMode.INFINITE_VIDEO else raw)
     }
     var photoIntervalIdx by remember {
         mutableIntStateOf(nearestStepIndex(AUTO_CAPTURE_INTERVAL_STEPS, settings.autoPhotoIntervalSec))
@@ -180,10 +180,7 @@ internal fun AutoCaptureDialog(
             infiniteTotalIdx = infiniteTotalIdx,
             audioSegmentIdx = audioSegmentIdx,
             batteryStopIdx = batteryStopIdx,
-            onSelectMode = {
-                mode = it
-                onModeSelected(it)
-            },
+            onSelectMode = { mode = it },
             onPhotoIntervalChange = { photoIntervalIdx = it },
             onVideoIntervalChange = { videoIntervalIdx = it },
             onVideoClipChange = { videoClipIdx = it },
@@ -262,89 +259,59 @@ internal fun AutoCaptureDialogCard(
                     }
                 }
 
-                when (selectedMode) {
-                    AutoCaptureMode.PHOTO_INTERVAL -> {
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_interval),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_INTERVAL_STEPS[photoIntervalIdx]),
-                            index = photoIntervalIdx,
-                            lastIndex = AUTO_CAPTURE_INTERVAL_STEPS.lastIndex,
-                            onIndexChange = onPhotoIntervalChange,
-                        )
-                    }
-                    AutoCaptureMode.VIDEO_INTERVAL -> {
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_clip_length),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_CLIP_STEPS[videoClipIdx]),
-                            index = videoClipIdx,
-                            lastIndex = AUTO_CAPTURE_CLIP_STEPS.lastIndex,
-                            onIndexChange = onVideoClipChange,
-                        )
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_interval),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_INTERVAL_STEPS[videoIntervalIdx]),
-                            index = videoIntervalIdx,
-                            lastIndex = AUTO_CAPTURE_INTERVAL_STEPS.lastIndex,
-                            onIndexChange = onVideoIntervalChange,
-                        )
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_total_duration),
-                            valueLabel = formatAutoCaptureDuration(
-                                AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
-                                zeroAsUnlimited = true,
-                            ),
-                            index = infiniteTotalIdx,
-                            lastIndex = AUTO_CAPTURE_TOTAL_STEPS.lastIndex,
-                            onIndexChange = onInfiniteTotalChange,
-                        )
-                    }
-                    AutoCaptureMode.CONTINUOUS_VIDEO -> {
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_clip_length),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_CLIP_STEPS[videoClipIdx]),
-                            index = videoClipIdx,
-                            lastIndex = AUTO_CAPTURE_CLIP_STEPS.lastIndex,
-                            onIndexChange = onVideoClipChange,
-                        )
-                    }
-                    AutoCaptureMode.INFINITE_VIDEO -> {
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_clip_length),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_CLIP_STEPS[videoClipIdx]),
-                            index = videoClipIdx,
-                            lastIndex = AUTO_CAPTURE_CLIP_STEPS.lastIndex,
-                            onIndexChange = onVideoClipChange,
-                        )
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_total_duration),
-                            valueLabel = formatAutoCaptureDuration(
-                                AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
-                                zeroAsUnlimited = true,
-                            ),
-                            index = infiniteTotalIdx,
-                            lastIndex = AUTO_CAPTURE_TOTAL_STEPS.lastIndex,
-                            onIndexChange = onInfiniteTotalChange,
-                        )
-                    }
-                    AutoCaptureMode.INFINITE_AUDIO -> {
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_audio_segment),
-                            valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_AUDIO_SEGMENT_STEPS[audioSegmentIdx]),
-                            index = audioSegmentIdx,
-                            lastIndex = AUTO_CAPTURE_AUDIO_SEGMENT_STEPS.lastIndex,
-                            onIndexChange = onAudioSegmentChange,
-                        )
-                        StepSliderRow(
-                            label = stringResource(R.string.auto_capture_total_duration),
-                            valueLabel = formatAutoCaptureDuration(
-                                AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
-                                zeroAsUnlimited = true,
-                            ),
-                            index = infiniteTotalIdx,
-                            lastIndex = AUTO_CAPTURE_TOTAL_STEPS.lastIndex,
-                            onIndexChange = onInfiniteTotalChange,
-                        )
-                    }
+                if (selectedMode == AutoCaptureMode.PHOTO_INTERVAL) {
+                    StepSliderRow(
+                        label = stringResource(R.string.auto_capture_interval),
+                        valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_INTERVAL_STEPS[photoIntervalIdx]),
+                        index = photoIntervalIdx,
+                        lastIndex = AUTO_CAPTURE_INTERVAL_STEPS.lastIndex,
+                        onIndexChange = onPhotoIntervalChange,
+                    )
+                }
+                if (selectedMode == AutoCaptureMode.VIDEO_INTERVAL ||
+                    selectedMode == AutoCaptureMode.CONTINUOUS_VIDEO ||
+                    selectedMode == AutoCaptureMode.INFINITE_VIDEO
+                ) {
+                    StepSliderRow(
+                        label = stringResource(R.string.auto_capture_clip_length),
+                        valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_CLIP_STEPS[videoClipIdx]),
+                        index = videoClipIdx,
+                        lastIndex = AUTO_CAPTURE_CLIP_STEPS.lastIndex,
+                        onIndexChange = onVideoClipChange,
+                    )
+                }
+                if (selectedMode == AutoCaptureMode.VIDEO_INTERVAL) {
+                    StepSliderRow(
+                        label = stringResource(R.string.auto_capture_interval),
+                        valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_INTERVAL_STEPS[videoIntervalIdx]),
+                        index = videoIntervalIdx,
+                        lastIndex = AUTO_CAPTURE_INTERVAL_STEPS.lastIndex,
+                        onIndexChange = onVideoIntervalChange,
+                    )
+                }
+                if (selectedMode == AutoCaptureMode.INFINITE_AUDIO) {
+                    StepSliderRow(
+                        label = stringResource(R.string.auto_capture_audio_segment),
+                        valueLabel = formatAutoCaptureDuration(AUTO_CAPTURE_AUDIO_SEGMENT_STEPS[audioSegmentIdx]),
+                        index = audioSegmentIdx,
+                        lastIndex = AUTO_CAPTURE_AUDIO_SEGMENT_STEPS.lastIndex,
+                        onIndexChange = onAudioSegmentChange,
+                    )
+                }
+                if (selectedMode == AutoCaptureMode.VIDEO_INTERVAL ||
+                    selectedMode == AutoCaptureMode.INFINITE_VIDEO ||
+                    selectedMode == AutoCaptureMode.INFINITE_AUDIO
+                ) {
+                    StepSliderRow(
+                        label = stringResource(R.string.auto_capture_total_duration),
+                        valueLabel = formatAutoCaptureDuration(
+                            AUTO_CAPTURE_TOTAL_STEPS[infiniteTotalIdx],
+                            zeroAsUnlimited = true,
+                        ),
+                        index = infiniteTotalIdx,
+                        lastIndex = AUTO_CAPTURE_TOTAL_STEPS.lastIndex,
+                        onIndexChange = onInfiniteTotalChange,
+                    )
                 }
 
                 StepSliderRow(
@@ -467,7 +434,7 @@ private fun StepSliderRow(
 
 /** 電池停止しきい値の表示（0 = 解除、それ以外は %）。 */
 @Composable
-internal fun formatAutoCaptureBatteryPercent(percent: Int): String = when {
+private fun formatAutoCaptureBatteryPercent(percent: Int): String = when {
     percent <= 0 -> stringResource(R.string.auto_capture_battery_off)
     else -> stringResource(R.string.auto_capture_battery_percent, percent)
 }
@@ -476,14 +443,14 @@ internal fun formatAutoCaptureBatteryPercent(percent: Int): String = when {
 @Composable
 internal fun formatAutoCaptureDuration(sec: Int, zeroAsUnlimited: Boolean = false): String = when {
     sec == 0 && zeroAsUnlimited -> stringResource(R.string.auto_capture_unlimited)
-    sec >= dev.dpvr.g5.core.AutoCaptureController.GLASS_MAX_RECORD_SEC -> stringResource(R.string.auto_capture_no_split)
+    sec >= AutoCaptureController.GLASS_MAX_RECORD_SEC -> stringResource(R.string.auto_capture_no_split)
     sec % 60 == 0 -> stringResource(R.string.settings_minutes, sec / 60)
     else -> stringResource(R.string.settings_seconds, sec)
 }
 
 /** 自動撮影の経過時間（mm:ss または h:mm:ss）。実行中のみ 1 秒周期で更新する。 */
 @Composable
-internal fun rememberAutoCaptureElapsedText(
+private fun rememberAutoCaptureElapsedText(
     state: AutoCaptureState,
     fixedElapsedSec: Int? = null,
 ): String {
