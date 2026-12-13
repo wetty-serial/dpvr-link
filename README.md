@@ -14,6 +14,23 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 > "DPVR" is a trademark of its owner. Use at your own risk — sending the wrong BLE command
 > can change device settings or start a firmware update. See the safety classes in docs/SPEC.md §5.
 
+## Why DPVR Link? (vs. the official app)
+
+Compared with the official **DPAI Glasses** app (v1.2.1):
+
+| | Official app | DPVR Link |
+|---|---|---|
+| Account | Login screen on first launch | No account, no cloud — talks to the glasses directly |
+| Source | Closed | Open source (GPL-3.0) + reusable SDK (Apache-2.0) |
+| Live view | View only | View + **record** + **stream** (RTMP / RTSP / SRT), sharpening, low-light boost, stabilization |
+| Media transfer | Manual | **Auto sync** when charging or taken off, copy to any folder, delete from glasses after import, GPS tagging |
+| Hands-free capture | — | Interval photo / interval video / continuous recording / endless audio, with low-battery and storage guards |
+| Photo fixes | — | Auto upright (sideways / upside-down), auto straighten, one-tap enhance |
+| AI | Vendor's built-in assistant | **Bring your own AI**: OpenAI-compatible API or self-hosted Hermes Agent; built-in MCP server lets agents take photos / record |
+| Safety | — | Dangerous BLE commands (factory reset, OTA, …) are blocked in code |
+
+Official-only features (use the official app for these): translation, firmware update (OTA), alarm clock, gesture settings.
+
 ---
 
 # DPVR Link（dev.dpvr.g5）
@@ -21,6 +38,23 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 DPVR G5 スマートグラスと Android を BLE でつなぎ、撮影・録画・録音・Wi-Fi 転送・ライブ配信・
 Hermes AI 連携を 1 つのアプリで行う。配信先 URL・ドメイン・トークンは同梱せず、すべて設定画面で入力する
 （トークンとストリームキーは Android Keystore で暗号化して保存）。
+
+## 公式アプリとの違い
+
+公式アプリ **DPAI Glasses**（v1.2.1）と比べた違い:
+
+| | 公式アプリ | DPVR Link |
+|---|---|---|
+| アカウント | 初回にログイン画面 | 不要。クラウドを通さずグラスと直接通信 |
+| ソース | 非公開 | オープンソース（GPL-3.0）＋ 再利用できる SDK（Apache-2.0） |
+| ライブ | 表示のみ | 表示 ＋ **録画** ＋ **配信**（RTMP / RTSP / SRT）、鮮明化・暗所補正・手振れ補正 |
+| 取り込み | 手動 | 充電中・未装着で**自動同期**、好きなフォルダへ複製、取り込み後にグラスから削除、位置情報の書き込み |
+| 自動撮影 | なし | 間隔写真・間隔動画・連続録画・無限録音（電池・容量が減ったら自動停止） |
+| 写真補正 | なし | 横倒し・逆さの自動正立、傾き補正、自動補正 |
+| AI | メーカー内蔵のアシスタント | **使う AI を選べる**: OpenAI 互換 API・自前の Hermes Agent。MCP サーバー内蔵で、エージェントから撮影・録画できる |
+| 安全 | — | 工場出荷・OTA などの危険な BLE コマンドはコードで送信不可 |
+
+公式アプリにしかない機能: 翻訳、ファーム更新（OTA）、アラーム、ジェスチャー設定。これらは公式アプリを使う。
 
 ## 対応機器
 
