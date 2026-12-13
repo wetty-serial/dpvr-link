@@ -16,6 +16,10 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 
 ## Why DPVR Link? (vs. the official app)
 
+[![DPVR Link vs official app (1 min video)](docs/media/dpvr-link-vs-official.jpg)](docs/media/dpvr-link-vs-official.mp4)
+
+▶ [Watch the 1-minute comparison video](docs/media/dpvr-link-vs-official.mp4) (Japanese with English subtitles)
+
 Compared with the official **DPAI Glasses** app (v1.2.1):
 
 | | Official app | DPVR Link |
@@ -40,6 +44,8 @@ Hermes AI 連携を 1 つのアプリで行う。配信先 URL・ドメイン・
 （トークンとストリームキーは Android Keystore で暗号化して保存）。
 
 ## 公式アプリとの違い
+
+▶ [1 分の比較動画](docs/media/dpvr-link-vs-official.mp4)
 
 公式アプリ **DPAI Glasses**（v1.2.1）と比べた違い:
 
@@ -156,3 +162,6 @@ g5.wifi.fetchAll(context)
 使用ライブラリ: RootEncoder / OkHttp / Coil / stream-webrtc-android / AndroidX / Media3（Apache-2.0）、ffmpeg-kit-min-gpl（GPL-3.0）、NanoHTTPD（BSD-3-Clause）、ONNX Runtime（MIT）。
 写真の向き判定モデル [deep-image-orientation-detection](https://huggingface.co/DuarteBarbosa/deep-image-orientation-detection)（Duarte Barbosa, MIT）はリポジトリと APK に含めず、アプリが初回に Hugging Face から取得する。
 アプリ内の「設定 → 情報」にも一覧を表示する。
+
+紹介動画（`docs/media/dpvr-link-vs-official.mp4`）の BGM: "Inspired" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License — http://creativecommons.org/licenses/by/4.0/
