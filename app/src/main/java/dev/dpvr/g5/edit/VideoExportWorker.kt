@@ -222,7 +222,8 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
         }
         stabilizeTrack?.let { videoEffects += StabilizeMatrixEffect(it, request.levelDegrees) }
         toneEffects(request, videoEffects)
-        if (width > 0 && height > 0) {
+        // 端末のエンコーダがそのままの寸法を受け付けるなら切り落とさない。受け付けないときだけ 16px に揃える
+        if (width > 0 && height > 0 && !VideoAlignment.encoderAccepts(width, height)) {
             val (alignedW, alignedH) = VideoAlignment.alignedSize(width, height)
             videoEffects += Presentation.createForWidthAndHeight(
                 alignedW, alignedH, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,

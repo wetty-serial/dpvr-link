@@ -156,4 +156,21 @@ object VideoAlignment {
 
     fun isAligned(width: Int, height: Int): Boolean =
         width > 0 && height > 0 && width % BLOCK == 0 && height % BLOCK == 0
+
+    /**
+     * H.264 エンコーダのどれかが [width]x[height]（縦横どちらの向きでも）をそのまま受け付けるか。
+     * 偶数でない寸法は常に不可。取得に失敗したら安全側（不可）を返す。
+     */
+    fun encoderAccepts(width: Int, height: Int, mime: String = "video/avc"): Boolean {
+        if (width <= 0 || height <= 0 || width % 2 != 0 || height % 2 != 0) return false
+        if (isAligned(width, height)) return true
+        return runCatching {
+            android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
+                .any { info ->
+                    val caps = info.getCapabilitiesForType(mime).videoCapabilities
+                    caps.isSizeSupported(width, height) || caps.isSizeSupported(height, width)
+                }
+        }.getOrDefault(false)
+    }
 }
