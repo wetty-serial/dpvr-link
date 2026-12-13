@@ -727,7 +727,8 @@ object G5WifiClient {
                     } else if (!info.groupFormed && connected) {
                         connected = false; _link.value = Link.Lost; log("group lost")
                         // FILES は切断をそのままにするとロックと転送中フラグが固着するため失敗で畳む
-                        if (mode == Mode.FILES) fail(G5WifiError.Transfer)
+                        // BLE が一瞬切れるとグラスが Wi-Fi を落とす（実機 2026-12-13）。張り直して続きから取る
+                        if (mode == Mode.FILES) appRef?.let { reround(it, G5WifiError.Transfer) } ?: fail(G5WifiError.Transfer)
                     }
                 }
             }
@@ -894,7 +895,12 @@ object G5WifiClient {
         if (ok == files.size) {
             _transfer.value = TransferState.Done(ok); log("dl done all"); finish(); return
         }
-        if (round + 1 >= MAX_ROUNDS) { fail(G5WifiError.Download); return }
+        reround(ctx, G5WifiError.Download)
+    }
+
+    /** P2P を張り直して続きから取る（Range で再開）。上限を超えたら [error] で畳む。 */
+    private fun reround(ctx: Context, error: G5WifiError) {
+        if (round + 1 >= MAX_ROUNDS) { fail(error); return }
         round++
         log("dl reconnect round=$round")
         _transfer.value = TransferState.Connecting
