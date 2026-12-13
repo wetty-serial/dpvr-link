@@ -147,10 +147,8 @@ class McpProtocolHandler(
         "stop_video" -> gateway.stopVideo()
         "stop_audio" -> gateway.stopAudio()
         "autocapture_start" -> {
-            val mode = args.stringOrNull("mode")
-            if (mode == null || mode !in VALID_AUTOCAP_MODES) {
-                return McpToolResult.error("mode は ${VALID_AUTOCAP_MODES.joinToString("/")} のいずれかで指定してください")
-            }
+            val mode = args.stringOrNull("mode")?.takeIf { it in VALID_AUTOCAP_MODES }
+                ?: return McpToolResult.error("mode は ${VALID_AUTOCAP_MODES.joinToString("/")} のいずれかで指定してください")
             val intervalSec = args.optionalIntInRange("interval_sec", 1, 86400)
                 ?: return McpToolResult.error("interval_sec は正の整数で指定してください")
             val clipSec = args.optionalIntInRange("clip_sec", 1, 3600)
