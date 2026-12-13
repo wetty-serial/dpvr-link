@@ -190,6 +190,7 @@ class McpProtocolHandler(
         }
         else -> throw UnknownToolException(name)
     }
+    }
 
     private fun encodeToolResult(result: McpToolResult): JsonObject = buildJsonObject {
         putJsonArray("content") {
@@ -406,7 +407,6 @@ class McpProtocolHandler(
 
     private class UnknownToolException(val toolName: String) : Exception()
 }
-    }
 
 private data class OptionalInt(val value: Int?)
 
