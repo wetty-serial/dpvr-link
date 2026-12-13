@@ -10,10 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.Role
 import dev.dpvr.g5.R
+import dev.dpvr.g5.ui.theme.SlateCard
 import dev.dpvr.g5.ui.theme.Spacing
 
 /**
@@ -47,21 +48,19 @@ internal fun VolumeCard(
     onMediaChange: (Int) -> Unit,
     onMutedChange: (Boolean) -> Unit,
 ) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    SlateCard(modifier = Modifier.fillMaxWidth()) {
         val shown = media.coerceIn(0, GLASS_VOLUME_MAX)
         // ドラッグ中はローカル値で追い、指を離したときだけ 1 回送る（BLE とデータ保存の連射を避ける）
         var dragValue by remember { mutableStateOf<Int?>(null) }
         // 切断・消音でドラッグ値が残らないようリセットする
         LaunchedEffect(connected, muted) { dragValue = null }
-        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
+        Column(modifier = Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                     contentDescription = null,
-                    tint = if (muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (muted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = Spacing.xs),
                 )
                 Text(
                     text = stringResource(R.string.volume_title),
@@ -73,6 +72,24 @@ internal fun VolumeCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Row(
+                    modifier = Modifier
+                        .toggleable(
+                            value = muted,
+                            enabled = connected,
+                            role = Role.Checkbox,
+                            onValueChange = onMutedChange,
+                        )
+                        .padding(start = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Checkbox(checked = muted, onCheckedChange = null, enabled = connected)
+                    Text(
+                        text = stringResource(R.string.volume_mute),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             Slider(
                 value = (dragValue ?: shown).toFloat(),
@@ -84,25 +101,12 @@ internal fun VolumeCard(
                 valueRange = 0f..GLASS_VOLUME_MAX.toFloat(),
                 steps = GLASS_VOLUME_MAX - 1,
                 enabled = connected && !muted,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.secondary,
+                    activeTrackColor = MaterialTheme.colorScheme.secondary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = muted,
-                        enabled = connected,
-                        role = Role.Checkbox,
-                        onValueChange = onMutedChange,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Checkbox(checked = muted, onCheckedChange = null, enabled = connected)
-                Text(
-                    text = stringResource(R.string.volume_mute),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
         }
     }
 }

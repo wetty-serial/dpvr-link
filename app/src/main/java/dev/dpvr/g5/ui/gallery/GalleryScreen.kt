@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -42,7 +43,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
@@ -71,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -486,8 +488,32 @@ internal fun GalleryContent(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Filter.entries.forEach { f ->
+                        FilterChip(
+                            selected = state.filter == f,
+                            onClick = { onFilter(f) },
+                            label = { Text(stringResource(f.labelRes)) },
+                            shape = MaterialTheme.shapes.small,
+                        )
+                    }
+                }
                 // 転送中は取得を無効化し停止だけを出す（排他）
-                Button(onClick = onFetch, enabled = state.connected && !state.transferring) {
+                if (state.transferring) {
+                    OutlinedButton(onClick = onStop, shape = MaterialTheme.shapes.small) {
+                        Text(stringResource(R.string.gallery_stop))
+                    }
+                }
+                Button(
+                    onClick = onFetch,
+                    enabled = state.connected && !state.transferring,
+                    shape = MaterialTheme.shapes.small,
+                ) {
                     Text(stringResource(R.string.gallery_fetch))
                     if (state.pending > 0) {
                         Spacer(Modifier.width(Spacing.sm))
@@ -498,29 +524,11 @@ internal fun GalleryContent(
                         ) { Text("${state.pending}") }
                     }
                 }
-                if (state.transferring) {
-                    OutlinedButton(onClick = onStop) { Text(stringResource(R.string.gallery_stop)) }
-                }
             }
         }
         TransferProgress(transfer = state.transfer, onRetry = onFetch, retryEnabled = state.connected)
         if (state.export != null) {
             ExportProgress(state = state.export, onCancel = onCancelExport)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Filter.entries.forEach { f ->
-                FilterChip(
-                    selected = state.filter == f,
-                    onClick = { onFilter(f) },
-                    label = { Text(stringResource(f.labelRes)) },
-                )
-            }
         }
         if (state.media.isEmpty() && state.filter != Filter.ALL) {
             // フィルタで 0 件（メディア自体はある）と、1 件も無い状態を区別する
@@ -552,8 +560,8 @@ internal fun GalleryContent(
                 columns = GridCells.Adaptive(112.dp),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 items(state.media, key = { it.file.absolutePath }) { item ->
                     val selected = item.file.absolutePath in state.selectedPaths
@@ -569,10 +577,11 @@ internal fun GalleryContent(
                 }
             }
             if (selectionMode) {
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -758,15 +767,17 @@ private fun MediaCell(
     selected: Boolean = false,
 ) {
     val description = "${stringResource(media.kind.labelRes)} ${media.file.name}"
+    val shape = MaterialTheme.shapes.extraSmall
     val borderModifier = if (selected) {
-        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
+        Modifier.border(2.dp, MaterialTheme.colorScheme.secondary, shape)
     } else {
         Modifier
     }
+    val durationMs = rememberVideoDurationMs(media)
     Box(
         modifier = Modifier
             .aspectRatio(1f)
-            .clip(MaterialTheme.shapes.small)
+            .clip(shape)
             .then(borderModifier)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .combinedClickable(
@@ -778,44 +789,43 @@ private fun MediaCell(
         contentAlignment = Alignment.Center,
     ) {
         MediaThumbnail(media = media, loader = loader, modifier = Modifier.fillMaxSize(), contentDescription = null)
-        if (selected) {
-            Box(
+        if (media.kind == GlassFile.Kind.VIDEO && durationMs > 0L) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.62f),
+                shape = MaterialTheme.shapes.extraSmall,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-            )
-        }
-        if (media.kind == GlassFile.Kind.VIDEO) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(Color.Black.copy(alpha = 0.54f), CircleShape),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.BottomStart)
+                    .padding(Spacing.xs),
             ) {
-                Icon(
-                    Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp),
+                Text(
+                    text = formatDuration(durationMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = Spacing.xs, vertical = 2.dp),
                 )
             }
         }
         if (selectionMode) {
             if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopEnd)
                         .padding(Spacing.xs)
                         .size(24.dp)
-                        .background(MaterialTheme.colorScheme.surface, CircleShape),
-                )
+                        .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopEnd)
                         .padding(Spacing.xs)
                         .size(24.dp)
                         .background(Color.Black.copy(alpha = 0.32f), CircleShape)
@@ -836,10 +846,44 @@ private fun MediaCell(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .padding(Spacing.xs),
             ) { Text("$exportPercent%") }
         }
+    }
+}
+
+/** 動画の尺（ms）。読めない・動画でないときは 0。ファイルが変わったら取り直す。 */
+@Composable
+private fun rememberVideoDurationMs(media: LocalMedia): Long {
+    var duration by remember(media.file.absolutePath, media.modified) { mutableLongStateOf(0L) }
+    LaunchedEffect(media.file.absolutePath, media.modified) {
+        if (media.kind != GlassFile.Kind.VIDEO) return@LaunchedEffect
+        duration = withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(media.file.absolutePath)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } catch (_: Exception) {
+                0L
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+    return duration
+}
+
+/** 尺の表示（mm:ss、1 時間以上は h:mm:ss）。等幅数字で桁を揃える。 */
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = (durationMs / 1000).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
     }
 }
 

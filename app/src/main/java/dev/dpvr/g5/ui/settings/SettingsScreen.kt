@@ -5,10 +5,12 @@ import dev.dpvr.g5.g5
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +50,7 @@ import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.input.InputEvent
 import dev.dpvr.g5.input.effectiveAction
 import java.net.URI
+import dev.dpvr.g5.ui.theme.SlateCard
 import dev.dpvr.g5.ui.theme.Spacing
 
 /** 設定トップの 1 行。要約（`supportingContent`）は現在値から組み立てる（§3 U11-①）。 */
@@ -147,58 +151,63 @@ internal fun SettingsContent(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val entries = listOf(
+    val basic = listOf(
         SettingsEntry(R.string.settings_section_device, SettingsRoutes.DEVICE, Icons.Outlined.Devices, summaries.device),
         SettingsEntry(R.string.settings_section_sync_save, SettingsRoutes.SYNC, Icons.Outlined.Sync, summaries.sync),
         SettingsEntry(R.string.settings_section_capture, SettingsRoutes.CAPTURE, Icons.Outlined.CameraAlt, summaries.capture),
         SettingsEntry(R.string.settings_section_actions, SettingsRoutes.ACTIONS, Icons.Outlined.TouchApp, summaries.actions),
+    )
+    val management = listOf(
         SettingsEntry(R.string.settings_section_detail, SettingsRoutes.DETAIL, Icons.Outlined.Settings, summaries.detail),
         SettingsEntry(R.string.settings_section_info, SettingsRoutes.INFO, Icons.Outlined.Info, summaries.version),
     )
+    val advanced = if (summaries.advanced) {
+        listOf(
+            SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
+            SettingsEntry(R.string.settings_section_mcp, SettingsRoutes.MCP, Icons.Outlined.Hub, summaries.mcp),
+            SettingsEntry(R.string.settings_input_test, SettingsRoutes.INPUT_TEST, Icons.Outlined.Keyboard, ""),
+            SettingsEntry(
+                R.string.settings_section_diagnostic,
+                SettingsRoutes.DIAGNOSTIC,
+                Icons.Outlined.BugReport,
+                "",
+            ),
+        )
+    } else {
+        emptyList()
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        items(entries, key = { it.route }) { entry ->
-            EntryRow(entry, onNavigate)
-            HorizontalDivider()
+        item(key = "basic") {
+            SettingsCard(entries = basic, onNavigate = onNavigate)
         }
-        if (summaries.advanced) {
-            item {
+        item(key = "management") {
+            SettingsCard(entries = management, onNavigate = onNavigate)
+        }
+        if (advanced.isNotEmpty()) {
+            item(key = "advanced_header") {
                 SettingsSectionHeader(R.string.settings_group_advanced)
             }
-            item(key = SettingsRoutes.AI) {
-                EntryRow(
-                    SettingsEntry(R.string.settings_section_ai, SettingsRoutes.AI, Icons.Outlined.AutoAwesome, summaries.ai),
-                    onNavigate,
-                )
-                HorizontalDivider()
+            item(key = "advanced") {
+                SettingsCard(entries = advanced, onNavigate = onNavigate)
             }
-            item(key = SettingsRoutes.MCP) {
-                EntryRow(
-                    SettingsEntry(R.string.settings_section_mcp, SettingsRoutes.MCP, Icons.Outlined.Hub, summaries.mcp),
-                    onNavigate,
-                )
-                HorizontalDivider()
-            }
-            item(key = SettingsRoutes.INPUT_TEST) {
-                EntryRow(
-                    SettingsEntry(R.string.settings_input_test, SettingsRoutes.INPUT_TEST, Icons.Outlined.Keyboard, ""),
-                    onNavigate,
-                )
-                HorizontalDivider()
-            }
-            item(key = SettingsRoutes.DIAGNOSTIC) {
-                EntryRow(
-                    SettingsEntry(
-                        R.string.settings_section_diagnostic,
-                        SettingsRoutes.DIAGNOSTIC,
-                        Icons.Outlined.BugReport,
-                        "",
-                    ),
-                    onNavigate,
-                )
-                HorizontalDivider()
+        }
+    }
+}
+
+/** 機能ドメインごとの設定カード。行の間だけ 1dp のヘアラインで区切る。 */
+@Composable
+private fun SettingsCard(entries: List<SettingsEntry>, onNavigate: (String) -> Unit) {
+    SlateCard(modifier = Modifier.padding(horizontal = Spacing.lg)) {
+        Column {
+            entries.forEachIndexed { index, entry ->
+                EntryRow(entry, onNavigate)
+                if (index < entries.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
     }

@@ -303,6 +303,7 @@
     <string name="home_capture_sent">撮影指示送信</string>
     <string name="live_unsupported">非対応</string>
     <string name="live_preview_stopped">プレビュー停止</string>
+    <string name="live_preview_start">プレビュー開始</string>
     <string name="live_stream_empty">配信先未登録</string>
     <string name="live_stream_settings">配信先設定</string>
     <string name="ai_empty_start">会話開始</string>
