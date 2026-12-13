@@ -39,8 +39,10 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
@@ -72,19 +75,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.dpvr.g5.R
-import dev.dpvr.g5.ai.AiRuntime
+import dev.dpvr.g5.core.SettingsRepository
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
-import io.github.wettyserial.g5.wifi.GlassFile
 import dev.dpvr.g5.ui.ai.AiScreen
 import dev.dpvr.g5.ui.edit.EditRoutes
 import dev.dpvr.g5.ui.edit.PhotoEditScreen
 import dev.dpvr.g5.ui.edit.VideoEditScreen
 import dev.dpvr.g5.ui.gallery.GalleryScreen
-import dev.dpvr.g5.ui.gallery.prepareImageForHermes
-import kotlinx.coroutines.Dispatchers
+import dev.dpvr.g5.ui.gallery.HermesSendSheet
+import dev.dpvr.g5.wifi.LocalMedia
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.home.HomeScreen
 import dev.dpvr.g5.ui.live.LiveScreen
 import dev.dpvr.g5.ui.settings.ActionSettingsScreen
@@ -141,6 +142,7 @@ fun AppScaffold(
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val fab = remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+    var hermesSendTargets by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     // 能力判定前(UNKNOWN)は全タブ、カメラ無しと判定できたらライブ/ギャラリーを隠す（§2.3）
     val tabs = Tab.entries.filter {
         it == Tab.Home || it == Tab.Ai || caps.hasCamera || caps.series == DeviceSeries.UNKNOWN
@@ -307,24 +309,19 @@ fun AppScaffold(
                                         nav.navigate(EditRoutes.video(media.file.name))
                                     },
                                     onSendToHermes = { selected ->
-                                        val photos = selected.filter { it.kind == GlassFile.Kind.PHOTO }
-                                        if (photos.isEmpty()) {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    context.getString(R.string.gallery_hermes_photo_only),
+                                        scope.launch {
+                                            val current = SettingsRepository.get(context).current()
+                                            if (current.hermesBaseUrl.isBlank()) {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = context.getString(R.string.ai_empty_unconfigured),
+                                                    actionLabel = context.getString(R.string.common_settings),
+                                                    duration = SnackbarDuration.Short,
                                                 )
-                                            }
-                                        } else {
-                                            scope.launch {
-                                                val jpegs = withContext(Dispatchers.IO) {
-                                                    photos.mapNotNull { prepareImageForHermes(it.file) }
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    nav.navigate(SettingsRoutes.AI) { launchSingleTop = true }
                                                 }
-                                                if (jpegs.isEmpty()) {
-                                                    snackbarHostState.showSnackbar(context.getString(R.string.failed))
-                                                } else {
-                                                    AiRuntime.attachLocalImages(context, jpegs)
-                                                    nav.navigateTab(Tab.Ai)
-                                                }
+                                            } else {
+                                                hermesSendTargets = selected
                                             }
                                         }
                                     },
@@ -368,6 +365,26 @@ fun AppScaffold(
                 }
             }
         }
+    }
+
+    if (hermesSendTargets.isNotEmpty()) {
+        HermesSendSheet(
+            selected = hermesSendTargets,
+            onDismiss = { hermesSendTargets = emptyList() },
+            onSent = {
+                hermesSendTargets = emptyList()
+                scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.hermes_send_done),
+                        actionLabel = context.getString(R.string.tab_ai),
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        nav.navigateTab(Tab.Ai)
+                    }
+                }
+            },
+        )
     }
 }
 

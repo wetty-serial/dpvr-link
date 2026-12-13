@@ -226,19 +226,40 @@ class HermesWsClient(
         }
     }
 
-    suspend fun sessionCreate(): HermesResult<HermesSessionSnapshot> =
+    suspend fun sessionCreate(profile: String? = config.takeProfile()): HermesResult<HermesSessionSnapshot> =
         decodeRpc(call("session.create", buildJsonObject {
-            config.takeProfile()?.let { put("profile", it) }
+            profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("source", "dpvr-glass")
         }))
 
     /** [storedId] is the persistent session id (the one the AI screen copies); the reply names the runtime id. */
-    suspend fun sessionResume(storedId: String): HermesResult<HermesSessionSnapshot> {
+    suspend fun sessionResume(
+        storedId: String,
+        profile: String? = config.takeProfile(),
+    ): HermesResult<HermesSessionSnapshot> {
         if (storedId.isBlank()) return emptyArgument("stored session id")
         return decodeRpc(call("session.resume", buildJsonObject {
-            config.takeProfile()?.let { put("profile", it) }
+            profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", storedId)
             put("inline_images", false)
+        }))
+    }
+
+    /** アップロード済みファイルをセッションへ添付し、`@file:...` 参照を得る。 */
+    suspend fun fileAttach(
+        runtimeId: String,
+        path: String,
+        name: String,
+        profile: String? = config.takeProfile(),
+    ): HermesResult<HermesAttachedFile> {
+        if (runtimeId.isBlank()) return emptyArgument("runtime session id")
+        if (path.isBlank()) return emptyArgument("file path")
+        if (name.isBlank()) return emptyArgument("file name")
+        return decodeRpc(call("file.attach", buildJsonObject {
+            profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
+            put("session_id", runtimeId)
+            put("path", path)
+            put("name", name)
         }))
     }
 
@@ -267,11 +288,12 @@ class HermesWsClient(
         text: String,
         surface: String? = null,
         voiceContext: String? = null,
+        profile: String? = config.takeProfile(),
     ): HermesResult<HermesPromptReceipt> {
         if (runtimeId.isBlank()) return emptyArgument("runtime session id")
         if (text.isBlank()) return emptyArgument("prompt text")
         return decodeRpc(call("prompt.submit", buildJsonObject {
-            config.takeProfile()?.let { put("profile", it) }
+            profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", runtimeId)
             put("text", text)
             if (surface == null) {

@@ -275,6 +275,23 @@ data class HermesAttachedImage(
     val message: String? = null,
 )
 
+/** `POST /api/files/upload-stream` の応答。 */
+@Serializable
+data class HermesUploadedFile(
+    val ok: Boolean = false,
+    val path: String = "",
+)
+
+/** WS `file.attach` の応答。 */
+@Serializable
+data class HermesAttachedFile(
+    val attached: Boolean = false,
+    @SerialName("ref_text") val refText: String = "",
+    val path: String? = null,
+    val name: String? = null,
+    val message: String? = null,
+)
+
 @Serializable
 data class HermesPromptReceipt(
     val status: String? = null,

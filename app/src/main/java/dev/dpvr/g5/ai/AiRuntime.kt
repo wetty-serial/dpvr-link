@@ -9,6 +9,7 @@ import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.media.MediaAudioPlayer
 import dev.dpvr.g5.media.ScoVoiceCapture
 import dev.dpvr.g5.service.G5ConnectionService
+import dev.dpvr.g5.wifi.LocalMedia
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,7 @@ object AiRuntime {
     private class Runtime(
         val config: HermesConfig,
         val rest: HermesClient,
+        val ws: HermesWsClient,
         val store: ConversationStore,
         val voice: VoiceTurn,
         val player: MediaAudioPlayer,
@@ -131,7 +133,8 @@ object AiRuntime {
             profile = settings.hermesProfile.takeIf { it.isNotBlank() },
         )
         val rest = HermesClient(config)
-        val store = ConversationStore(rest, HermesWsClient(config), scope) { captureGlassJpeg() }
+        val ws = HermesWsClient(config)
+        val store = ConversationStore(rest, ws, scope) { captureGlassJpeg() }
         val player = MediaAudioPlayer(context)
         val voice = VoiceTurn(
             scope = scope,
@@ -141,7 +144,7 @@ object AiRuntime {
             synthesizer = HermesSynthesizer(rest),
             player = player,
         )
-        runtime = Runtime(config, rest, store, voice, player)
+        runtime = Runtime(config, rest, ws, store, voice, player)
         if (queuedLocalImages.isNotEmpty()) {
             store.attachLocalImages(queuedLocalImages)
             queuedLocalImages = emptyList()
@@ -267,6 +270,68 @@ object AiRuntime {
 
     /** 履歴シート用。失敗は null。 */
     suspend fun history(): List<HermesSession>? = runtime?.store?.loadHistory()
+
+    /**
+     * ギャラリーの選択ファイルを新規セッションへ一括送信し、成功時は AI 画面の現在会話へ切り替える。
+     */
+    suspend fun sendMediaBatch(
+        context: Context,
+        config: HermesConfig,
+        files: List<LocalMedia>,
+        instruction: String,
+        profile: String?,
+        onProgress: (BatchSendProgress) -> Unit = {},
+    ): BatchSendOutcome {
+        start(context)
+        val normalizedProfile = profile?.takeIf { it.isNotBlank() }
+        val title = instruction.trim().take(40)
+        val current = runtime
+        val sameEndpoint = current != null &&
+            current.config.baseUrl == config.baseUrl &&
+            current.config.token == config.token &&
+            current.config.authMode == config.authMode
+        if (sameEndpoint && current != null) {
+            return HermesBatchSend.sendFilesToNewSession(
+                rest = current.rest,
+                ws = current.ws,
+                files = files,
+                instruction = instruction,
+                profile = normalizedProfile,
+                onProgress = onProgress,
+            ) { snapshot, promptText, selectedProfile ->
+                current.store.submitToSession(
+                    snapshot = snapshot,
+                    userText = promptText,
+                    title = title,
+                    profile = selectedProfile,
+                )
+            }
+        }
+        val tempConfig = config.copy(profile = normalizedProfile)
+        val tempRest = HermesClient(tempConfig)
+        val tempWs = HermesWsClient(tempConfig)
+        return try {
+            val outcome = HermesBatchSend.sendFilesToNewSession(
+                rest = tempRest,
+                ws = tempWs,
+                files = files,
+                instruction = instruction,
+                profile = normalizedProfile,
+                onProgress = onProgress,
+            ) { snapshot, promptText, selectedProfile ->
+                tempWs.promptSubmit(snapshot.sessionId, promptText, profile = selectedProfile)
+            }
+            if (outcome is BatchSendOutcome.Success) {
+                val storedId = outcome.snapshot.storedSessionId.ifBlank { outcome.snapshot.sessionId }
+                if (storedId.isNotBlank()) {
+                    withStore { it.resumeWithProfile(storedId, title = title, profile = normalizedProfile) }
+                }
+            }
+            outcome
+        } finally {
+            tempWs.close()
+        }
+    }
 
     // ── ライブ ──────────────────────────────────────────────────────────────────────────────
 

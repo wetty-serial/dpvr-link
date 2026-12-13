@@ -491,6 +491,22 @@
     <string name="delete_progress">削除中 %1$d/%2$d</string>
     <string name="delete_partial_done">%1$d件削除（%2$d件失敗）</string>
 
+    <!-- ギャラリーから Hermes 送信 -->
+    <string name="hermes_send_title">Hermes送信</string>
+    <string name="hermes_send_instruction">指示</string>
+    <string name="hermes_send_preset_merge_video">1 本の動画に結合</string>
+    <string name="hermes_send_preset_summarize">要約</string>
+    <string name="hermes_send_preset_diary">日記に記録</string>
+    <string name="hermes_send_summary">%1$d件・%2$s</string>
+    <string name="hermes_send_oversized">100MB超のため除外（%1$d件）: %2$s</string>
+    <string name="hermes_send_no_files">送信対象なし</string>
+    <string name="hermes_send_preparing">準備中</string>
+    <string name="hermes_send_progress">%1$d/%2$d・%3$s</string>
+    <string name="hermes_send_submitting">送信中</string>
+    <string name="hermes_send_done">送信完了</string>
+    <string name="hermes_send_failed_file">%1$s: %2$s</string>
+    <string name="hermes_send_profile_load_failed">プロファイル取得失敗</string>
+
     <!-- 撮影位置（GPS） -->
     <string name="settings_location_log">位置記録</string>
     <string name="settings_location_log_hint">撮影時のスマホ位置を写真・動画へ記録</string>

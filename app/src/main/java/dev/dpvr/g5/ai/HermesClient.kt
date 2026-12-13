@@ -1,19 +1,25 @@
 package dev.dpvr.g5.ai
 
+import java.io.File
 import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
@@ -112,6 +118,32 @@ class HermesClient(
             .decodeWith { hermesJson.decodeFromString<HermesVoiceLiveSession>(it) }
     }
 
+    /**
+     * `POST /api/files/upload-stream` へファイルをストリーミング送信する（上限 100MB）。
+     * 大きな動画で OOM にならないよう `file.asRequestBody` で直接送る。
+     */
+    suspend fun uploadFileStream(
+        file: File,
+        remotePath: String,
+        mimeType: String = "application/octet-stream",
+        overwrite: Boolean = true,
+        profile: String? = config.takeProfile(),
+    ): HermesResult<HermesUploadedFile> {
+        if (remotePath.isBlank()) return emptyArgument("remote path")
+        if (!file.isFile) {
+            return HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "file not found: ${file.name}"))
+        }
+        val mediaType = runCatching { mimeType.toMediaType() }.getOrElse { OCTET_STREAM_MEDIA_TYPE }
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mediaType))
+            .addFormDataPart("path", remotePath)
+            .addFormDataPart("overwrite", overwrite.toString())
+            .build()
+        return execute("POST", listOf("api", "files", "upload-stream"), queryWithProfile(profile), body)
+            .decodeWith { hermesJson.decodeFromString<HermesUploadedFile>(it) }
+    }
+
     // ── plumbing ────────────────────────────────────────────────────────────────────────────
 
     private suspend fun get(
@@ -142,18 +174,30 @@ class HermesClient(
         return try {
             // P0-01: execute() だけでなく本文の読込・クローズまで IO ディスパッチャで完結させる。
             withContext(Dispatchers.IO) {
-                httpClient.newCall(request).execute().use { reply ->
-                    val text = reply.body?.string().orEmpty()
-                    if (reply.isSuccessful) {
-                        HermesResult.Ok(text)
-                    } else {
-                        val kind = if (reply.code == 401 || reply.code == 403) {
-                            HermesErrorKind.AUTH
+                val call = httpClient.newCall(request)
+                // コルーチン取消で大きなファイル送信を即中断する
+                val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                    if (cause != null) call.cancel()
+                }
+                try {
+                    call.execute().use { reply ->
+                        val text = reply.body?.string().orEmpty()
+                        if (reply.isSuccessful) {
+                            HermesResult.Ok(text)
                         } else {
-                            HermesErrorKind.HTTP
+                            val kind = if (reply.code == 401 || reply.code == 403) {
+                                HermesErrorKind.AUTH
+                            } else {
+                                HermesErrorKind.HTTP
+                            }
+                            HermesResult.Err(HermesError(kind, errorMessage(text, reply.code), httpStatus = reply.code))
                         }
-                        HermesResult.Err(HermesError(kind, errorMessage(text, reply.code), httpStatus = reply.code))
                     }
+                } catch (e: IOException) {
+                    if (!coroutineContext.isActive) coroutineContext.ensureActive()
+                    throw e
+                } finally {
+                    cancelHandle?.dispose()
                 }
             }
         } catch (e: CancellationException) {
@@ -173,10 +217,13 @@ class HermesClient(
         HermesAuthMode.BEARER -> header("Authorization", "Bearer ${config.token}")
     }
 
-    private fun query(vararg pairs: Pair<String, String?>): Map<String, String?> {
+    private fun query(vararg pairs: Pair<String, String?>): Map<String, String?> =
+        queryWithProfile(config.takeProfile(), *pairs)
+
+    private fun queryWithProfile(profile: String?, vararg pairs: Pair<String, String?>): Map<String, String?> {
         val query = mutableMapOf<String, String?>()
         pairs.forEach { (key, value) -> query[key] = value }
-        config.takeProfile()?.let { profile -> query["profile"] = profile }
+        profile?.takeIf { it.isNotBlank() }?.let { query["profile"] = it }
         return query
     }
 
@@ -193,6 +240,7 @@ class HermesClient(
 
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
     }
 }
 

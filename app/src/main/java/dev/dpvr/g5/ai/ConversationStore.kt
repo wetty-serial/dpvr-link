@@ -188,6 +188,80 @@ class ConversationStore(
         }
     }
 
+    /** プロファイル指定で永続 ID から会話を再開する。 */
+    suspend fun resumeWithProfile(storedId: String, title: String = "", profile: String?) {
+        if (storedId.isBlank()) return
+        cancelTurn()
+        when (val result = ws.sessionResume(storedId, profile = profile)) {
+            is HermesResult.Ok -> applySnapshot(result.value, title = title)
+            is HermesResult.Err -> setError(result.error.message)
+        }
+    }
+
+    /**
+     * ギャラリー一括送信で作成したセッションへ切り替え、指定本文でターンを開始する。
+     * 応答イベント（delta / complete）は既存の WS 購読で AI 画面へ逐次反映する。
+     */
+    suspend fun submitToSession(
+        snapshot: HermesSessionSnapshot,
+        userText: String,
+        title: String = "",
+        profile: String? = null,
+    ): HermesResult<HermesPromptReceipt> {
+        val body = userText.trim()
+        if (body.isEmpty()) {
+            return HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "prompt text is empty"))
+        }
+        cancelTurn()
+        val storedId = snapshot.storedSessionId.ifBlank { snapshot.sessionId }
+        _state.value = ChatSessionState(
+            runtimeId = snapshot.sessionId,
+            storedId = storedId,
+            title = title,
+            messages = listOf(
+                ChatMessage(
+                    id = nextId.incrementAndGet(),
+                    role = ChatRole.USER,
+                    text = body,
+                ),
+            ),
+        )
+        val pending = CompletableDeferred<String>()
+        synchronized(lock) {
+            turn?.cancel()
+            turn = pending
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = null
+            turnInterim = null
+        }
+        val submitted = ws.promptSubmit(snapshot.sessionId, body, profile = profile)
+        if (submitted is HermesResult.Err) {
+            failTurn(submitted.error.message)
+            return submitted
+        }
+        // 応答待ちのタイムアウト監視は裏で走らせ、送信シートはすぐ閉じられるようにする
+        scope.launch {
+            try {
+                withTimeoutOrNull(TURN_TIMEOUT_MS) { pending.await() } ?: run {
+                    synchronized(lock) {
+                        if (turn === pending) {
+                            turn = null
+                            turnText = StringBuilder()
+                            assistantId = null
+                            turnDelta = null
+                            turnInterim = null
+                        }
+                    }
+                    setError("turn timeout")
+                }
+            } catch (_: Exception) {
+                // キャンセル・失敗は既存の failTurn / cancelTurn で反映済み
+            }
+        }
+        return submitted
+    }
+
     /** ランタイムセッションが無ければ作る。既に画面に出ているメッセージは消さない。 */
     suspend fun ensureRuntime(): String? {
         _state.value.runtimeId?.let { return it }
