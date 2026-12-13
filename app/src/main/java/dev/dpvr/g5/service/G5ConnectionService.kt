@@ -289,7 +289,8 @@ class G5ConnectionService : Service() {
 
     override fun onDestroy() {
         instance = null
-        // 破棄する scope を controller に掴ませたままにしない（古い scope だと start しても動かない）
+        // 破棄する scope を controller / AutoSync に掴ませたままにしない（古い scope だと再生成時に動かない）
+        dev.dpvr.g5.wifi.AutoSync.detach(scope)
         dev.dpvr.g5.core.AutoCaptureController.detach(scope)
         scope.cancel()
         AiRuntime.stop()

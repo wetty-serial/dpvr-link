@@ -351,18 +351,20 @@ object InputEvents {
         _events.tryEmit(e)
     }
 
-    // 0x22 / 0x34 はアプリ自身の送信への応答でも届く。直後の応答で同じ動作を再帰実行しない。
+    // 0x22 / 0x34 / 0x70 はアプリ自身の送信への応答でも届く。直後の応答で同じ動作やスワイプを再帰実行しない。
     @Volatile private var suppressPhotoUntil = 0L
     @Volatile private var suppressAudioUntil = 0L
     @Volatile private var suppressVideoUntil = 0L
+    @Volatile private var suppressVolumeUntil = 0L
 
-    /** [CaptureController] がコマンドを送った直後に呼ぶ。この窓の中の 0x22 / 0x23 / 0x34 応答は無視する。 */
+    /** [CaptureController] / [VolumeGuard] がコマンドを送った直後に呼ぶ。この窓の中の応答・0x69 変化は無視する。 */
     fun noteAppCommand(cmd: Int) {
         val until = SystemClock.uptimeMillis() + SELF_CMD_SUPPRESS_MS
         when (cmd) {
             0x22 -> suppressPhotoUntil = until
             0x23, 0x24 -> suppressVideoUntil = until
             0x34 -> suppressAudioUntil = until
+            0x70 -> suppressVolumeUntil = until
         }
     }
 
@@ -377,6 +379,11 @@ object InputEvents {
         val now = SystemClock.uptimeMillis()
         // アプリが送った録画コマンドへの応答（0x23）は自己トリガにしない
         if (cmd == 0x23 && now < suppressVideoUntil) return
+        // アプリが送った 0x70 直後の 0x69 は基準だけ更新してスワイプ誤発火を抑止する
+        if (cmd == 0x69 && now < suppressVolumeUntil) {
+            glassInput.syncVolumeBaseline(data)
+            return
+        }
         // 0x23 / 0x45 / 0x69 の差分（スワイプ・装着・録画開始）は GlassInputTracker が解釈する
         glassInput.onFrame(cmd, data, now).forEach(::emit)
         when (cmd) {

@@ -19,12 +19,16 @@ object AppShutdown {
     private const val KEY_STOPPED = "stopped"
     /** 0x44 を送り終えるまで切断を待つ時間。 */
     private const val DISCONNECT_DELAY_MS = 1_500L
+    private val handler = Handler(Looper.getMainLooper())
+    private var pendingDisconnect: Runnable? = null
 
     fun isStopped(ctx: Context): Boolean =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_STOPPED, false)
 
     /** 利用者がアプリを開いたら終了状態を解く。 */
     fun resume(ctx: Context) {
+        pendingDisconnect?.let { handler.removeCallbacks(it) }
+        pendingDisconnect = null
         if (!isStopped(ctx)) return
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_STOPPED, false).apply()
         G5Log.i("SHUTDOWN cleared")
@@ -43,10 +47,14 @@ object AppShutdown {
             live.stopPreview()
         }
         G5WifiClient.powerDownCamera()
-        Handler(Looper.getMainLooper()).postDelayed({
+        pendingDisconnect?.let { handler.removeCallbacks(it) }
+        val task = Runnable {
+            pendingDisconnect = null
             g5.disconnect()
             app.stopService(Intent(app, G5ConnectionService::class.java))
             G5Log.i("SHUTDOWN done")
-        }, DISCONNECT_DELAY_MS)
+        }
+        pendingDisconnect = task
+        handler.postDelayed(task, DISCONNECT_DELAY_MS)
     }
 }

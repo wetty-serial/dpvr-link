@@ -136,6 +136,9 @@ object G5WifiClient {
     private var attempts = 0
     private var round = 0
     private val h = android.os.Handler(Looper.getMainLooper())
+    /** teardownLink で消えない遅延開始用 Handler */
+    private val startHandler = android.os.Handler(Looper.getMainLooper())
+    private var pendingStart: Runnable? = null
     @Volatile private var appRef: Context? = null
     private var lastPeer: String? = null
     @Volatile private var ap: G5ApConnector? = null
@@ -286,11 +289,11 @@ object G5WifiClient {
         if (isRunning() && request is Request.Kinds) {
             log("live preempts auto sync")
             stop()
-            h.postDelayed({ start(ctx, m) }, 2_000)
+            scheduleLiveStart(ctx.applicationContext, m)
             return
         }
-        // ライブ開始も排他（ファイル転送中に割り込むと 0x44 と P2P グループが壊れる）
-        if (isRunning()) { log("busy: transfer in progress"); return }
+        // ライブ開始も排他（ファイル転送・ライブ中に割り込むと 0x44 と P2P グループが壊れる）
+        if (isRunning() || sessionActive) { log("busy: session in progress"); return }
         request = Request.All
         round = 0
         begin(ctx, m)
@@ -312,8 +315,23 @@ object G5WifiClient {
     /** グラス側の削除（cmd=4003）。明示的に呼ばれたときだけ実行する。 */
     fun deleteOnGlasses(ctx: Context, path: String) = enqueue(ctx, Mode.FILES, Request.Delete(path))
 
+    /** teardownLink で消されない別 Handler でライブ開始を遅延実行する（ending 中は少し待って再試行）。 */
+    private fun scheduleLiveStart(c: Context, m: Mode, retries: Int = 5) {
+        pendingStart?.let { startHandler.removeCallbacks(it) }
+        val r = Runnable {
+            pendingStart = null
+            if (ending && retries > 0) {
+                scheduleLiveStart(c, m, retries - 1)
+            } else {
+                start(c, m)
+            }
+        }
+        pendingStart = r
+        startHandler.postDelayed(r, if (retries == 5) 2_000L else 500L)
+    }
+
     private fun enqueue(ctx: Context, m: Mode, r: Request) {
-        if (isRunning() || ending) { log("busy: transfer in progress"); return }
+        if (isRunning() || ending || sessionActive) { log("busy: session in progress"); return }
         request = r
         round = 0
         begin(ctx, m)
@@ -336,6 +354,7 @@ object G5WifiClient {
         policy.onConnected()
         h.removeCallbacks(retry)
         cancelSsidTimeout()
+        cancelDoneResend()
         if (m == Mode.FILES) {
             _transfer.value = TransferState.Connecting
             GlassRepository.setWifiTransferActive(true)
@@ -453,6 +472,8 @@ object G5WifiClient {
     private var doneAckInstalled = false
     /** 0x44 30 xx の応答が来たか（再送の判定）。 */
     @Volatile private var doneAcked = false
+    private var doneResendTask: Runnable? = null
+    private var doneLogTask: Runnable? = null
     /** 最後にセッションを畳んだ時刻（遅れて来る 0x25 の判定）。 */
     @Volatile private var tornDownAt = 0L
 
@@ -509,16 +530,30 @@ object G5WifiClient {
      */
     private fun sendDownloadDone() {
         installDoneAckListener()
+        cancelDoneResend()
         doneAcked = false
         G5BleTransport.send(G5Commands.downloadDone(0x30, 0x01))
-        h.postDelayed({
-            if (doneAcked) return@postDelayed
+        val resend = Runnable {
+            doneResendTask = null
+            if (doneAcked || sessionActive) return@Runnable
             log("0x44 no ack -> resend")
             G5BleTransport.send(G5Commands.downloadDone(0x30, 0x01))
-            h.postDelayed({
-                if (!doneAcked) log("0x44 no ack after resend")
-            }, DONE_ACK_WAIT_MS)
-        }, DONE_ACK_WAIT_MS)
+            val check = Runnable {
+                doneLogTask = null
+                if (!doneAcked && !sessionActive) log("0x44 no ack after resend")
+            }
+            doneLogTask = check
+            h.postDelayed(check, DONE_ACK_WAIT_MS)
+        }
+        doneResendTask = resend
+        h.postDelayed(resend, DONE_ACK_WAIT_MS)
+    }
+
+    private fun cancelDoneResend() {
+        doneResendTask?.let { h.removeCallbacks(it) }
+        doneResendTask = null
+        doneLogTask?.let { h.removeCallbacks(it) }
+        doneLogTask = null
     }
 
     /**
@@ -683,6 +718,8 @@ object G5WifiClient {
                         onLinked()
                     } else if (!info.groupFormed && connected) {
                         connected = false; _link.value = Link.Lost; log("group lost")
+                        // FILES は切断をそのままにするとロックと転送中フラグが固着するため失敗で畳む
+                        if (mode == Mode.FILES) fail(G5WifiError.Transfer)
                     }
                 }
             }
@@ -975,6 +1012,8 @@ object G5WifiClient {
         ssidTimeout = null
         backoff = null
         backoffPending = false
+        doneResendTask = null
+        doneLogTask = null
         // ② 0x44 → removeGroup の順（グラスの Wi-Fi/ISP を点けっぱなしにしない）。応答が無ければ 1 回再送
         tornDownAt = SystemClock.elapsedRealtime()
         sendDownloadDone()

@@ -68,9 +68,9 @@ enum class AutoCaptureStopReason {
 
 /** モードごとのパラメータ。 */
 data class AutoCaptureParams(
-    /** 間隔写真・間隔動画の間隔（秒）。 */
+    /** 間隔写真の間隔（秒）。 */
     val intervalSec: Int = 60,
-    /** 間隔動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
+    /** 連続動画のクリップ長（秒）。タイムアウト（clipSec + 30 秒）の基準に使う。 */
     val clipSec: Int = 60,
     /** 無限録画の合計時間（秒、0 = 無制限）。 */
     val totalSec: Int = 0,
@@ -88,7 +88,7 @@ data class AutoCaptureState(
     val phase: AutoCapturePhase = AutoCapturePhase.IDLE,
     val params: AutoCaptureParams = AutoCaptureParams(),
     val startedAtMs: Long = 0L,
-    /** 間隔写真: ショット数 / 間隔動画・無限録画: 完了したクリップ本数。 */
+    /** 間隔写真: ショット数 / 連続動画・無限録画: 完了したクリップ本数。 */
     val count: Int = 0,
     val stopReason: AutoCaptureStopReason? = null,
     val lastError: String? = null,
@@ -144,7 +144,7 @@ internal fun isBatteryStopRequired(percent: Int, thresholdPercent: Int): Boolean
  * 自動撮影スケジューラの状態機械本体（Android 非依存）。
  *
  * - 間隔写真: READY かつカメラあり・非転送中の間、[AutoCaptureParams.intervalSec] ごとに 0x22 0x30 を送る。
- * - 間隔動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ intervalSec 待機 → 反復。
+ * - 連続動画: 録画開始 → 終了検知（capture.video=false / 0x45・0x24 / clipSec+30 秒タイムアウト）→ [CLIP_GAP_MS] 待機 → 反復。
  * - 無限録画: 録画開始 → 終了検知 → 即座に次の録画開始を反復。[AutoCaptureParams.totalSec]（0=無制限）到達で停止。
  * - ガード: 電池が [AutoCaptureGateway.minBatteryPercent] 未満（既定 20%・0 は解除）で停止 /
  *   1% 以下は設定に関係なく停止 / Wi-Fi 転送中は一時停止・終了で再開 / 切断時は保持して 5 分で断念 /
@@ -282,7 +282,7 @@ class AutoCaptureEngine(
             }
         }
 
-        // ライブ開始ガード（ライブに譲って停止）
+        // ライブ開始ガード（ライブに譲って停止。録画中なら 0x24 で止める）
         launch {
             gateway.liveActive.collect { live ->
                 if (live) {
@@ -290,7 +290,7 @@ class AutoCaptureEngine(
                         token = token,
                         reason = AutoCaptureStopReason.LIVE_ACTIVE,
                         error = "live_active",
-                        stopVideo = false,
+                        stopVideo = true,
                     )
                 }
             }
@@ -423,10 +423,7 @@ class AutoCaptureEngine(
             if (attempt > 0) {
                 log("video start retry $attempt/$MAX_VIDEO_START_RETRIES")
             }
-            if (attemptStartVideo()) {
-                synchronized(lock) {
-                    if (token == sessionToken) recordingActive = true
-                }
+            if (attemptStartVideo(token)) {
                 return true
             }
             log("video start rejected (${attempt + 1}/${MAX_VIDEO_START_RETRIES + 1})")
@@ -437,7 +434,7 @@ class AutoCaptureEngine(
         return false
     }
 
-    private suspend fun attemptStartVideo(): Boolean = coroutineScope {
+    private suspend fun attemptStartVideo(token: Long): Boolean = coroutineScope {
         val confirmed = CompletableDeferred<Boolean>()
         // 送信直後の 0x45 は録画が始まる前の値（video=false）で届くことがある。実機 2026-12-12:
         // 0x23 の応答 01（受理）の直後に届いた古い Action で「拒否」と誤判定し、連続動画が 1 本も回らなかった。
@@ -467,6 +464,10 @@ class AutoCaptureEngine(
             captureWatcher?.cancel()
             return@coroutineScope false
         }
+        // 送信成功時点で録画中扱いにしておき、開始確認前の stop / 電池停止でも 0x24 を送れるようにする
+        synchronized(lock) {
+            if (token == sessionToken) recordingActive = true
+        }
 
         val poller = launch {
             delay(START_CONFIRM_POLL_MS)
@@ -482,6 +483,11 @@ class AutoCaptureEngine(
         eventWatcher.cancel()
         captureWatcher?.cancel()
         poller.cancel()
+        if (!ok) {
+            synchronized(lock) {
+                if (token == sessionToken) recordingActive = false
+            }
+        }
         ok
     }
 
@@ -586,14 +592,13 @@ class AutoCaptureEngine(
     }
 
     /**
-     * 接続が戻って転送が終わるまで待つ。ただし転送が固まったまま（実機 2026-12-12: P2P の
-     * 再接続ループで wifiTransferActive が戻らない）でも自動撮影を止めっぱなしにしないため、
-     * 転送待ちは [PAUSE_MAX_MS] で打ち切って再開する。
+     * 接続が READY かつ Wi-Fi 転送が終わるまで上限なしで待つ（転送は AutoSync の 15 分見切りや手動停止で終わる）。
+     * stop() のキャンセルではそのまま抜ける。
      */
     private suspend fun waitUntilReady() {
-        gateway.connection.first { it == ConnectionState.READY }
-        val finished = withTimeoutOrNull(PAUSE_MAX_MS) { gateway.wifiTransferActive.first { !it } }
-        if (finished == null) log("resume despite transfer: pause capped ${PAUSE_MAX_MS / 1_000}s")
+        combine(gateway.connection, gateway.wifiTransferActive) { conn, transfer ->
+            conn == ConnectionState.READY && !transfer
+        }.first { it }
     }
 
     private fun canSendPhoto(): Boolean =
@@ -675,8 +680,6 @@ class AutoCaptureEngine(
         const val VIDEO_END_GRACE_SEC = 30
         const val START_CONFIRM_POLL_MS = 3_000L
         const val RECORD_POLL_MS = 5_000L
-        /** Wi-Fi 転送待ちの上限。これを超えたら転送が固まっているとみなして自動撮影を再開する。 */
-        const val PAUSE_MAX_MS = 45_000L
         /** 録画開始直後の古い 0x45（video=false）で終了と誤認しないための最短録画時間。 */
         const val MIN_RECORDING_MS = 3_000L
         /** クリップの切れ目。グラスがファイルを閉じるのを待ってから次の 0x23 を送る。 */

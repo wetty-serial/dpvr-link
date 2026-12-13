@@ -112,6 +112,7 @@ internal object G5Pairing {
         if (!registered) return
         registered = false
         h.removeCallbacks(timeoutTask)
+        h.removeCallbacks(bondTimeoutTask)
         val c = appCtx ?: return
         runCatching { c.unregisterReceiver(rx) }
     }
@@ -130,8 +131,12 @@ internal object G5Pairing {
         bondTarget = null
         deadline = System.currentTimeMillis() + waitMs
         h.removeCallbacks(timeoutTask)
+        h.removeCallbacks(bondTimeoutTask)
         if (waitMs > 0) h.postDelayed(timeoutTask, waitMs)
-        G5BleTransport.log("DISCOVERY start=${runCatching { ad.startDiscovery() }.getOrDefault(false)} waitMs=$waitMs")
+        val started = runCatching { ad.startDiscovery() }.getOrDefault(false)
+        G5BleTransport.log("DISCOVERY start=$started waitMs=$waitMs")
+        // 開始失敗かつ待機なしだと DISCOVERY_FINISHED も来ないため受信登録を解除する
+        if (!started && waitMs <= 0) unregister()
     }
 
     private fun waiting() = System.currentTimeMillis() < deadline
@@ -140,6 +145,16 @@ internal object G5Pairing {
     /** ペアリングモード待ちの打ち切り。受信登録を残したままにしない。 */
     private val timeoutTask = Runnable {
         if (!bonding) { G5BleTransport.log("DISCOVERY timeout"); unregister() }
+    }
+
+    /** createBond 後に BOND_STATE_CHANGED が来ないときの打ち切り。 */
+    private val bondTimeoutTask = Runnable {
+        if (bonding) {
+            G5BleTransport.log("BOND timeout")
+            bonding = false
+            bondTarget = null
+            unregister()
+        }
     }
 
     private val rx = object : BroadcastReceiver() {
@@ -157,7 +172,12 @@ internal object G5Pairing {
                         val created = runCatching { d.createBond() }.getOrDefault(false)
                         log("FOUND ${d.address} $n createBond=$created")
                         // createBond が false のまま bonding を立てると二度と探索し直さない
-                        if (!created) bonding = false
+                        if (!created) {
+                            bonding = false
+                        } else {
+                            h.removeCallbacks(bondTimeoutTask)
+                            h.postDelayed(bondTimeoutTask, BOND_TIMEOUT_MS)
+                        }
                     }
                 }
                 BluetoothDevice.ACTION_PAIRING_REQUEST ->
@@ -168,6 +188,7 @@ internal object G5Pairing {
                     val s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
                     log("BOND ${d.address} -> $s")
                     if (s == BluetoothDevice.BOND_BONDED) {
+                        h.removeCallbacks(bondTimeoutTask)
                         deadline = 0
                         bonding = false
                         unregister()
@@ -176,6 +197,7 @@ internal object G5Pairing {
                         }, 3000)
                     }
                     if (s == BluetoothDevice.BOND_NONE) {
+                        h.removeCallbacks(bondTimeoutTask)
                         bonding = false
                         if (waiting()) retry(c) else { log("BOND failed: 探索終了"); unregister() }
                     }
@@ -188,4 +210,5 @@ internal object G5Pairing {
     }
 
     private const val BOND_WAIT_MS = 180_000L
+    private const val BOND_TIMEOUT_MS = 30_000L
 }

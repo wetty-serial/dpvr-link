@@ -50,15 +50,18 @@ object AutoSync {
     private const val KEY_SYNCED_COUNT = "synced_count"
     private const val KEY_SYNCED_KINDS = "synced_kinds"
 
+    private val lock = Any()
     @Volatile private var lastRunAt = 0L
-    private var started = false
+    private var attachedScope: CoroutineScope? = null
 
     private fun log(s: String) = G5Log.i("AUTO $s")
 
-    /** 常駐サービスの scope で 1 回だけ呼ぶ。 */
+    /** 常駐サービスの scope で 1 回だけ呼ぶ（同一 scope に対して冪等、別 scope なら張り直す）。 */
     fun start(ctx: Context, scope: CoroutineScope) {
-        if (started) return
-        started = true
+        synchronized(lock) {
+            if (attachedScope === scope) return
+            attachedScope = scope
+        }
         val c = ctx.applicationContext
         val settings = SettingsRepository.get(c).settings
         val enabled = settings.map { it.autoSyncPhotos || it.autoSyncVideos }.distinctUntilChanged()
@@ -105,6 +108,16 @@ object AutoSync {
                 }
             }
         }
+    }
+
+    /** 常駐サービスの破棄時に呼ぶ。古い scope を残すとサービス再生成時に張り直せない。 */
+    fun detach(scope: CoroutineScope) {
+        synchronized(lock) {
+            if (attachedScope !== scope) return
+            attachedScope = null
+        }
+        running?.cancel()
+        running = null
     }
 
     @Volatile private var running: Job? = null
@@ -165,6 +178,12 @@ object AutoSync {
             }
         }
         log("end $reason $end")
+        if (end == null) {
+            // 15 分タイムアウト: 転送を止めてロックと wifiTransferActive を解放する
+            G5WifiClient.stop()
+            notify(c, c.getString(R.string.auto_sync_timeout))
+            return
+        }
         if (end is G5WifiClient.TransferState.Done) {
             prefs.edit().putInt(KEY_SYNCED_COUNT, remote).putString(KEY_SYNCED_KINDS, kindsKey).apply()
         }

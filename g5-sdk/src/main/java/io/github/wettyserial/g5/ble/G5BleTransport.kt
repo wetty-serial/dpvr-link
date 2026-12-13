@@ -64,6 +64,8 @@ internal object G5BleTransport {
     /** 現在の接続優先度（READY 時 LOW_POWER、aa15 転送中だけ HIGH） */
     @Volatile private var priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
     private var priorityTask: Runnable? = null
+    /** STATE_CONNECTED 後の握手（MTU・サービス探索・CCCD）が戻らないときのタイムアウト */
+    private var handshakeTimeout: Runnable? = null
 
     fun log(s: String) = G5Log.i(s)
 
@@ -107,6 +109,7 @@ internal object G5BleTransport {
             ops.clear()
             priorityTask?.let { h.removeCallbacks(it) }
             priorityTask = null
+            cancelHandshakeTimeout()
             h.removeCallbacksAndMessages(null) // op タイムアウト・書込待ちを捨てる
             priority = BluetoothGatt.CONNECTION_PRIORITY_BALANCED
             _link.value = LinkState.DISCONNECTED
@@ -209,11 +212,30 @@ internal object G5BleTransport {
         h.postDelayed(r, PRIORITY_BOOST_MS)
     }
 
+    private fun startHandshakeTimeout(g: BluetoothGatt) {
+        h.post {
+            if (g !== gatt) return@post
+            cancelHandshakeTimeout()
+            val r = Runnable {
+                handshakeTimeout = null
+                if (g === gatt && _link.value != LinkState.READY) fail("handshake timeout", g)
+            }
+            handshakeTimeout = r
+            h.postDelayed(r, HANDSHAKE_TIMEOUT_MS)
+        }
+    }
+
+    private fun cancelHandshakeTimeout() {
+        handshakeTimeout?.let { h.removeCallbacks(it) }
+        handshakeTimeout = null
+    }
+
     private fun close(g: BluetoothGatt, notify: Boolean) {
         h.post {
             h.removeCallbacks(opTimeout)
             priorityTask?.let { h.removeCallbacks(it) }
             priorityTask = null
+            cancelHandshakeTimeout()
             // この GATT が現在の接続（または既に gatt を null にした直後）なら状態を必ず捨てる
             if (gatt === g || gatt == null) {
                 gatt = null
@@ -251,6 +273,7 @@ internal object G5BleTransport {
                 BluetoothProfile.STATE_CONNECTED -> {
                     // 接続できたがサービス・通知はまだ。CONNECTING のまま MTU → 探索へ進む
                     _link.value = LinkState.CONNECTING
+                    startHandshakeTimeout(g)
                     val mtu = runCatching { g.requestMtu(512) }.getOrDefault(false)
                     if (mtu) return
                     if (!runCatching { g.discoverServices() }.getOrDefault(false)) fail("discoverServices", g)
@@ -290,6 +313,7 @@ internal object G5BleTransport {
                         )
                     }
                     requestPriority(g, BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER, "ready")
+                    cancelHandshakeTimeout()
                     _link.value = LinkState.READY
                     done()
                 }
@@ -344,4 +368,6 @@ internal object G5BleTransport {
     private const val OP_TIMEOUT_MS = 5_000L
     /** aa15 転送中の HIGH 優先度を戻すまでの無受信時間 */
     private const val PRIORITY_BOOST_MS = 5_000L
+    /** STATE_CONNECTED から READY までの握手タイムアウト */
+    private const val HANDSHAKE_TIMEOUT_MS = 15_000L
 }

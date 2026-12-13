@@ -30,6 +30,11 @@ class GlassInputTracker(private val swipeDedupMs: Long = SWIPE_DEDUP_MS) {
         lastSwipeAt.clear()
     }
 
+    /** アプリ発の 0x70 抑止窓中に届いた 0x69 の値だけ基準に反映する（スワイプ誤発火防止）。 */
+    fun syncVolumeBaseline(data: ByteArray) {
+        if (data.size >= 2) lastMediaVolume = data[1].toInt() and 0xFF
+    }
+
     private fun edge45(data: ByteArray, now: Long): List<InputEvent> {
         if (data.size < 5) return emptyList()
         val prev = last45

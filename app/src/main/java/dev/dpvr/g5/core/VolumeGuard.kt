@@ -4,7 +4,9 @@ import dev.dpvr.g5.g5
 
 import android.content.Context
 import android.os.SystemClock
+import dev.dpvr.g5.input.InputEvents
 import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.proto.G5Commands
 import io.github.wettyserial.g5.proto.VolumeTarget
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.VolumeState
@@ -48,10 +50,12 @@ object VolumeGuard {
         ((media != null && media != 0) || (notification != null && notification != 0)) &&
         sinceLastEnforceMs >= ENFORCE_MIN_INTERVAL_MS
 
-    /** 利用者がスライダーを動かしたとき。消音中でも値を反映する（チェックを外したときに戻す値）。 */
-    fun setMedia(value: Int) {
+    /** 利用者がスライダーを動かしたとき。消音中はグラスへ送らず記憶値だけ更新する。 */
+    fun setMedia(value: Int, muted: Boolean = false) {
+        if (muted) return
         if (g5.connection.value != ConnectionState.READY) return
         suppressUntil = SystemClock.elapsedRealtime() + SUPPRESS_MS
+        InputEvents.noteAppCommand(G5Commands.VOLUME_SET)
         g5.commands.volume(VolumeTarget.MEDIA, value.coerceIn(0, VolumeTarget.MEDIA.max))
     }
 
@@ -59,6 +63,7 @@ object VolumeGuard {
     fun setMuted(muted: Boolean, rememberedMedia: Int, rememberedNotify: Int) {
         if (g5.connection.value != ConnectionState.READY) return
         suppressUntil = SystemClock.elapsedRealtime() + SUPPRESS_MS
+        InputEvents.noteAppCommand(G5Commands.VOLUME_SET)
         if (muted) {
             MUTED_TARGETS.forEach { g5.commands.volume(it, 0) }
         } else {
@@ -82,6 +87,7 @@ object VolumeGuard {
                 if (shouldEnforce(s.glassVolumeMuted, ready, media, notify, now - lastEnforceAt, suppressed)) {
                     lastEnforceAt = now
                     G5Log.i("VOLUME mute enforce: media=$media notify=$notify -> 0")
+                    InputEvents.noteAppCommand(G5Commands.VOLUME_SET)
                     MUTED_TARGETS.forEach { g5.commands.volume(it, 0) }
                 }
             }

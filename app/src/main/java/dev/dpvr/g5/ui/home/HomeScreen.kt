@@ -298,7 +298,7 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
         },
         onStopAutoCapture = { AutoCaptureController.stop() },
         onVolumeChange = { value ->
-            VolumeGuard.setMedia(value)
+            VolumeGuard.setMedia(value, muted = appSettings.glassVolumeMuted)
             scope.launch { settingsRepo.setGlassVolumeMedia(value) }
         },
         onVolumeMutedChange = { muted ->

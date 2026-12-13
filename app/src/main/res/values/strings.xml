@@ -173,6 +173,7 @@
     <string name="auto_sync_title">自動同期</string>
     <string name="auto_sync_failed">失敗: %1$s</string>
     <string name="auto_sync_skipped_battery">グラスの電池不足で中止（残量 %1$d%%）</string>
+    <string name="auto_sync_timeout">転送が時間切れで中止されました</string>
     <string name="settings_cap_camera_info">静止画を撮影できる。グラスのボタンかアプリの撮影で保存し、ギャラリーで取り込む。</string>
     <string name="settings_cap_video_info">グラス本体に動画を録画できる。取り込みは Wi-Fi 経由で、ファイルが大きいため時間がかかる。</string>
     <string name="settings_cap_audio_info">グラスのマイクで録音できる。音声入力やライブの音声にも使う。</string>
