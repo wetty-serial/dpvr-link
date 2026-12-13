@@ -79,5 +79,6 @@ class ConversationStoreTest {
         store.clearPendingImage()
         assertEquals(0, store.state.value.allPendingImages.size)
         assertNull(store.state.value.pendingImage)
+        store.close()
     }
 }
