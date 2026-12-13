@@ -542,7 +542,7 @@ class G5RtspClient(private val url: String, private val outDir: File? = null) {
                 if (buffer == null || buffer.capacity() < data.size) {
                     // 入らない AU は空で返してバッファリークを防ぎ、次のキーフレームから再開する
                     log("decoder input too small ${data.size} > ${buffer?.capacity() ?: 0}")
-                    c.queueInputBuffer(i, 0, 0, ptsUs, 0)
+                    if (buffer != null) c.queueInputBuffer(i, 0, 0, ptsUs, 0)
                     awaitKeyFrame = true
                     return
                 }

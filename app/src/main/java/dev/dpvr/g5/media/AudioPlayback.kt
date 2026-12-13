@@ -33,8 +33,7 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
     override fun play(audio: VoiceAudio, onDone: () -> Unit) {
         stop()
         releaseCommunicationDevice()
-        val token = synchronized(lock) { ++playToken }
-        playing = true
+        val token = synchronized(lock) { playing = true; ++playToken }
         // ファイル書き出しは IO へ逃がし、prepareAsync でメインスレッドを塞がない
         scope.launch {
             val target = File(context.cacheDir, "tts-${System.currentTimeMillis()}-$token.${extension(audio.mimeType)}")
@@ -123,8 +122,8 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
             f = file
             player = null
             file = null
+            playing = false
         }
-        playing = false
         try { if (mp?.isPlaying == true) mp.stop() } catch (_: Exception) {}
         try { mp?.release() } catch (_: Exception) {}
         runCatching { f?.delete() }

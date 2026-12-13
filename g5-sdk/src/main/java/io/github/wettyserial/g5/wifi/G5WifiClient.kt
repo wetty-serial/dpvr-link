@@ -315,6 +315,12 @@ object G5WifiClient {
     /** グラス側の削除（cmd=4003）。明示的に呼ばれたときだけ実行する。 */
     fun deleteOnGlasses(ctx: Context, path: String) = enqueue(ctx, Mode.FILES, Request.Delete(path))
 
+    /** 予約済みのライブ開始を取り消す（停止・別セッション開始時に古い予約で Wi-Fi を立て直さない）。 */
+    private fun cancelPendingStart() {
+        pendingStart?.let { startHandler.removeCallbacks(it) }
+        pendingStart = null
+    }
+
     /** teardownLink で消されない別 Handler でライブ開始を遅延実行する（ending 中は少し待って再試行）。 */
     private fun scheduleLiveStart(c: Context, m: Mode, retries: Int = 5) {
         pendingStart?.let { startHandler.removeCallbacks(it) }
@@ -343,6 +349,7 @@ object G5WifiClient {
     }
 
     private fun begin(ctx: Context, m: Mode) {
+        cancelPendingStart()
         unhook()
         generation++
         sessionActive = true
@@ -512,6 +519,7 @@ object G5WifiClient {
      * 直前の停止が畳み終わるのを待つため main ループの最後尾で判定する。
      */
     fun powerDownCamera() {
+        cancelPendingStart()
         h.post {
             val c = appRef ?: return@post
             if (sessionActive || ending || isRunning()) {
@@ -1073,6 +1081,7 @@ object G5WifiClient {
 
     /** 利用者の停止。進行中なら Idle に戻し、0x44 と P2P 切断、ロック解放を行う。 */
     fun stop() {
+        cancelPendingStart()
         round = MAX_ROUNDS
         generation++
         activeConn?.let { runCatching { it.disconnect() } }

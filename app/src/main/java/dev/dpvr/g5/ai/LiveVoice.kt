@@ -329,11 +329,11 @@ class LiveVoice(
             if (send(thinkingAppend(id, nextEventId("think"), PROGRESS_NOTE))) lastThinking = PROGRESS_NOTE
             val reply = try {
                 delegation.submit(prompt.prompt, prompt.context) { interim ->
-                    if (interim != lastThinking) {
+                    if (interim != lastThinking && activeDelegation == id) {
                         val sent = thinkingAppend(id, nextEventId("think"), interim)
                         if (sent != null) {
                             scope.launch(WEBRTC_DISPATCHER) {
-                                if (sendOnWebRtcThread(sent)) lastThinking = interim
+                                if (activeDelegation == id && sendOnWebRtcThread(sent)) lastThinking = interim
                             }
                         }
                     }

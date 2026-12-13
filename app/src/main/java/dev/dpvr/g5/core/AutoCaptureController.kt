@@ -235,7 +235,8 @@ class AutoCaptureEngine(
                 stopReason = null,
                 lastError = null,
             )
-            onAccepted()
+            // 開始受理の副作用（0x02 送信など）の失敗で開始状態を壊さない
+            runCatching { onAccepted() }.onFailure { log("onAccepted ERR ${it.javaClass.simpleName}") }
             log("start mode=$mode interval=${sanitized.intervalSec}s clip=${sanitized.clipSec}s total=${sanitized.totalSec}s")
             sessionJob = scope.launch {
                 runSession(token, mode, sanitized, startedAt)

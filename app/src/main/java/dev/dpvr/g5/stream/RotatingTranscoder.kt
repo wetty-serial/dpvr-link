@@ -357,14 +357,12 @@ class RotatingTranscoder {
                 val input = dec.getInputBuffer(index)
                 if (input == null) {
                     log("decoder input null")
-                    // dequeue 済み index を返して入力バッファ枯渇を防ぐ
-                    dec.queueInputBuffer(index, 0, 0, 0L, 0)
                     continue
                 }
                 if (au.data.size > input.capacity()) {
                     // 入りきらない AU は捨てる（BufferOverflowException にしない）。次のキーフレームから再開
                     log("drop au ${au.data.size} > ${input.capacity()}")
-                    dec.queueInputBuffer(index, 0, 0, 0L, 0)
+                    dec.queueInputBuffer(index, 0, 0, au.ptsUs, 0)
                     awaitKeyFrame = true
                     continue
                 }
