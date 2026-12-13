@@ -917,8 +917,11 @@ object G5WifiClient {
         var aborted = false
         for ((i, f) in files.withIndex()) {
             if (!isCurrent(gen) || !connected) { aborted = true; break }
-            val local = safeLocal(dir, f.name)
-            if (local == null) { log("skip unsafe name ${f.name}"); continue }
+            val base = safeLocal(dir, f.name)
+            if (base == null) { log("skip unsafe name ${f.name}"); continue }
+            // 取り込み後にグラスから消すので、グラスは番号を振り直す（同じ名前の別ファイルが来る）。
+            // 名前だけで「取り込み済み」とみなすと上書き・誤削除になる（実機 2026-12-13）
+            val local = localTarget(base, f.size)
             if (f.size > 0 && local.length() == f.size) { ok++; deleteImported(f); continue }
             if (download(f, dir, local, i + 1, files.size, gen)) { ok++; deleteImported(f) }
         }
@@ -947,7 +950,8 @@ object G5WifiClient {
     /** 1 ファイル。`.part` に書いてサイズを確かめてから確定名へ rename する（DL 途中を一覧に出さない）。 */
     private fun download(f: GlassFile, dir: File, out: File, index: Int, total: Int, gen: Int): Boolean {
         val t0 = System.currentTimeMillis()
-        val part = File(dir, ".${out.name}.part")
+        // 途中ファイルは名前とサイズで結び付ける（同名の別ファイルの続きを足さない）
+        val part = File(dir, ".${out.name}.${f.size}.part")
         // 途中までの長さが総量以上なら壊れている（そのまま Range を送ると 416 で永久に失敗する）
         if (f.size > 0 && part.length() >= f.size) part.delete()
         var from = if (part.length() > 0 && (f.size <= 0 || part.length() < f.size)) part.length() else 0L
@@ -1032,6 +1036,12 @@ object G5WifiClient {
     private fun isCurrent(gen: Int): Boolean = gen == generation && !ending
 
     /** 取得先のファイル。ディレクトリ外へ出る名前は null（`<NAME>` 由来のパストラバーサル対策）。 */
+    /**
+     * 保存先。同じ名前で同じサイズのものがあれば同じファイル（取り込み済み）、
+     * 違うサイズの同名があれば `名前_2.拡張子` などへずらす（古い方を上書きしない）。
+     */
+    private fun localTarget(base: File, size: Long): File = localTargetFor(base, size)
+
     private fun safeLocal(dir: File, name: String): File? {
         val safe = safeFileName(name) ?: return null
         val f = File(dir, safe)
@@ -1135,4 +1145,18 @@ object G5WifiClient {
     /** P2P の実行に必要な権限（未付与で SecurityException）。 */
     private fun hasWifiPermission(c: Context): Boolean =
         c.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+}
+
+/** [G5WifiClient] の保存先決め（テスト用に外へ出す）。 */
+internal fun localTargetFor(base: File, size: Long): File {
+    val dir = base.parentFile ?: return base
+    val stem = base.name.substringBeforeLast('.')
+    val ext = base.name.substringAfterLast('.', "")
+    var n = 1
+    while (true) {
+        val name = if (n == 1) base.name else if (ext.isEmpty()) "${stem}_$n" else "${stem}_$n.$ext"
+        val candidate = File(dir, name)
+        if (!candidate.exists() || (size > 0 && candidate.length() == size)) return candidate
+        n++
+    }
 }

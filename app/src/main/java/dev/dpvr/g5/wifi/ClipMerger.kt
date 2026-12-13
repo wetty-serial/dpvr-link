@@ -190,11 +190,8 @@ object ClipMerger {
     }
 
     private fun moveToOriginal(src: File, originalDir: File) {
-        val dest = File(originalDir, src.name)
-        if (dest.exists()) {
-            src.delete()
-            return
-        }
+        // 同名が既にあっても別のファイル（グラスは番号を振り直す）。消さずに別名で残す（実機 2026-12-13）
+        val dest = MediaLibrary.uniqueName(originalDir, src.name)
         if (src.renameTo(dest)) return
         runCatching {
             src.copyTo(dest, overwrite = true)

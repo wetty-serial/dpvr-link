@@ -65,8 +65,9 @@ object AutoStraighten {
             try {
                 applyExif(srcExif, tmp)
                 val originalDir = File(MediaLibrary.dir(ctx), ".original").apply { mkdirs() }
-                val backup = File(originalDir, file.name)
-                if (!backup.exists()) file.copyTo(backup, overwrite = false)
+                // 同名の古い原本があっても別の写真（グラスは番号を振り直す）。別名で残す
+                val backup = MediaLibrary.uniqueName(originalDir, file.name)
+                file.copyTo(backup, overwrite = false)
                 if (!replace(tmp, file)) {
                     tmp.delete()
                     return false
