@@ -7,6 +7,7 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 
 - Protocol notes (reverse-engineered, verified on a real device): [docs/SPEC.md](docs/SPEC.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) / device test procedure: [docs/VERIFY.md](docs/VERIFY.md)
+- **Download APK**: [latest release](https://github.com/wetty-serial/dpvr-link/releases/latest) (Android 13+, arm64)
 - **G5 SDK** (`g5-sdk/`, Apache-2.0): use it to build your own G5 app — see "SDK" below.
 - Documentation is mostly in Japanese.
 
@@ -70,7 +71,10 @@ Hermes AI 連携を 1 つのアプリで行う。配信先 URL・ドメイン・
 
 ## インストール
 
-JDK 17 以上と Android SDK（compileSdk 35）が要る。端末は Android 13 以上・arm64-v8a。
+ビルド済み APK は [Releases](https://github.com/wetty-serial/dpvr-link/releases/latest) にある（`dpvr-link-<版>.apk`）。
+端末は Android 13 以上・arm64-v8a。`main` への push と `v*` タグで GitHub Actions がビルドする（`.github/workflows/android.yml`）。
+
+自分でビルドする場合は JDK 17 以上と Android SDK（compileSdk 35）が要る。端末は Android 13 以上・arm64-v8a。
 
 ```sh
 export JAVA_HOME=<JDK のパス>
