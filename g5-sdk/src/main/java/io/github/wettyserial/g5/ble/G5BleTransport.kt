@@ -103,7 +103,12 @@ internal object G5BleTransport {
     fun reset(why: String) {
         log("RESET $why")
         val g = gatt
-        h.post {
+        h.post { resetOnMain(g) }
+    }
+
+    /** main スレッドでだけ呼ぶ。状態を捨てて GATT を閉じる。 */
+    private fun resetOnMain(g: BluetoothGatt?) {
+        run {
             ready = false
             busy = false
             ops.clear()
@@ -175,8 +180,14 @@ internal object G5BleTransport {
     /** CCCD 失敗など、この接続では回復できない状態。捨ててサービスに張り直させる。 */
     private fun fail(why: String, g: BluetoothGatt) {
         log("ERR $why")
-        reset(why)
-        onDisconnected?.invoke(g.device)
+        // 状態の破棄と切断通知（G5Link の再接続予約）を main の同じ手順で行う。
+        // 別々に post すると resetOnMain の removeCallbacksAndMessages が通知を消してしまう
+        val device = g.device
+        h.post {
+            log("RESET $why")
+            resetOnMain(g)
+            onDisconnected?.invoke(device)
+        }
     }
 
     private fun requestPriority(g: BluetoothGatt, wanted: Int, why: String) {
@@ -267,6 +278,11 @@ internal object G5BleTransport {
 
     private val cb = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, ns: Int) {
+            // Binder スレッドから来る。状態の読み書きは main に揃える
+            h.post { onConnectionStateChangeOnMain(g, st, ns) }
+        }
+
+        private fun onConnectionStateChangeOnMain(g: BluetoothGatt, st: Int, ns: Int) {
             log("STATE $ns status=0x%X".format(st))
             if (g !== gatt) { log("STATE ignore stale"); runCatching { g.close() }; return }
             when (ns) {
