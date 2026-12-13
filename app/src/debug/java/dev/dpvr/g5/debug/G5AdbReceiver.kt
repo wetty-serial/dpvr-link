@@ -1,14 +1,36 @@
 package dev.dpvr.g5.debug
 
-import kotlinx.coroutines.launch
-import dev.dpvr.g5.g5
-
-import io.github.wettyserial.g5.G5Log
-
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.MediaRouter2
+import android.os.Handler
+import android.os.Looper
+import dev.dpvr.g5.ai.AiRuntime
+import dev.dpvr.g5.core.AiProvider
+import dev.dpvr.g5.core.AutoCaptureController
+import dev.dpvr.g5.core.AutoCaptureMode
+import dev.dpvr.g5.core.AutoCaptureParams
+import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.core.VolumeGuard
+import dev.dpvr.g5.g5
+import dev.dpvr.g5.input.InputEvents
+import dev.dpvr.g5.service.G5ConnectionService
+import dev.dpvr.g5.stream.LiveController
+import dev.dpvr.g5.stream.LiveRecorder
+import dev.dpvr.g5.stream.LiveStabilizer
+import io.github.wettyserial.g5.G5Log
 import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.proto.VolumeTarget
+import io.github.wettyserial.g5.rtsp.G5RtspClient
+import io.github.wettyserial.g5.wifi.G5WifiClient
+import java.io.File
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * adb 検証口（debug ビルド専用。release には含まれない）:
@@ -42,34 +64,32 @@ class G5AdbReceiver : BroadcastReceiver() {
                 }
             }
             // 操作系: Wi-Fi Direct でファイル一覧+全 DL / ライブ開始 / 終了(0x44 30 01 + 切断)
-            "files" -> io.github.wettyserial.g5.wifi.G5WifiClient.start(c, io.github.wettyserial.g5.wifi.G5WifiClient.Mode.FILES)
+            "files" -> G5WifiClient.start(c, G5WifiClient.Mode.FILES)
             // ライブ: 0x67 0x31 → P2P → cmd=3001&par=1 → RTSP を --ei sec 秒受けて .h264 と JPEG を保存 → 切断
             "live" -> {
                 val sec = i.getIntExtra("sec", 15).coerceIn(1, 300)
-                val w = io.github.wettyserial.g5.wifi.G5WifiClient
                 // --es pre "cmd=2014&par=..." : 3001（配信開始）の前に送る HTTP（許可済みの設定試験用）
                 val pre = i.getStringExtra("pre")?.split(';')?.filter { it.startsWith("cmd=") }.orEmpty()
-                w.onReady = { _ ->
+                G5WifiClient.onReady = { _ ->
                     pre.forEach { q ->
-                        val body = w.httpCommand(q)
+                        val body = G5WifiClient.httpCommand(q)
                         G5Log.i("ADB pre q=$q body=${body?.replace(Regex("\\s+"), " ")?.take(300)}")
                     }
-                    w.httpCommand("cmd=3001&par=1")
-                    val dir = java.io.File(c.applicationContext.getExternalFilesDir(null), "live").apply { mkdirs() }
-                    try { io.github.wettyserial.g5.rtsp.G5RtspClient(w.RTSP_URL, dir).run(sec) }
+                    G5WifiClient.httpCommand("cmd=3001&par=1")
+                    val dir = File(c.applicationContext.getExternalFilesDir(null), "live").apply { mkdirs() }
+                    try { G5RtspClient(G5WifiClient.RTSP_URL, dir).run(sec) }
                     catch (e: Exception) { G5Log.i("RTSP ERR ${e.javaClass.simpleName}: ${e.message}") }
-                    w.onReady = null; w.stop()
+                    G5WifiClient.onReady = null; G5WifiClient.stop()
                 }
-                w.start(c, io.github.wettyserial.g5.wifi.G5WifiClient.Mode.LIVE)
+                G5WifiClient.start(c, G5WifiClient.Mode.LIVE)
             }
-            "wifistop" -> io.github.wettyserial.g5.wifi.G5WifiClient.stop()
+            "wifistop" -> G5WifiClient.stop()
             // 画面と同じ経路（LiveController）でライブ録画を --ei sec 秒。filesDir/media/LIVE_*.mp4
             "liverec" -> {
                 val sec = i.getIntExtra("sec", 20).coerceIn(1, 300)
-                val lc = dev.dpvr.g5.stream.LiveController.get(c)
+                val lc = LiveController.get(c)
                 lc.startRecording()
                 // P2P は数回やり直すことがあるので、録画が始まってから sec 秒数える（最大 120 秒待つ）
-                val h = android.os.Handler(android.os.Looper.getMainLooper())
                 val finish = Runnable {
                     lc.stopRecording()
                     lc.stopPreview()
@@ -78,13 +98,13 @@ class G5AdbReceiver : BroadcastReceiver() {
                 var waited = 0
                 val poll = object : Runnable {
                     override fun run() {
-                        if (lc.recording.value is dev.dpvr.g5.stream.LiveRecorder.State.Recording) {
+                        if (lc.recording.value is LiveRecorder.State.Recording) {
                             G5Log.i("ADB liverec recording, stop in ${sec}s")
-                            h.postDelayed(finish, sec * 1000L)
-                        } else if (++waited >= 120) finish.run() else h.postDelayed(this, 1000L)
+                            mainHandler.postDelayed(finish, sec * 1000L)
+                        } else if (++waited >= 120) finish.run() else mainHandler.postDelayed(this, 1000L)
                     }
                 }
-                h.post(poll)
+                mainHandler.post(poll)
             }
             // 再起動 0x60 0x00（BT 再起動・ISP は電源断）。禁止 CMD: 利用者の明示があるときだけ使う
             "reboot" -> g5.commands.dangerous.reboot()
@@ -92,33 +112,33 @@ class G5AdbReceiver : BroadcastReceiver() {
             "glassrec" -> {
                 val sec = i.getIntExtra("sec", 10).coerceIn(1, 900)
                 g5.commands.video(start = true)
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ g5.commands.video(start = false) }, sec * 1000L)
+                mainHandler.postDelayed({ g5.commands.video(start = false) }, sec * 1000L)
             }
             // 既存ファイルに手振れ補正をかける（速度確認用）: --es path /data/.../x.mp4
-            "stab" -> dev.dpvr.g5.stream.LiveStabilizer.processAsync(c, java.io.File(i.getStringExtra("path").orEmpty()))
+            "stab" -> LiveStabilizer.processAsync(c, File(i.getStringExtra("path").orEmpty()))
             // 録音 0x34 を 1 回送る（アプリからの停止の実機確認用）: --ei on 1|0
             "audiorec" -> g5.commands.audioRecord(i.getIntExtra("on", 1) == 1)
             // MCP 連携の ON/OFF（debug のみ）: --ei on 1|0。トークンは files/mcp-token.txt（run-as でだけ読める）へ書く
-            "mcp" -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
+            "mcp" -> CoroutineScope(Dispatchers.IO).launch {
+                val repo = SettingsRepository.get(c)
                 repo.setMcpEnabled(i.getIntExtra("on", 1) == 1)
-                kotlinx.coroutines.delay(500)
-                java.io.File(c.filesDir, "mcp-token.txt").writeText(repo.settings.value.mcpToken)
+                delay(500)
+                File(c.filesDir, "mcp-token.txt").writeText(repo.settings.value.mcpToken)
                 G5Log.i("ADB mcp enabled=${repo.settings.value.mcpEnabled}")
             }
             "timesync" -> g5.commands.syncTime()
             // 音声入力の検証（debug のみ）: 16kHz mono WAV をグラスのウェイク音声として流す --es path /data/local/tmp/q.wav
             "aiwav" -> {
-                val wav = java.io.File(i.getStringExtra("path").orEmpty()).readBytes()
-                dev.dpvr.g5.ai.AiRuntime.wakeStarted()
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ dev.dpvr.g5.ai.AiRuntime.wakeAudio(wav) }, 300)
+                val wav = File(i.getStringExtra("path").orEmpty()).readBytes()
+                AiRuntime.wakeStarted()
+                mainHandler.postDelayed({ AiRuntime.wakeAudio(wav) }, 300)
                 G5Log.i("ADB aiwav bytes=${wav.size}")
             }
             // AI の接続先（debug のみ）: --es url http://127.0.0.1:8642/v1 --es key K --es model M [--es provider HERMES]
-            "aiopenai" -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
+            "aiopenai" -> CoroutineScope(Dispatchers.IO).launch {
+                val repo = SettingsRepository.get(c)
                 repo.setOpenAi(i.getStringExtra("url").orEmpty(), i.getStringExtra("key").orEmpty(), i.getStringExtra("model").orEmpty(), i.getStringExtra("stt") ?: "whisper-1")
-                repo.setAiProvider(dev.dpvr.g5.core.AiProvider.valueOf(i.getStringExtra("provider") ?: "OPENAI"))
+                repo.setAiProvider(AiProvider.valueOf(i.getStringExtra("provider") ?: "OPENAI"))
                 G5Log.i("ADB aiopenai provider=${repo.settings.value.effectiveAiProvider} model=${repo.settings.value.openAiModel}")
             }
             // グラス録画 1 本の長さ: --ei sec 600
@@ -130,7 +150,7 @@ class G5AdbReceiver : BroadcastReceiver() {
                 val sec = i.getIntExtra("sec", 10).coerceIn(1, 3600)
                 G5Log.i("ADB recloop start sec=$sec")
                 g5.commands.video(start = true)
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                mainHandler.postDelayed(
                     {
                         G5Log.i("ADB recloop stop")
                         g5.commands.video(start = false)
@@ -141,22 +161,18 @@ class G5AdbReceiver : BroadcastReceiver() {
             // 自動撮影検証: 録画長 0x02 に 3600 を送り、続けて 0x48（スイッチ状態）を問い合わせる
             "recmax" -> {
                 g5.commands.dangerous.recordLength(3600)
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                    { g5.commands.query(G5Commands.SWITCH_QUERY) },
-                    500L,
-                )
+                mainHandler.postDelayed({ g5.commands.query(G5Commands.SWITCH_QUERY) }, 500L)
             }
             // ライブ中（P2P 接続中）にグラスの HTTP コマンドを 1 つ送る: --es q "cmd=3014"。
             // 設定変更（2014 等）は利用者の許可を得てから。3007/3010/3011/3013/5001 は拒否
             "http" -> {
                 val q = i.getStringExtra("q").orEmpty()
                 val cmd = Regex("cmd=(\\d+)").find(q)?.groupValues?.get(1)?.toIntOrNull()
-                if (cmd == null || cmd in io.github.wettyserial.g5.wifi.G5WifiClient.FORBIDDEN_HTTP_CMDS) {
+                if (cmd == null || cmd in G5WifiClient.FORBIDDEN_HTTP_CMDS) {
                     G5Log.i("ADB http refused q=$q")
                 } else {
-                    val w = io.github.wettyserial.g5.wifi.G5WifiClient
-                    kotlin.concurrent.thread(name = "g5-adb-http") {
-                        val body = w.httpCommand(q)
+                    thread(name = "g5-adb-http") {
+                        val body = G5WifiClient.httpCommand(q)
                         // logcat の 1 行上限を超えないよう 600 文字ずつ出す（3014 の全項目を読むため）
                         val flat = body?.replace(Regex("\\s+"), " ")
                         if (flat == null) G5Log.i("ADB http q=$q body=null")
@@ -165,50 +181,43 @@ class G5AdbReceiver : BroadcastReceiver() {
                 }
             }
             // グラスのマイクを SCO で録る（BLE コマンドは送らない）: --ei sec 5
-            "mic" -> dev.dpvr.g5.service.G5ConnectionService.mic(c, i.getIntExtra("sec", 5).coerceIn(1, 300))
+            "mic" -> G5ConnectionService.mic(c, i.getIntExtra("sec", 5).coerceIn(1, 300))
             // 入力プローブ（設計書 §5.4）: N 秒間（既定 60）PROBE ログを出す
-            "inputprobe" -> dev.dpvr.g5.input.InputEvents.startProbe(c, i.getIntExtra("sec", 60).coerceIn(1, 600))
+            "inputprobe" -> InputEvents.startProbe(c, i.getIntExtra("sec", 60).coerceIn(1, 600))
             // グラス本体の音量設定（0x70）: --ei target 1（0通知/1メディア/2通話） --ei value 0。直後に 0x69 で読み直す
             "volume" -> {
                 val target = i.getIntExtra("target", 1)
                 val value = i.getIntExtra("value", 0)
-                val t = io.github.wettyserial.g5.proto.VolumeTarget.entries.firstOrNull { it.code == target }
+                val t = VolumeTarget.entries.firstOrNull { it.code == target }
                 if (t == null) {
                     G5Log.i("ADB volume refused target=$target")
                 } else {
                     G5Log.i("ADB volume target=$t value=$value")
                     g5.commands.volume(t, value)
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        { g5.commands.query(G5Commands.VOLUME) },
-                        1_000L,
-                    )
+                    mainHandler.postDelayed({ g5.commands.query(G5Commands.VOLUME) }, 1_000L)
                 }
             }
             // 消音の切り替え（設定を保存し、その場で 0x70 を送る）: --ez on true
             "mute" -> {
                 val on = i.getBooleanExtra("on", true)
-                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
-                kotlinx.coroutines.runBlocking {
+                val repo = SettingsRepository.get(c)
+                runBlocking {
                     repo.setGlassVolumeMuted(on)
                     val cur = repo.current()
-                    dev.dpvr.g5.core.VolumeGuard.setMuted(on, cur.glassVolumeMedia, cur.glassVolumeNotify)
+                    VolumeGuard.setMuted(on, cur.glassVolumeMedia, cur.glassVolumeNotify)
                 }
                 G5Log.i("ADB mute on=$on")
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                    { g5.commands.query(G5Commands.VOLUME) },
-                    1_000L,
-                )
+                mainHandler.postDelayed({ g5.commands.query(G5Commands.VOLUME) }, 1_000L)
             }
             // 自動撮影の検証: --es mode photo|video_interval|video|infinite|audio|stop / --ei interval 10 / --ei clip 15 / --ei segment 1800 / --ei total 0
             "autocap" -> {
                 val mode = i.getStringExtra("mode").orEmpty()
-                val ac = dev.dpvr.g5.core.AutoCaptureController
                 when (mode) {
-                    "stop" -> { ac.stop(); G5Log.i("ADB autocap stop") }
+                    "stop" -> { AutoCaptureController.stop(); G5Log.i("ADB autocap stop") }
                     "photo" -> G5Log.i(
-                        "ADB autocap photo=" + ac.start(
-                            dev.dpvr.g5.core.AutoCaptureMode.PHOTO_INTERVAL,
-                            dev.dpvr.g5.core.AutoCaptureParams(intervalSec = i.getIntExtra("interval", 10)),
+                        "ADB autocap photo=" + AutoCaptureController.start(
+                            AutoCaptureMode.PHOTO_INTERVAL,
+                            AutoCaptureParams(intervalSec = i.getIntExtra("interval", 10)),
                         ),
                     )
                     "video_interval" -> {
@@ -217,9 +226,9 @@ class G5AdbReceiver : BroadcastReceiver() {
                         val total = i.getIntExtra("total", 0)
                         g5.commands.dangerous.recordLength(clip)
                         G5Log.i(
-                            "ADB autocap video_interval=" + ac.start(
-                                dev.dpvr.g5.core.AutoCaptureMode.VIDEO_INTERVAL,
-                                dev.dpvr.g5.core.AutoCaptureParams(intervalSec = interval, clipSec = clip, totalSec = total),
+                            "ADB autocap video_interval=" + AutoCaptureController.start(
+                                AutoCaptureMode.VIDEO_INTERVAL,
+                                AutoCaptureParams(intervalSec = interval, clipSec = clip, totalSec = total),
                             ),
                         )
                     }
@@ -228,36 +237,36 @@ class G5AdbReceiver : BroadcastReceiver() {
                         val clip = i.getIntExtra("clip", 15)
                         g5.commands.dangerous.recordLength(clip)
                         G5Log.i(
-                        "ADB autocap video=" + ac.start(
-                            dev.dpvr.g5.core.AutoCaptureMode.CONTINUOUS_VIDEO,
-                            dev.dpvr.g5.core.AutoCaptureParams(intervalSec = 0, clipSec = clip),
-                        ),
+                            "ADB autocap video=" + AutoCaptureController.start(
+                                AutoCaptureMode.CONTINUOUS_VIDEO,
+                                AutoCaptureParams(intervalSec = 0, clipSec = clip),
+                            ),
                         )
                     }
                     "infinite" -> G5Log.i(
-                        "ADB autocap infinite=" + ac.start(
-                            dev.dpvr.g5.core.AutoCaptureMode.INFINITE_VIDEO,
-                            dev.dpvr.g5.core.AutoCaptureParams(clipSec = i.getIntExtra("clip", 15), totalSec = i.getIntExtra("total", 0)),
+                        "ADB autocap infinite=" + AutoCaptureController.start(
+                            AutoCaptureMode.INFINITE_VIDEO,
+                            AutoCaptureParams(clipSec = i.getIntExtra("clip", 15), totalSec = i.getIntExtra("total", 0)),
                         ),
                     )
                     "audio" -> G5Log.i(
-                        "ADB autocap audio=" + ac.start(
-                            dev.dpvr.g5.core.AutoCaptureMode.INFINITE_AUDIO,
-                            dev.dpvr.g5.core.AutoCaptureParams(
+                        "ADB autocap audio=" + AutoCaptureController.start(
+                            AutoCaptureMode.INFINITE_AUDIO,
+                            AutoCaptureParams(
                                 segmentSec = i.getIntExtra("segment", 1800),
                                 totalSec = i.getIntExtra("total", 0),
                             ),
                         ),
                     )
-                    else -> G5Log.i("ADB autocap state=${ac.state.value}")
+                    else -> G5Log.i("ADB autocap state=${AutoCaptureController.state.value}")
                 }
             }
             // メディア出力先の切り替えが通常アプリから可能かを確かめる（MediaRouter2 のシステム経路）
             "routeprobe" -> {
                 val sw = i.getStringExtra("to").orEmpty()
-                kotlin.concurrent.thread(name = "g5-routeprobe") {
+                thread(name = "g5-routeprobe") {
                     try {
-                        val router = android.media.MediaRouter2.getInstance(c)
+                        val router = MediaRouter2.getInstance(c)
                         G5Log.i("ROUTE controller=${router.systemController}")
                         router.routes.forEach { G5Log.i("ROUTE route id=${it.id} name=${it.name}") }
                         G5Log.i("ROUTE selected=${router.systemController.selectedRoutes.map { it.id }}")
@@ -283,5 +292,6 @@ class G5AdbReceiver : BroadcastReceiver() {
 
     private companion object {
         const val ACTION = "dev.dpvr.g5.DEBUG"
+        val mainHandler = Handler(Looper.getMainLooper())
     }
 }

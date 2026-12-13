@@ -25,8 +25,6 @@ class OpusDecoder(
     private var outRate = sampleRate
     private var outChannels = channels
 
-    val isOpen: Boolean get() = codec != null
-
     /** 端末に `audio/opus` デコーダが無ければ false（呼び出し側は破棄に回す）。 */
     fun open(): Boolean {
         if (codec != null) return true
@@ -82,7 +80,7 @@ class OpusDecoder(
     }
 
     /** 復号済み PCM を全部吐き出してデコーダを閉じる。 */
-    fun drainToPcm(): ByteArray {
+    private fun drainToPcm(): ByteArray {
         val c = codec ?: return pcm.toByteArray()
         try {
             val index = c.dequeueInputBuffer(INPUT_TIMEOUT_US)

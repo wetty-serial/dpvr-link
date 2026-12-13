@@ -83,8 +83,7 @@ class GlassAudioMonitor {
             true
         } catch (e: Exception) {
             G5Log.i("MONITOR ERR ${e.javaClass.simpleName}: ${e.message}")
-            runCatching { created?.release() }
-            codec = null
+            if (codec == null) runCatching { created?.release() }
             release()
             enabled = false
             false

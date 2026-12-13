@@ -1,12 +1,5 @@
 package dev.dpvr.g5.service
 
-import dev.dpvr.g5.g5
-
-import io.github.wettyserial.g5.G5
-import io.github.wettyserial.g5.G5Log
-import io.github.wettyserial.g5.G5Notification
-import io.github.wettyserial.g5.proto.G5Commands
-
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -23,18 +16,33 @@ import android.os.Looper
 import dev.dpvr.g5.R
 import dev.dpvr.g5.ai.AiRuntime
 import dev.dpvr.g5.ai.GlassImageBus
-import io.github.wettyserial.g5.hasBluetoothConnect
 import dev.dpvr.g5.core.AppActionSink
+import dev.dpvr.g5.core.AutoCaptureController
+import dev.dpvr.g5.core.AutoCaptureNotifier
+import dev.dpvr.g5.core.GlassAction
 import dev.dpvr.g5.core.LocationLog
-import io.github.wettyserial.g5.state.ConnectionState
 import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.core.VolumeGuard
+import dev.dpvr.g5.g5
 import dev.dpvr.g5.input.ActionDispatcher
-import dev.dpvr.g5.input.ActionNames
 import dev.dpvr.g5.input.InputEvents
 import dev.dpvr.g5.input.InputMapping
-import dev.dpvr.g5.media.WakeAudio
 import dev.dpvr.g5.input.syncInputMapping
+import dev.dpvr.g5.mcp.McpRuntime
+import dev.dpvr.g5.media.G5AudioCapture
+import dev.dpvr.g5.media.WakeAudio
+import dev.dpvr.g5.stream.LiveController
 import dev.dpvr.g5.ui.MainActivity
+import dev.dpvr.g5.wifi.AutoSync
+import dev.dpvr.g5.wifi.MediaExport
+import io.github.wettyserial.g5.G5
+import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.G5Notification
+import io.github.wettyserial.g5.hasBluetoothConnect
+import io.github.wettyserial.g5.proto.G5Commands
+import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.wifi.G5WifiClient
+import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,14 +145,14 @@ class G5ConnectionService : Service() {
         // 画面の ViewModel が無くてもウェイクワード 0x97 と INVOKE_AI が動く（設定変更で作り直し）。
         AiRuntime.start(this)
         // 前回の Wi-Fi セッションが 0x44 を送れずに残っていたら、BLE が戻った時点で畳む（発熱・電池減対策）
-        io.github.wettyserial.g5.wifi.G5WifiClient.attach(this)
+        G5WifiClient.attach(this)
         // 入力の正規化 → 割当 → 動作。撮影/録画/録音は AppActionSink が CaptureController へ渡す
         val d = ActionDispatcher(InputMapping, AppActionSink)
         // ライブ切替/配信切替は画面を開いていなくても効くよう LiveController を直接叩く
-        AppActionSink.register(dev.dpvr.g5.input.ActionNames.TOGGLE_LIVE_VIEW) { dev.dpvr.g5.stream.LiveController.get(this).togglePreview() }
-        AppActionSink.register(dev.dpvr.g5.input.ActionNames.TOGGLE_STREAM) { dev.dpvr.g5.stream.LiveController.get(this).toggleStream() }
-        AppActionSink.register(dev.dpvr.g5.input.ActionNames.TOGGLE_LIVE_RECORD) { dev.dpvr.g5.stream.LiveController.get(this).toggleRecording() }
-        AppActionSink.register(ActionNames.INVOKE_AI) { AiRuntime.invoke() }
+        AppActionSink.register(GlassAction.TOGGLE_LIVE_VIEW) { LiveController.get(this).togglePreview() }
+        AppActionSink.register(GlassAction.TOGGLE_STREAM) { LiveController.get(this).toggleStream() }
+        AppActionSink.register(GlassAction.TOGGLE_LIVE_RECORD) { LiveController.get(this).toggleRecording() }
+        AppActionSink.register(GlassAction.INVOKE_AI) { AiRuntime.invoke() }
         InputEvents.start(this)
         g5.addNotificationListener(locationNotifyListener)
         // 設定（唯一の正本）の割当表を InputMapping（実行側の写し）へ起動時と変更時に流す。
@@ -164,10 +172,10 @@ class G5ConnectionService : Service() {
         WakeAudio.attach()
         // 撮影 0x22 0x31 で aa15 に届いた画像を保存し、AI へ渡す（Binder スレッドで書き込まない）
         scope.launch {
-            G5.get(this@G5ConnectionService).images.collect { img ->
+            g5.images.collect { img ->
                 val data = img.bytes
                 val ext = if (data.size > 2 && data[0] == 0xFF.toByte() && data[1] == 0xD8.toByte()) "jpg" else "bin"
-                val f = java.io.File(getExternalFilesDir(null) ?: filesDir, "aa15-t${img.type}-${System.currentTimeMillis()}.$ext")
+                val f = File(getExternalFilesDir(null) ?: filesDir, "aa15-t${img.type}-${System.currentTimeMillis()}.$ext")
                 launch(Dispatchers.IO) {
                     runCatching { f.writeBytes(data) }
                         .onSuccess {
@@ -179,23 +187,23 @@ class G5ConnectionService : Service() {
             }
         }
         // 自動同期（充電開始・未装着継続）と、保存先フォルダへの未複製分の複製
-        dev.dpvr.g5.wifi.AutoSync.start(this, scope)
+        AutoSync.start(this, scope)
         // 自動撮影スケジューラ（間隔写真・間隔動画・無限録画）と常駐通知
-        dev.dpvr.g5.core.AutoCaptureController.start(this, scope)
-        dev.dpvr.g5.core.AutoCaptureNotifier.start(this, scope)
+        AutoCaptureController.start(this, scope)
+        AutoCaptureNotifier.start(this, scope)
         // 消音チェック中の音量上書き（グラスのスワイプで戻されてもメディア音量 0 を維持する）
-        dev.dpvr.g5.core.VolumeGuard.start(this, scope)
+        VolumeGuard.start(this, scope)
         // MCP 連携サーバー（設定が ON の間だけポート 8765 で待受ける）
-        dev.dpvr.g5.mcp.McpRuntime.start(this, scope)
+        McpRuntime.start(this, scope)
         scope.launch {
             val tree = SettingsRepository.get(this@G5ConnectionService).current().exportTreeUri
-            if (tree.isNotEmpty()) dev.dpvr.g5.wifi.MediaExport.copyLibraryAsync(this@G5ConnectionService, tree)
+            if (tree.isNotEmpty()) MediaExport.copyLibraryAsync(this@G5ConnectionService, tree)
         }
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         if (i?.action == ACTION_AUTO_CAPTURE_STOP) {
-            dev.dpvr.g5.core.AutoCaptureController.stop()
+            AutoCaptureController.stop()
             if (foreground) return START_STICKY
         }
         val wantMic = i?.action == ACTION_MIC && hasRecordAudio(this)
@@ -207,7 +215,7 @@ class G5ConnectionService : Service() {
         }
         if (wantMic && micTypeActive) {
             val sec = i?.getIntExtra("sec", 5)?.coerceIn(1, 300) ?: 5
-            dev.dpvr.g5.media.G5AudioCapture.record(this, sec)
+            G5AudioCapture.record(this, sec)
             micEndTask?.let { h.removeCallbacks(it) }
             val end = Runnable {
                 micEndTask = null
@@ -222,7 +230,7 @@ class G5ConnectionService : Service() {
             recordMicActive = false
             refreshForegroundTypes()
         }
-        G5.get(this).connect()
+        g5.connect()
         return START_STICKY
     }
 
@@ -308,9 +316,9 @@ class G5ConnectionService : Service() {
     override fun onDestroy() {
         instance = null
         // 破棄する scope を controller / AutoSync に掴ませたままにしない（古い scope だと再生成時に動かない）
-        dev.dpvr.g5.wifi.AutoSync.detach(scope)
-        dev.dpvr.g5.core.AutoCaptureController.detach(scope)
-        dev.dpvr.g5.mcp.McpRuntime.detach(scope)
+        AutoSync.detach(scope)
+        AutoCaptureController.detach(scope)
+        McpRuntime.detach(scope)
         scope.cancel()
         AiRuntime.stop()
         InputEvents.stop()
@@ -319,10 +327,10 @@ class G5ConnectionService : Service() {
         // 通知/入力/受信のフックを残すと Service が強参照でリークする
         h.removeCallbacksAndMessages(null)
         micEndTask = null
-        AppActionSink.unregister(ActionNames.TOGGLE_LIVE_VIEW)
-        AppActionSink.unregister(ActionNames.TOGGLE_STREAM)
-        AppActionSink.unregister(ActionNames.TOGGLE_LIVE_RECORD)
-        AppActionSink.unregister(ActionNames.INVOKE_AI)
+        AppActionSink.unregister(GlassAction.TOGGLE_LIVE_VIEW)
+        AppActionSink.unregister(GlassAction.TOGGLE_STREAM)
+        AppActionSink.unregister(GlassAction.TOGGLE_LIVE_RECORD)
+        AppActionSink.unregister(GlassAction.INVOKE_AI)
         G5Log.i("SERVICE destroy"); super.onDestroy()
     }
 }

@@ -68,6 +68,10 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
                         .build(),
                 )
                 mp.setDataSource(target.absolutePath)
+                fun finish(targetMp: MediaPlayer) {
+                    if (synchronized(lock) { player === targetMp }) stop()
+                    onDone()
+                }
                 mp.setOnPreparedListener { readyMp ->
                     // 準備中に stop() されたら鳴らさずに解放する
                     if (synchronized(lock) { player !== readyMp || playToken != token }) {
@@ -78,26 +82,12 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
                     try {
                         readyMp.start()
                     } catch (_: Exception) {
-                        if (synchronized(lock) { player === readyMp }) {
-                            playing = false
-                            stop()
-                        }
-                        onDone()
+                        finish(readyMp)
                     }
                 }
-                mp.setOnCompletionListener {
-                    if (synchronized(lock) { player === mp }) {
-                        playing = false
-                        stop()
-                    }
-                    onDone()
-                }
+                mp.setOnCompletionListener { finish(mp) }
                 mp.setOnErrorListener { _, _, _ ->
-                    if (synchronized(lock) { player === mp }) {
-                        playing = false
-                        stop()
-                    }
-                    onDone()
+                    finish(mp)
                     true
                 }
                 mp.prepareAsync()

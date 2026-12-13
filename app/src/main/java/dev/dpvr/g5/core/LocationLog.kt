@@ -113,6 +113,12 @@ object LocationLog {
 
     private const val FILE_NAME = "location_log.jsonl"
 
+    private val PROVIDERS = listOf(
+        LocationManager.FUSED_PROVIDER,
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+    )
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val fileLock = Any()
     private val throttleLock = Any()
@@ -172,10 +178,6 @@ object LocationLog {
         return findNearestLocation(readRecords(c), now)
     }
 
-    /** 撮影時刻 [targetEpochMs] に最も近い記録（±10 分以内）を返す。 */
-    fun findNearest(ctx: Context, targetEpochMs: Long): LocationRecord? =
-        findNearestLocation(readRecords(ctx), targetEpochMs)
-
     /** 保存済みの位置記録をすべて読む（壊れた行は無視）。 */
     fun readRecords(ctx: Context): List<LocationRecord> = synchronized(fileLock) {
         val file = logFile(ctx)
@@ -210,17 +212,9 @@ object LocationLog {
     /** FUSED_PROVIDER があれば優先、無ければ GPS → NETWORK。 */
     private fun selectProvider(lm: LocationManager): String? {
         val providers = runCatching { lm.allProviders }.getOrDefault(emptyList())
-        val candidates = listOf(
-            LocationManager.FUSED_PROVIDER,
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-        )
-        for (p in candidates) {
-            if (p in providers && runCatching { lm.isProviderEnabled(p) }.getOrDefault(false)) {
-                return p
-            }
+        return PROVIDERS.firstOrNull { p ->
+            p in providers && runCatching { lm.isProviderEnabled(p) }.getOrDefault(false)
         }
-        return null
     }
 
     @SuppressLint("MissingPermission")
@@ -254,13 +248,8 @@ object LocationLog {
         if (!hasPermission(ctx)) return null
         val lm = ctx.getSystemService(LocationManager::class.java) ?: return null
         val providers = runCatching { lm.allProviders }.getOrDefault(emptyList())
-        val candidates = listOf(
-            LocationManager.FUSED_PROVIDER,
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-        )
         var freshest: Location? = null
-        for (p in candidates) {
+        for (p in PROVIDERS) {
             if (p !in providers) continue
             val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
             val age = nowMs - loc.time

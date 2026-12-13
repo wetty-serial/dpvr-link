@@ -31,8 +31,8 @@ data class LocalMedia(
 object MediaLibrary {
     /** 編集ファイルの末尾に付く連番（`_edit_yyyyMMdd_HHmmss`）。 */
     private val EDIT_SUFFIX = Regex("_edit_\\d{8}_\\d{6}$")
-    private val EDIT_STAMP = "yyyyMMdd_HHmmss"
-    private val TEMP_STAMP = "yyyyMMdd_HHmmss_SSS"
+    private const val EDIT_STAMP = "yyyyMMdd_HHmmss"
+    private const val TEMP_STAMP = "yyyyMMdd_HHmmss_SSS"
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "media").apply { mkdirs() }
 

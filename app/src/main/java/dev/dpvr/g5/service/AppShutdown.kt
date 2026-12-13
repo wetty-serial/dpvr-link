@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import dev.dpvr.g5.core.AutoCaptureController
 import dev.dpvr.g5.g5
 import dev.dpvr.g5.stream.LiveController
 import io.github.wettyserial.g5.G5Log
@@ -39,7 +40,7 @@ object AppShutdown {
         G5Log.i("SHUTDOWN start")
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_STOPPED, true).apply()
         // 自動撮影が録画中なら 0x24 を送ってから止める（グラスが録りっぱなしになるのを防ぐ）
-        runCatching { dev.dpvr.g5.core.AutoCaptureController.stop() }
+        runCatching { AutoCaptureController.stop() }
         runCatching {
             val live = LiveController.get(app)
             live.stopRecording()

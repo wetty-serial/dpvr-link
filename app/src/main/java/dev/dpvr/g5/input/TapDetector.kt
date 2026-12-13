@@ -34,14 +34,8 @@ class TapDetector(
 
     fun down() {
         val now = clock()
-        if (down) {
-            // UP を取りこぼしたまま次の DOWN が来た場合は、古い押下を捨てて新しい押下として扱う。
-            // 捨てないと次回の UP が「長押し」と誤判定される。
-            if (now - downAt < longPressMs) return
-            down = false
-            pending?.cancel()
-            pending = null
-        }
+        // UP を取りこぼしたまま次の DOWN が来た場合は、古い押下を捨てて新しい押下として扱う
+        if (down && now - downAt < longPressMs) return
         down = true
         downAt = now
         // 窓の途中で次の押下が来たら確定を待つ（回数は続きから数える）

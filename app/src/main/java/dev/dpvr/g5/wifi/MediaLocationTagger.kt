@@ -13,15 +13,12 @@ import dev.dpvr.g5.core.parseIso6709Location
 import io.github.wettyserial.g5.G5Log
 import io.github.wettyserial.g5.wifi.GlassFile
 import java.io.File
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 /**
  * ダウンロード済みメディア（JPG / MP4）へ [LocationLog] の位置情報を書き込む。
@@ -72,12 +69,9 @@ object MediaLocationTagger {
         val modified = file.lastModified()
         return runCatching {
             exif.setLatLong(loc.lat, loc.lon)
-            val utc = TimeZone.getTimeZone("UTC")
-            val dateFmt = SimpleDateFormat("yyyy:MM:dd", Locale.US).apply { timeZone = utc }
-            val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = utc }
-            val d = Date(loc.epochMs)
-            exif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, dateFmt.format(d))
-            exif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, timeFmt.format(d))
+            val utc = Instant.ofEpochMilli(loc.epochMs).atOffset(ZoneOffset.UTC)
+            exif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, GPS_DATE_FORMAT.format(utc))
+            exif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, GPS_TIME_FORMAT.format(utc))
             loc.altitudeM?.let { exif.setAltitude(it) }
             exif.saveAttributes()
             if (modified > 0L) file.setLastModified(modified)
@@ -196,6 +190,8 @@ internal fun parseTimestampFromFileName(
 }
 
 private val EXIF_DT_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", Locale.US)
+private val GPS_DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd", Locale.US)
+private val GPS_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
 
 private val MP4_DATE_FORMATS: List<DateTimeFormatter> = listOf(
     DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'", Locale.US),

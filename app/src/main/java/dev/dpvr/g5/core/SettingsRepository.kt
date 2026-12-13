@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.dpvr.g5.mcp.McpAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,10 +142,6 @@ class SettingsRepository private constructor(context: Context) {
         it[Keys.STREAM_PROFILES] = profileJson.encodeToString(profiles.map { p -> p.toStored() })
     }
 
-    suspend fun setActionMap(map: Map<String, GlassAction>) = store.edit {
-        it[Keys.ACTION_MAP] = encodeActionMap(map)
-    }
-
     suspend fun setLiveRotation(deg: Int) = store.edit {
         it[Keys.LIVE_ROTATION] = LiveRotation.normalize(deg)
     }
@@ -200,14 +197,13 @@ class SettingsRepository private constructor(context: Context) {
     suspend fun setMcpEnabled(on: Boolean) = store.edit { prefs ->
         prefs[Keys.MCP_ENABLED] = on
         if (on && CryptoStore.decrypt(prefs[Keys.MCP_TOKEN].orEmpty()).isEmpty()) {
-            val token = dev.dpvr.g5.mcp.McpAuth.generateToken()
-            prefs[Keys.MCP_TOKEN] = CryptoStore.encrypt(token)
+            prefs[Keys.MCP_TOKEN] = CryptoStore.encrypt(McpAuth.generateToken())
         }
     }
 
     /** MCP 連携の Bearer トークンを再発行して暗号化保存する。 */
     suspend fun regenerateMcpToken(): String {
-        val token = dev.dpvr.g5.mcp.McpAuth.generateToken()
+        val token = McpAuth.generateToken()
         store.edit { it[Keys.MCP_TOKEN] = CryptoStore.encrypt(token) }
         return token
     }

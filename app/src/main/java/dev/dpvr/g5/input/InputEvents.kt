@@ -1,11 +1,5 @@
 package dev.dpvr.g5.input
 
-import io.github.wettyserial.g5.G5Notification
-
-import dev.dpvr.g5.g5
-
-import io.github.wettyserial.g5.G5Log
-
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -20,6 +14,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import dev.dpvr.g5.core.GlassAction
+import dev.dpvr.g5.g5
+import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.G5Notification
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -176,7 +174,7 @@ object InputEvents {
     /** 非表示のメディアボタンに割当が残っているか（旧設定との互換） */
     private fun mediaMapped(): Boolean = InputEvent.mediaButtons.any { e ->
         val action = InputMapping.current()[e.id]
-        action != null && action != ActionNames.NONE
+        action != null && action != GlassAction.NONE
     }
 
     /**
@@ -391,14 +389,13 @@ object InputEvents {
             0x22 -> if (data.isNotEmpty() && data[0].toInt() == 1 && now >= suppressPhotoUntil) emit(InputEvent.GLASS_PHOTO)
             0x34 -> if (data.isNotEmpty() && data[0].toInt() == 1 && now >= suppressAudioUntil) emit(InputEvent.GLASS_AUDIO_REC)
             0x46 -> {
-                val now = SystemClock.uptimeMillis()
                 if (!voiceActive || now - lastVoiceAt > VOICE_IDLE_MS) emit(InputEvent.WAKE_WORD)
                 voiceActive = true
                 lastVoiceAt = now
             }
             0x97 -> {
                 voiceActive = true
-                lastVoiceAt = SystemClock.uptimeMillis()
+                lastVoiceAt = now
                 emit(InputEvent.WAKE_WORD)
             }
             0x99 -> voiceActive = false

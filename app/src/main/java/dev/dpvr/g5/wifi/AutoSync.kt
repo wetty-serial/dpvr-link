@@ -1,21 +1,20 @@
 package dev.dpvr.g5.wifi
 
-import dev.dpvr.g5.g5
-
-import io.github.wettyserial.g5.G5Log
-
-import io.github.wettyserial.g5.wifi.G5WifiClient
-import io.github.wettyserial.g5.wifi.GlassFile
-
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import dev.dpvr.g5.R
-import io.github.wettyserial.g5.state.ConnectionState
+import dev.dpvr.g5.core.AutoCaptureController
 import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.g5
+import io.github.wettyserial.g5.G5Log
+import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.WearState
+import io.github.wettyserial.g5.wifi.G5WifiClient
+import io.github.wettyserial.g5.wifi.GlassFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -141,7 +140,7 @@ object AutoSync {
         if (kinds.isEmpty()) return
         if (g5.connection.value != ConnectionState.READY) return
         // 自動撮影・録画の最中に Wi-Fi を立てると、転送が終わるまで自動撮影が止まる（実機 2026-12-12）。
-        if (dev.dpvr.g5.core.AutoCaptureController.state.value.isActive) {
+        if (AutoCaptureController.state.value.isActive) {
             log("skip $reason: auto capture active")
             return
         }
@@ -183,20 +182,23 @@ object AutoSync {
             }
         }
         log("end $reason $end")
-        if (end == null) {
-            // 15 分タイムアウト: 転送を止めてロックと wifiTransferActive を解放する
-            G5WifiClient.stop()
-            notify(c, c.getString(R.string.auto_sync_timeout))
-            return
+        when (end) {
+            null -> {
+                // 15 分タイムアウト: 転送を止めてロックと wifiTransferActive を解放する
+                G5WifiClient.stop()
+                notify(c, c.getString(R.string.auto_sync_timeout))
+            }
+            is G5WifiClient.TransferState.Done -> {
+                prefs.edit()
+                    .putInt(KEY_SYNCED_COUNT, remote)
+                    .putString(KEY_SYNCED_KINDS, kindsKey)
+                    .putLong(KEY_SYNCED_AT, System.currentTimeMillis())
+                    .apply()
+            }
+            is G5WifiClient.TransferState.Failed ->
+                notify(c, c.getString(R.string.auto_sync_failed, end.error.text(c)))
+            else -> Unit
         }
-        if (end is G5WifiClient.TransferState.Done) {
-            prefs.edit()
-                .putInt(KEY_SYNCED_COUNT, remote)
-                .putString(KEY_SYNCED_KINDS, kindsKey)
-                .putLong(KEY_SYNCED_AT, System.currentTimeMillis())
-                .apply()
-        }
-        if (end is G5WifiClient.TransferState.Failed) notify(c, c.getString(R.string.auto_sync_failed, end.error.text(c)))
     }
 
     private fun notify(c: Context, text: String) {
@@ -209,7 +211,7 @@ object AutoSync {
         val open = c.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
             PendingIntent.getActivity(c, NOTIFY_ID, it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         }
-        val n = android.app.Notification.Builder(c, CHANNEL)
+        val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_glasses)
             .setContentTitle(c.getString(R.string.auto_sync_title))
             .setContentText(text)

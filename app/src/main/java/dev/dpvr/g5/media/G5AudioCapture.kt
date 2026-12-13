@@ -1,24 +1,23 @@
 package dev.dpvr.g5.media
 
-import io.github.wettyserial.g5.G5Log
-
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import io.github.wettyserial.g5.G5Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
  * グラスのマイクを HFP/SCO で実時間に取る。PCM 16kHz モノラル 16bit。
- * onPcm に 20ms ごとのチャンクを渡す（将来 Hermes へ流す口）。record() は検証用に WAV へも書く。
- * captureVadAsync() は AI 音声入力用: 発話で開始し、無音 1.2 秒 / 最大 30 秒 / stop() で終了して WAV を返す。
+ * record() は検証用に WAV へ書き、captureVadAsync() は AI 音声入力用に発話検出〜無音 1.2 秒 / 最大 30 秒で WAV を返す。
  * SCO 端末が無ければ端末内蔵マイクへフォールバックする。
  *
  * 両方とも **スレッド本体を try/finally で囲み**、AudioRecord / ファイル / SCO / AudioManager.mode を
@@ -28,12 +27,34 @@ object G5AudioCapture {
     const val RATE = 16000
 
     private val running = AtomicBoolean(false)
-    var onPcm: ((ShortArray, Int) -> Unit)? = null
-
-    val isCapturing: Boolean get() = running.get()
 
     private fun scoDevice(am: AudioManager?): AudioDeviceInfo? =
         am?.availableCommunicationDevices?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+
+    /** SCO リンクを張って入力デバイスを返す（失敗・キャンセル時は null）。 */
+    private fun acquireScoInput(am: AudioManager?, dev: AudioDeviceInfo, label: String): AudioDeviceInfo? {
+        val ok = runCatching { am?.setCommunicationDevice(dev) == true }.getOrDefault(false)
+        if (ok && am != null) runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
+        var waited = 0
+        while (ok && running.get() && waited < SCO_WAIT_MS &&
+            (am?.communicationDevice?.type ?: AudioDeviceInfo.TYPE_UNKNOWN) != AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        ) {
+            Thread.sleep(100)
+            waited += 100
+        }
+        val scoIn = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        G5Log.i("$label sco=${dev.productName} set=$ok comm=${am?.communicationDevice?.type} waited=${waited}ms in=${scoIn?.productName}")
+        return scoIn
+    }
+
+    private fun releaseAudio(rec: AudioRecord?, am: AudioManager?, previousMode: Int) {
+        runCatching { if (rec?.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() }
+        runCatching { rec?.release() }
+        runCatching { am?.clearCommunicationDevice() }
+        runCatching { am?.mode = previousMode }
+        running.set(false)
+    }
 
     /** seconds 秒録って files/mic-*.wav に保存。RMS をログに出す */
     fun record(ctx: Context, seconds: Int) {
@@ -52,20 +73,7 @@ object G5AudioCapture {
                     G5Log.i("MIC no SCO device")
                     return@thread
                 }
-                val ok = runCatching { am?.setCommunicationDevice(dev) == true }.getOrDefault(false)
-                if (ok && am != null) runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
-                G5Log.i("MIC sco=${dev.productName} set=$ok")
-                // SCO リンクが張れるまで待つ（setCommunicationDevice 直後はまだ内蔵マイク）
-                var waited = 0
-                while (running.get() && waited < SCO_WAIT_MS &&
-                    (am?.communicationDevice?.type ?: AudioDeviceInfo.TYPE_UNKNOWN) != AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                ) {
-                    Thread.sleep(100)
-                    waited += 100
-                }
-                val scoIn = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                    ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-                G5Log.i("MIC comm=${am?.communicationDevice?.type} waited=${waited}ms in=${scoIn?.productName}")
+                val scoIn = acquireScoInput(am, dev, "MIC")
 
                 val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuf <= 0) {
@@ -93,7 +101,7 @@ object G5AudioCapture {
                 val f = RandomAccessFile(out, "rw")
                 raf = f
                 f.setLength(0)
-                f.write(ByteArray(44))
+                f.write(ByteArray(Wav.HEADER_BYTES))
                 val buf = ShortArray(RATE / 50) // 20ms
                 var total = 0L
                 var sumSq = 0.0
@@ -114,29 +122,28 @@ object G5AudioCapture {
                         break
                     }
                     if (n == 0) continue
-                    onPcm?.invoke(buf, n)
                     var sum = 0.0
                     for (i in 0 until n) {
                         val s = buf[i].toInt()
                         sum += s.toDouble() * s
-                        if (kotlin.math.abs(s) > peak) peak = kotlin.math.abs(s)
+                        val a = abs(s)
+                        if (a > peak) peak = a
                     }
                     sumSq += sum
                     f.write(buf.toPcm16(n))
                     total += n
                 }
-                runCatching { writeWavHeader(f, total) }
+                runCatching {
+                    f.seek(0)
+                    f.write(Wav.header((total * 2).toInt(), RATE, 1))
+                }
                 val rms = if (total > 0) sqrt(sumSq / total) else 0.0
                 G5Log.i("MIC done samples=$total rms=${"%.1f".format(rms)} peak=$peak file=${out.absolutePath}")
             } catch (e: Exception) {
                 G5Log.i("MIC error ${e.javaClass.simpleName}: ${e.message}")
             } finally {
-                runCatching { if (rec?.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec?.stop() }
-                runCatching { rec?.release() }
                 runCatching { raf?.close() }
-                runCatching { am?.clearCommunicationDevice() }
-                runCatching { am?.mode = previousMode }
-                running.set(false)
+                releaseAudio(rec, am, previousMode)
             }
         }
     }
@@ -155,26 +162,14 @@ object G5AudioCapture {
             val am = ctx.getSystemService(AudioManager::class.java)
             var rec: AudioRecord? = null
             var wav: ByteArray? = null
-            var scoIn: AudioDeviceInfo? = null
             val previousMode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
             try {
                 val sco = scoDevice(am)
-                if (sco != null) {
-                    val ok = runCatching { am?.setCommunicationDevice(sco) == true }.getOrDefault(false)
-                    if (ok && am != null) runCatching { am.mode = AudioManager.MODE_IN_COMMUNICATION }
-                    // SCO リンクが張れるまで待つ。失敗（ok=false）や stop() なら待たずに内蔵マイクへ
-                    var waited = 0
-                    while (ok && running.get() && waited < SCO_WAIT_MS &&
-                        (am?.communicationDevice?.type ?: AudioDeviceInfo.TYPE_UNKNOWN) != AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                    ) {
-                        Thread.sleep(100)
-                        waited += 100
-                    }
-                    scoIn = am?.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                        ?.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-                    G5Log.i("MIC vad sco=${sco.productName} set=$ok waited=${waited}ms")
+                val scoIn = if (sco != null) {
+                    acquireScoInput(am, sco, "MIC vad")
                 } else {
                     G5Log.i("MIC vad no SCO device: fallback to phone mic")
+                    null
                 }
                 val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 if (minBuf <= 0) {
@@ -228,11 +223,7 @@ object G5AudioCapture {
             } catch (e: Exception) {
                 G5Log.i("MIC vad error ${e.javaClass.simpleName}: ${e.message}")
             } finally {
-                runCatching { if (rec?.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec?.stop() }
-                runCatching { rec?.release() }
-                runCatching { am?.clearCommunicationDevice() }
-                runCatching { am?.mode = previousMode }
-                running.set(false)
+                releaseAudio(rec, am, previousMode)
                 // 例外でも絶対に返す（返さないと AI 音声入力が永久ハングする）
                 runCatching { onResult(wav) }
             }
@@ -251,16 +242,6 @@ object G5AudioCapture {
             bytes[i * 2 + 1] = (v shr 8).toByte()
         }
         return bytes
-    }
-
-    private fun writeWavHeader(raf: RandomAccessFile, samples: Long) {
-        val data = samples * 2
-        val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray()).putInt((36 + data).toInt()).put("WAVE".toByteArray())
-        h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
-        h.put("data".toByteArray()).putInt(data.toInt())
-        raf.seek(0)
-        raf.write(h.array())
     }
 
     /** SCO リンクが張れるまでの待ち上限。 */

@@ -47,15 +47,12 @@ object AutoCaptureNotifier {
                         delay(UPDATE_INTERVAL_MS)
                     }
                 } else {
-                    val reason = state.stopReason
-                    val shouldNotifyStop =
-                        wasActive &&
-                            state.phase == AutoCapturePhase.STOPPED &&
-                            reason != null &&
-                            reason != AutoCaptureStopReason.USER
+                    val notifyReason = state.stopReason?.takeIf {
+                        wasActive && state.phase == AutoCapturePhase.STOPPED && it != AutoCaptureStopReason.USER
+                    }
                     wasActive = false
-                    if (shouldNotifyStop && reason != null) {
-                        notifyStopped(c, reason)
+                    if (notifyReason != null) {
+                        notifyStopped(c, notifyReason)
                     } else {
                         cancel(c)
                     }

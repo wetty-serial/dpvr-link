@@ -74,10 +74,11 @@ object MediaExport {
         var copied = 0
         for (f in files) {
             if (!f.isFile || f.name.startsWith(".")) continue
-            if (existing[f.name] == f.length()) continue
+            val prev = existing[f.name]
+            if (prev?.size == f.length()) continue
             // 同名でサイズ違い（途中で切れた前回の複製など）は消して作り直す
-            existing[f.name]?.let { _ ->
-                childUri(ctx, treeUri, rootId, f.name)?.let { runCatching { DocumentsContract.deleteDocument(cr, it) } }
+            if (prev != null) {
+                runCatching { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(treeUri, prev.id)) }
             }
             val doc = DocumentsContract.createDocument(cr, parent, mime(f.name), f.name)
             if (doc == null) { log("create failed ${f.name}"); continue }
@@ -89,26 +90,25 @@ object MediaExport {
         if (copied > 0) log("copied $copied")
     }
 
-    /** フォルダ直下の 名前 → サイズ。 */
-    private fun children(ctx: Context, treeUri: Uri, parentId: String): Map<String, Long> {
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-        val cols = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE)
-        val out = HashMap<String, Long>()
-        ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
-            while (c.moveToNext()) out[c.getString(0) ?: continue] = if (c.isNull(1)) -1L else c.getLong(1)
-        }
-        return out
-    }
+    private data class ChildInfo(val id: String, val size: Long)
 
-    private fun childUri(ctx: Context, treeUri: Uri, parentId: String, name: String): Uri? {
+    /** フォルダ直下の 名前 → (ドキュメント ID, サイズ)。 */
+    private fun children(ctx: Context, treeUri: Uri, parentId: String): Map<String, ChildInfo> {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-        val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+        )
+        val out = HashMap<String, ChildInfo>()
         ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                if (c.getString(1) == name) return DocumentsContract.buildDocumentUriUsingTree(treeUri, c.getString(0))
+                val id = c.getString(0) ?: continue
+                val name = c.getString(1) ?: continue
+                out[name] = ChildInfo(id, if (c.isNull(2)) -1L else c.getLong(2))
             }
         }
-        return null
+        return out
     }
 
     private fun mime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {

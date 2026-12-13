@@ -7,23 +7,6 @@ import org.junit.Test
 class InputSyncTest {
 
     @Test
-    fun tableMirrorsActionNames() {
-        val table = actionTable(
-            mapOf(
-                InputEvent.MEDIA_NEXT_SINGLE.id to GlassAction.TAKE_PHOTO,
-                InputEvent.WAKE_WORD.id to GlassAction.NONE,
-            ),
-        )
-        assertEquals(
-            mapOf(
-                InputEvent.MEDIA_NEXT_SINGLE.id to "TAKE_PHOTO",
-                InputEvent.WAKE_WORD.id to "NONE",
-            ),
-            table,
-        )
-    }
-
-    @Test
     fun defaultAppliesWhenSettingIsAbsent() {
         assertEquals(GlassAction.INVOKE_AI, effectiveAction(InputEvent.WAKE_WORD, emptyMap()))
     }
