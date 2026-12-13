@@ -22,7 +22,7 @@ internal object GallerySelection {
         return selected.filterTo(LinkedHashSet()) { it in visible }
     }
 
-    /** 共有 MIME を判定する（写真のみ image/*、動画のみ video/*、音声のみ audio/*、混在または空は */*）。 */
+    // 共有 MIME を判定する（写真のみ image、動画のみ video、音声のみ audio、混在または空は全種）。
     fun shareMimeType(kinds: Collection<GlassFile.Kind>): String {
         val distinct = kinds.toSet()
         if (distinct.size != 1) return "*/*"
