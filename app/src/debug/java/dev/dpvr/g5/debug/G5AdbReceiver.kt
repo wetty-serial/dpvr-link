@@ -1,5 +1,6 @@
 package dev.dpvr.g5.debug
 
+import kotlinx.coroutines.launch
 import dev.dpvr.g5.g5
 
 import io.github.wettyserial.g5.G5Log
@@ -97,6 +98,14 @@ class G5AdbReceiver : BroadcastReceiver() {
             "stab" -> dev.dpvr.g5.stream.LiveStabilizer.processAsync(c, java.io.File(i.getStringExtra("path").orEmpty()))
             // 録音 0x34 を 1 回送る（アプリからの停止の実機確認用）: --ei on 1|0
             "audiorec" -> g5.commands.audioRecord(i.getIntExtra("on", 1) == 1)
+            // MCP 連携の ON/OFF（debug のみ）: --ei on 1|0。トークンは files/mcp-token.txt（run-as でだけ読める）へ書く
+            "mcp" -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val repo = dev.dpvr.g5.core.SettingsRepository.get(c)
+                repo.setMcpEnabled(i.getIntExtra("on", 1) == 1)
+                kotlinx.coroutines.delay(500)
+                java.io.File(c.filesDir, "mcp-token.txt").writeText(repo.settings.value.mcpToken)
+                G5Log.i("ADB mcp enabled=${repo.settings.value.mcpEnabled}")
+            }
             "timesync" -> g5.commands.syncTime()
             // グラス録画 1 本の長さ: --ei sec 600
             "reclen" -> g5.commands.dangerous.recordLength(i.getIntExtra("sec", 60))
