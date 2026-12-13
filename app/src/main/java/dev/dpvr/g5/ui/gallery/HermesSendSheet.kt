@@ -74,7 +74,7 @@ fun HermesSendSheet(
     val settings by repository.settings.collectAsStateWithLifecycle()
 
     val partition = remember(selected) {
-        HermesBatchSend.partitionBySizeLimit(selected) { it.size }
+        HermesBatchSend.partitionBySizeLimit(selected, sizeOf = { it.size })
     }
     val totalBytes = remember(partition) {
         partition.sendable.sumOf { it.size.coerceAtLeast(0L) }
