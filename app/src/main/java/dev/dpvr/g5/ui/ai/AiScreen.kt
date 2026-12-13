@@ -1,5 +1,11 @@
 package dev.dpvr.g5.ui.ai
 
+import dev.dpvr.g5.ai.HermesProfile
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -127,6 +133,8 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
     val liveState by viewModel.live.collectAsStateWithLifecycle()
     val captions by viewModel.captions.collectAsStateWithLifecycle()
     val muted by viewModel.muted.collectAsStateWithLifecycle()
+    val profile by viewModel.profile.collectAsStateWithLifecycle()
+    var showProfiles by rememberSaveable { mutableStateOf(false) }
 
     val clipboard = LocalClipboardManager.current
     val snackbar = LocalSnackbarHostState.current
@@ -210,6 +218,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
             liveState = liveState,
             captions = captions,
             muted = muted,
+            profile = profile,
         ),
         draft = draft,
         actions = AiActions(
@@ -217,6 +226,7 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
             onHistory = { showHistory = true },
             onCopyId = { copyId(null) },
             onToggleMode = { viewModel.toggleAiMode() },
+            onPickProfile = { showProfiles = true },
             onOpenSettings = openAiSettings,
             onDraftChange = { draft = it },
             onSend = {
@@ -240,6 +250,18 @@ fun AiScreen(modifier: Modifier = Modifier, onOpenSettings: () -> Unit = {}) {
         ),
         modifier = modifier,
     )
+
+    if (showProfiles) {
+        ProfileDialog(
+            current = profile,
+            load = { viewModel.profiles() },
+            onPick = { name ->
+                showProfiles = false
+                if (name != profile) viewModel.setProfile(name)
+            },
+            onDismiss = { showProfiles = false },
+        )
+    }
 
     if (showHistory) {
         HistorySheet(
@@ -267,6 +289,8 @@ internal data class AiUiState(
     val liveState: LiveVoiceState = LiveVoiceState.Idle,
     val captions: List<LiveTranscriptFragment> = emptyList(),
     val muted: Boolean = false,
+    /** 会話相手のプロファイル名（空 = 既定）。 */
+    val profile: String = "",
     val extraPendingImages: List<ByteArray> = emptyList(),
 ) {
     /** 添付待ちの全画像。 */
@@ -279,6 +303,7 @@ internal data class AiUiState(
 
 /** AI 画面の操作。画面外（ViewModel）への副作用はここに集める。 */
 internal data class AiActions(
+    val onPickProfile: () -> Unit = {},
     val onNew: () -> Unit = {},
     val onHistory: () -> Unit = {},
     val onCopyId: () -> Unit = {},
@@ -306,6 +331,8 @@ internal fun AiScreenContent(
     Column(modifier.fillMaxSize().imePadding()) {
         SessionHeader(
             title = state.title,
+            profile = state.profile,
+            onPickProfile = actions.onPickProfile,
             aiMode = state.mode,
             // 未設定（接続先未設定）では新規・履歴・ID コピーは必ず失敗するので押させない（P2-07）。
             enabled = state.configured,
@@ -354,6 +381,8 @@ internal fun AiScreenContent(
 @Composable
 private fun SessionHeader(
     title: String,
+    profile: String,
+    onPickProfile: () -> Unit,
     aiMode: AiMode,
     enabled: Boolean,
     onNew: () -> Unit,
@@ -368,13 +397,34 @@ private fun SessionHeader(
             modifier = Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title.ifBlank { stringResource(R.string.ai_title_default) },
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            // 題名の下に会話相手（プロファイル）。押すと切替
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(enabled = enabled, onClick = onPickProfile),
+            ) {
+                Text(
+                    text = title.ifBlank { stringResource(R.string.ai_title_default) },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = profile.ifBlank { stringResource(R.string.ai_profile_default) },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = stringResource(R.string.ai_profile_pick),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             IconButton(onClick = onHistory, enabled = enabled) {
                 Icon(Icons.Outlined.History, contentDescription = stringResource(R.string.ai_action_history))
             }
@@ -853,3 +903,49 @@ private fun voiceStatusText(state: VoiceTurnState): String = when (state) {
     is VoiceTurnState.Thinking -> stringResource(R.string.ai_status_thinking)
     is VoiceTurnState.Speaking -> stringResource(R.string.ai_status_speaking)
 }
+
+/** 会話相手のプロファイルを選ぶダイアログ。開いたときに一覧を取り直す。 */
+@Composable
+private fun ProfileDialog(
+    current: String,
+    load: suspend () -> List<HermesProfile>?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val profiles by produceState<List<HermesProfile>?>(initialValue = null) { value = load() ?: emptyList() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ai_profile_pick)) },
+        text = {
+            val list = profiles
+            when {
+                list == null -> CircularProgressIndicator()
+                list.isEmpty() -> Text(stringResource(R.string.ai_profile_load_failed))
+                else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    list.forEach { p ->
+                        val selected = p.name == current || (current.isBlank() && p.isDefault)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable { onPick(if (p.isDefault) "" else p.name) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Spacer(Modifier.size(12.dp))
+                            Column {
+                                Text(p.displayName.ifBlank { p.name }, style = MaterialTheme.typography.bodyLarge)
+                                p.model?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ai_profile_close)) } },
+    )
+}
+

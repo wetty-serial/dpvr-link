@@ -9,13 +9,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.dpvr.g5.ai.AiRuntime
 import dev.dpvr.g5.ai.ChatSessionState
+import dev.dpvr.g5.ai.HermesProfile
 import dev.dpvr.g5.ai.HermesSession
 import dev.dpvr.g5.ai.LiveTranscriptFragment
 import dev.dpvr.g5.ai.LiveVoiceState
 import dev.dpvr.g5.ai.VoiceTurnState
 import dev.dpvr.g5.core.AiMode
 import dev.dpvr.g5.core.SettingsRepository
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +37,10 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
     val live: StateFlow<LiveVoiceState> = AiRuntime.live
     val captions: StateFlow<List<LiveTranscriptFragment>> = AiRuntime.captions
     val muted: StateFlow<Boolean> = AiRuntime.muted
+
+    /** 会話相手のプロファイル名（空 = Hermes の既定プロファイル）。 */
+    val profile: StateFlow<String> = repository.settings.map { it.hermesProfile }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repository.settings.value.hermesProfile)
 
     init {
         // 常駐サービスが未起動でも画面から使えるようにする（二重起動は無害）
@@ -57,6 +65,14 @@ class AiViewModel(private val app: Application) : AndroidViewModel(app) {
     fun toggleAiMode() {
         val next = if (aiMode.value == AiMode.LIVE) AiMode.CHAINED else AiMode.LIVE
         viewModelScope.launch { repository.setAiMode(next) }
+    }
+
+    /** プロファイル選択用。失敗は null。 */
+    suspend fun profiles(): List<HermesProfile>? = AiRuntime.profiles()
+
+    /** 会話相手を切り替える（保存すると AiRuntime が作り直され、新しい会話になる）。 */
+    fun setProfile(name: String) {
+        viewModelScope.launch { repository.setHermesProfile(name) }
     }
 
     /** 履歴シート用。失敗は null。 */

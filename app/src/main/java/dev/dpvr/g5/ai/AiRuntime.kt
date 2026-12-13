@@ -271,6 +271,9 @@ object AiRuntime {
     /** 履歴シート用。失敗は null。 */
     suspend fun history(): List<HermesSession>? = runtime?.store?.loadHistory()
 
+    /** 会話相手に選べるプロファイル一覧（`GET /api/profiles`）。未設定・失敗は null。 */
+    suspend fun profiles(): List<HermesProfile>? = runtime?.rest?.testConnection()?.valueOrNull()
+
     /**
      * ギャラリーの選択ファイルを新規セッションへ一括送信し、成功時は AI 画面の現在会話へ切り替える。
      */

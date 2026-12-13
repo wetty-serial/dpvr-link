@@ -540,6 +540,7 @@ class ConversationStore(
                 s.copy(messages = messages, streaming = false, error = if (failed) error ?: "turn failed" else null)
             }
         }
+        if (failed) io.github.wettyserial.g5.G5Log.i("AI turn failed: status=$status error=$error")
         if (failed) pending?.completeExceptionally(IllegalStateException(error ?: "turn failed"))
         else pending?.complete(text)
     }
@@ -581,6 +582,8 @@ class ConversationStore(
     }
 
     private fun setError(message: String) {
+        // 送信・受信の失敗を診断ログにも残す（画面のエラー表示だけだと原因が追えない）
+        io.github.wettyserial.g5.G5Log.i("AI error: $message")
         _state.update { it.copy(messages = it.messages.stopStreaming(), error = message, streaming = false) }
     }
 
