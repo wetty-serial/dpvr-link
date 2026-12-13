@@ -16,9 +16,9 @@ and optional AI voice assistant integration via a self-hosted [Hermes Agent](htt
 
 ## Why DPVR Link? (vs. the official app)
 
-[![DPVR Link vs official app (1 min video)](docs/media/dpvr-link-vs-official.jpg)](docs/media/dpvr-link-vs-official.mp4)
+![DPVR Link vs official app](docs/media/dpvr-link-vs-official.gif)
 
-▶ [Watch the 1-minute comparison video](docs/media/dpvr-link-vs-official.mp4) (Japanese with English subtitles)
+▶ [MP4 with music](docs/media/dpvr-link-vs-official.mp4) (Japanese with English subtitles)
 
 Compared with the official **DPAI Glasses** app (v1.2.1):
 
