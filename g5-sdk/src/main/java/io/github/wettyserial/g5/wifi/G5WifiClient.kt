@@ -852,12 +852,30 @@ object G5WifiClient {
     }
 
     /** グラス側の削除（cmd=4003）。 */
-    private fun deleteRemote(path: String): Boolean {
+    /**
+     * 取り込み済み（端末に同じサイズで保存済み）のファイルをグラスから消す（利用者決定 2026-12-13: 取り込んだら必ず削除）。
+     * グラスの保存領域が満杯になると録画・録音が作られないため。失敗しても転送は続ける。
+     */
+    private fun deleteImported(f: GlassFile) {
+        if (!autoDeleteAfterImport || !connected) return
+        if (!deleteRemote(f.path)) log("auto delete failed ${f.name}")
+    }
+
+    /** 取り込み後にグラスから消すか（SDK 利用側が切り替えられる。DPVR Link は常に true）。 */
+    @Volatile var autoDeleteAfterImport: Boolean = true
+
+    /** cmd=4003 を送り、応答 XML の Status が 0 なら成功。 */
+    private fun deleteRemoteChecked(path: String): Boolean {
         val url = base() + "?custom=1&cmd=4003&str=" + URLEncoder.encode(path, "UTF-8")
         val res = get(url) ?: return false
-        log("delete $path res=${res.take(60).replace('\n', ' ')}")
-        return true
+        val status = Regex("<Status>\\s*(-?\\d+)\\s*</Status>", RegexOption.IGNORE_CASE).find(res)?.groupValues?.get(1)?.toIntOrNull()
+        log("delete $path status=$status")
+        return status == 0
     }
+
+    /** グラスの本来のパス（A:\\DCIM\\…）で消し、だめなら URL 形式（/DCIM/…）で試す。 */
+    private fun deleteRemote(path: String): Boolean =
+        deleteRemoteChecked("A:" + path.replace('/', '\\')) || deleteRemoteChecked(path)
 
     private fun runSession(gen: Int) {
         if (!isCurrent(gen)) return
@@ -901,8 +919,8 @@ object G5WifiClient {
             if (!isCurrent(gen) || !connected) { aborted = true; break }
             val local = safeLocal(dir, f.name)
             if (local == null) { log("skip unsafe name ${f.name}"); continue }
-            if (f.size > 0 && local.length() == f.size) { ok++; continue }
-            if (download(f, dir, local, i + 1, files.size, gen)) ok++
+            if (f.size > 0 && local.length() == f.size) { ok++; deleteImported(f); continue }
+            if (download(f, dir, local, i + 1, files.size, gen)) { ok++; deleteImported(f) }
         }
         if (aborted || !isCurrent(gen)) return
         log("dl round=$round $ok/${files.size} dir=${dir.absolutePath}")
