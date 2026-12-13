@@ -7,6 +7,7 @@ import android.graphics.RenderEffect
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.TextureView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -65,7 +66,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -92,7 +92,6 @@ import dev.dpvr.g5.edit.VideoExportScheduler
 import dev.dpvr.g5.edit.VideoExportState
 import dev.dpvr.g5.edit.VideoExportStatus
 import dev.dpvr.g5.edit.VideoStabilize
-import dev.dpvr.g5.ui.LocalSnackbarHostState
 import dev.dpvr.g5.wifi.MediaLibrary
 import java.io.File
 import java.util.Locale
@@ -102,7 +101,6 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.dpvr.g5.ui.theme.Spacing
 
@@ -148,8 +146,6 @@ private const val TICK_MS = 100L
 @Composable
 fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbar = LocalSnackbarHostState.current
     // MediaLibrary.dir() は mkdirs するため Main スレッドで呼ばない（P2-13）。
     val file = remember(fileName) { File(File(context.filesDir, "media"), fileName) }
     val player = remember(fileName) { ExoPlayer.Builder(context).build() }
@@ -164,6 +160,8 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     var ready by remember(fileName) { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var discardDialog by remember { mutableStateOf(false) }
+    // 連打によるジョブ重複投入を防ぐ
+    var saving by remember { mutableStateOf(false) }
     val export by VideoExportStatus.state.collectAsStateWithLifecycle()
 
     val tool = VideoTool.entries[toolIndex.coerceIn(0, VideoTool.entries.lastIndex)]
@@ -282,9 +280,10 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     }
 
     val save: () -> Unit = {
-        if (changed) {
+        if (changed && !saving) {
+            saving = true
             VideoExportScheduler.enqueue(context, request.sanitized())
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.edit_video_queued)) }
+            Toast.makeText(context.applicationContext, R.string.edit_video_queued, Toast.LENGTH_SHORT).show()
             onExit()
         }
     }
@@ -306,7 +305,7 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = save, enabled = changed) {
+                    TextButton(onClick = save, enabled = changed && !saving) {
                         Text(stringResource(R.string.edit_save))
                     }
                 },

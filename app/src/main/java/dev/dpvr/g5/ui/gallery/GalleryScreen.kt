@@ -63,7 +63,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,6 +90,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import coil3.ImageLoader
@@ -195,9 +195,10 @@ fun GalleryScreen(
     }
     // 編集画面から戻ったときに一覧を取り直す（保存した *_edit_* を反映: 設計 §3.2）
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
-    DisposableEffect(Unit) {
+    // 前面（STARTED）の間だけポーリングする。裏に回ったら止める
+    LifecycleStartEffect(Unit) {
         g5.startPolling()
-        onDispose { g5.stopPolling() }
+        onStopOrDispose { g5.stopPolling() }
     }
 
     val filtered = remember(media, filter) { media.filter { filter.matches(it.kind) } }
@@ -307,7 +308,8 @@ fun GalleryScreen(
 
     deleteTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { deleteTarget = null },
+            onDismissRequest = { if (!deleting) deleteTarget = null },
+            properties = DialogProperties(dismissOnBackPress = !deleting, dismissOnClickOutside = !deleting),
             title = { Text(stringResource(R.string.delete)) },
             text = {
                 Column {
@@ -320,15 +322,20 @@ fun GalleryScreen(
                                 .heightIn(min = 48.dp)
                                 .toggleable(
                                     value = deleteOnGlasses,
+                                    enabled = !deleting,
                                     role = Role.Checkbox,
                                     onValueChange = { deleteOnGlasses = it },
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = deleteOnGlasses, onCheckedChange = null)
+                            Checkbox(checked = deleteOnGlasses, onCheckedChange = null, enabled = !deleting)
                             Spacer(Modifier.width(Spacing.sm))
                             Text(stringResource(R.string.glasses_side))
                         }
+                    }
+                    if (deleting) {
+                        Spacer(Modifier.height(Spacing.md))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
             },
@@ -339,21 +346,29 @@ fun GalleryScreen(
                         deleting = true
                         val glasses = deleteOnGlasses
                         scope.launch {
-                            // 端末側の削除は IO。結果を見てから完了を出す
-                            val ok = withContext(Dispatchers.IO) { target.file.delete() }
-                            if (glasses) G5WifiClient.deleteOnGlasses(context, MediaLibrary.remotePath(target.file.name))
-                            deleting = false
+                            // 端末側の削除は IO。失敗したらグラス削除は行わず失敗を出す
+                            val ok = try {
+                                withContext(Dispatchers.IO) { target.file.delete() }
+                            } finally {
+                                deleting = false
+                            }
+                            if (ok && glasses) {
+                                G5WifiClient.deleteOnGlasses(context, MediaLibrary.remotePath(target.file.name))
+                            }
                             deleteTarget = null
                             preview = null
                             refresh++
                             notify(if (ok) R.string.delete_done else R.string.failed)
                         }
                     },
+                    enabled = !deleting,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { deleteTarget = null }, enabled = !deleting) {
+                    Text(stringResource(R.string.cancel))
+                }
             },
         )
     }

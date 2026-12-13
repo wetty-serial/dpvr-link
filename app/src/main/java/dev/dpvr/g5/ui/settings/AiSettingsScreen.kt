@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -111,16 +112,16 @@ fun AiSettingsScreen(modifier: Modifier = Modifier) {
     val savedMessage = stringResource(R.string.settings_saved)
     val urlMissing = stringResource(R.string.settings_ai_url_missing)
 
-    var url by remember(settings.hermesBaseUrl) { mutableStateOf(settings.hermesBaseUrl) }
-    var token by remember(settings.hermesToken) { mutableStateOf(settings.hermesToken) }
+    var url by rememberSaveable(settings.hermesBaseUrl) { mutableStateOf(settings.hermesBaseUrl) }
+    var token by rememberSaveable(settings.hermesToken) { mutableStateOf(settings.hermesToken) }
     var tokenVisible by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf(emptyList<HermesProfile>()) }
     var profileMenu by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<TestOutcome?>(null) }
-    var geminiApiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
+    var geminiApiKey by rememberSaveable(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var geminiApiKeyVisible by remember { mutableStateOf(false) }
-    var geminiImageModel by remember(settings.geminiImageModel) { mutableStateOf(settings.geminiImageModel) }
+    var geminiImageModel by rememberSaveable(settings.geminiImageModel) { mutableStateOf(settings.geminiImageModel) }
     // §3 U11-③: 未保存の変更があるかを出して保存ボタンの格を変える。
     val dirty = url.trim() != settings.hermesBaseUrl || token.trim() != settings.hermesToken
     val geminiDirty = geminiApiKey.trim() != settings.geminiApiKey ||

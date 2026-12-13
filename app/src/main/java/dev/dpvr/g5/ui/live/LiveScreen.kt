@@ -165,6 +165,7 @@ internal data class LiveUiState(
     val rotation: Int = 270,
     val profiles: List<StreamProfile> = emptyList(),
     val selected: StreamProfile? = null,
+    val selectedIndex: Int = if (selected != null) profiles.indexOf(selected).coerceAtLeast(0) else 0,
 )
 
 @Composable
@@ -202,7 +203,8 @@ private fun LiveContent(connection: ConnectionState, caps: Capabilities, modifie
     val profiles = settings.streamProfiles
     // 同名の配信先が 2 件あっても選べるよう、名前ではなく位置で選ぶ
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
-    val selected: StreamProfile? = profiles.getOrNull(selectedIndex) ?: profiles.firstOrNull()
+    val effectiveSelectedIndex = if (selectedIndex in profiles.indices) selectedIndex else 0
+    val selected: StreamProfile? = profiles.getOrNull(effectiveSelectedIndex)
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     // 暗所補正は保存値が単一の真実（全画面とも共有）。切替は即座にプレビューへ反映する。
     val toggleLowLight: (Boolean) -> Unit = { on -> scope.launch { repository.setLiveLowLight(on) } }
@@ -222,6 +224,7 @@ private fun LiveContent(connection: ConnectionState, caps: Capabilities, modifie
             rotation = rotation,
             profiles = profiles,
             selected = selected,
+            selectedIndex = effectiveSelectedIndex,
         ),
         fullscreen = fullscreen,
         onFullscreen = { fullscreen = true },
@@ -351,6 +354,7 @@ internal fun LiveScreenContent(
                         stream = state.stream,
                         profiles = state.profiles,
                         selected = state.selected,
+                        selectedIndex = state.selectedIndex,
                         streaming = streaming,
                         onSelect = onSelectProfile,
                         onStart = onStartStream,
@@ -398,6 +402,7 @@ internal fun LiveScreenContent(
                     stream = state.stream,
                     profiles = state.profiles,
                     selected = state.selected,
+                    selectedIndex = state.selectedIndex,
                     streaming = streaming,
                     onSelect = onSelectProfile,
                     onStart = onStartStream,
@@ -649,6 +654,7 @@ private fun StreamCard(
     stream: LiveStreamer.State,
     profiles: List<StreamProfile>,
     selected: StreamProfile?,
+    selectedIndex: Int,
     streaming: Boolean,
     onSelect: (Int) -> Unit,
     onStart: () -> Unit,
@@ -682,7 +688,7 @@ private fun StreamCard(
                     ) {
                         profiles.forEachIndexed { index, profile ->
                             FilterChip(
-                                selected = profile == selected,
+                                selected = index == selectedIndex,
                                 onClick = { onSelect(index) },
                                 enabled = !streaming,
                                 label = { Text(profile.name) },

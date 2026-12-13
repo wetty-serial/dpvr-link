@@ -7,6 +7,10 @@ import android.media.MediaPlayer
 import dev.dpvr.g5.ai.VoiceAudio
 import dev.dpvr.g5.ai.VoicePlayer
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * TTS 音声の再生。SCO を解放して MODE_NORMAL に戻してから A2DP で鳴らす（設計 §7.4-4）。
@@ -17,8 +21,10 @@ import java.io.File
  */
 class MediaAudioPlayer(private val context: Context) : VoicePlayer {
     private val lock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var player: MediaPlayer? = null
     private var file: File? = null
+    private var playToken = 0L
 
     @Volatile private var playing = false
 
@@ -27,54 +33,84 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
     override fun play(audio: VoiceAudio, onDone: () -> Unit) {
         stop()
         releaseCommunicationDevice()
-        val target = File(context.cacheDir, "tts-${System.currentTimeMillis()}.${extension(audio.mimeType)}")
-        var created: MediaPlayer? = null
-        try {
-            target.writeBytes(audio.bytes)
-            val mp = MediaPlayer()
-            created = mp
-            // prepare 中に stop() されたら負けたと分かるよう、先に現在の再生として登録しておく
-            synchronized(lock) {
-                player = mp
-                file = target
-            }
-            playing = true
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            mp.setDataSource(target.absolutePath)
-            mp.setOnCompletionListener {
-                if (player === mp) {
-                    playing = false
-                    stop()
+        val token = synchronized(lock) { ++playToken }
+        playing = true
+        // ファイル書き出しは IO へ逃がし、prepareAsync でメインスレッドを塞がない
+        scope.launch {
+            val target = File(context.cacheDir, "tts-${System.currentTimeMillis()}-$token.${extension(audio.mimeType)}")
+            var created: MediaPlayer? = null
+            try {
+                target.writeBytes(audio.bytes)
+                if (synchronized(lock) { playToken != token }) {
+                    runCatching { target.delete() }
+                    return@launch
                 }
-                onDone()
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                if (player === mp) {
-                    playing = false
-                    stop()
+                val mp = MediaPlayer()
+                created = mp
+                // 準備中に stop() されたら負けたと分かるよう、先に現在の再生として登録しておく
+                val accepted = synchronized(lock) {
+                    if (playToken != token) {
+                        false
+                    } else {
+                        player = mp
+                        file = target
+                        true
+                    }
                 }
-                onDone()
-                true
-            }
-            mp.prepare()
-            // prepare 中に stop() されたら鳴らさない（stop() が player を null にしている）
-            if (synchronized(lock) { player !== mp }) {
-                runCatching { mp.release() }
+                if (!accepted) {
+                    runCatching { mp.release() }
+                    runCatching { target.delete() }
+                    return@launch
+                }
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                mp.setDataSource(target.absolutePath)
+                mp.setOnPreparedListener { readyMp ->
+                    // 準備中に stop() されたら鳴らさずに解放する
+                    if (synchronized(lock) { player !== readyMp || playToken != token }) {
+                        runCatching { readyMp.release() }
+                        runCatching { target.delete() }
+                        return@setOnPreparedListener
+                    }
+                    try {
+                        readyMp.start()
+                    } catch (_: Exception) {
+                        if (synchronized(lock) { player === readyMp }) {
+                            playing = false
+                            stop()
+                        }
+                        onDone()
+                    }
+                }
+                mp.setOnCompletionListener {
+                    if (synchronized(lock) { player === mp }) {
+                        playing = false
+                        stop()
+                    }
+                    onDone()
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    if (synchronized(lock) { player === mp }) {
+                        playing = false
+                        stop()
+                    }
+                    onDone()
+                    true
+                }
+                mp.prepareAsync()
+            } catch (_: Exception) {
+                runCatching { created?.release() }
                 runCatching { target.delete() }
-                return
+                if (synchronized(lock) { playToken == token }) {
+                    playing = false
+                    stop()
+                    onDone()
+                }
             }
-            mp.start()
-        } catch (e: Exception) {
-            runCatching { created?.release() }
-            runCatching { target.delete() }
-            playing = false
-            stop()
-            onDone()
         }
     }
 
@@ -82,6 +118,7 @@ class MediaAudioPlayer(private val context: Context) : VoicePlayer {
         val mp: MediaPlayer?
         val f: File?
         synchronized(lock) {
+            playToken++
             mp = player
             f = file
             player = null

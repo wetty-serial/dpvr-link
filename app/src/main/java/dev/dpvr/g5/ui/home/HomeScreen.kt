@@ -337,10 +337,12 @@ fun HomeScreen(onShowAll: () -> Unit, modifier: Modifier = Modifier) {
                 scope.launch { settingsRepo.setAutoCaptureMinBatteryPercent(percent) }
             },
             onStart = { mode, params, newRecordSec ->
-                if (newRecordSec != null) {
-                    g5.commands.dangerous.recordLength(newRecordSec)
+                // 開始可否チェックを通ってから録画長（0x02）を送る
+                val started = AutoCaptureController.start(mode, params) {
+                    if (newRecordSec != null) {
+                        g5.commands.dangerous.recordLength(newRecordSec)
+                    }
                 }
-                val started = AutoCaptureController.start(mode, params)
                 lastAutoCaptureMode = mode
                 showAutoCapture = false
                 if (started) {

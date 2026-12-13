@@ -168,7 +168,11 @@ class AutoCaptureEngine(
      * 自動撮影を開始する。実行中の他モードがある・ライブ中・未接続・能力不足・
      * 電池が停止水準（設定しきい値未満、または 1% 以下）なら拒否して false。
      */
-    fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
+    fun start(
+        mode: AutoCaptureMode,
+        params: AutoCaptureParams = AutoCaptureParams(),
+        onAccepted: () -> Unit = {},
+    ): Boolean {
         synchronized(lock) {
             if (_state.value.isActive) {
                 log("start refused: already active mode=${_state.value.mode} requested=$mode")
@@ -231,6 +235,7 @@ class AutoCaptureEngine(
                 stopReason = null,
                 lastError = null,
             )
+            onAccepted()
             log("start mode=$mode interval=${sanitized.intervalSec}s clip=${sanitized.clipSec}s total=${sanitized.totalSec}s")
             sessionJob = scope.launch {
                 runSession(token, mode, sanitized, startedAt)
@@ -734,7 +739,11 @@ object AutoCaptureController {
         }
     }
 
-    fun start(mode: AutoCaptureMode, params: AutoCaptureParams = AutoCaptureParams()): Boolean {
+    fun start(
+        mode: AutoCaptureMode,
+        params: AutoCaptureParams = AutoCaptureParams(),
+        onAccepted: () -> Unit = {},
+    ): Boolean {
         val eng = engine ?: run {
             G5Log.i("AUTOCAP start refused: controller not started")
             return false
@@ -744,7 +753,7 @@ object AutoCaptureController {
             detach(attachedScope ?: return false)
             return false
         }
-        val ok = eng.start(mode, params)
+        val ok = eng.start(mode, params, onAccepted)
         _state.value = eng.state.value
         return ok
     }

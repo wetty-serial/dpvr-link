@@ -62,9 +62,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -436,7 +438,7 @@ private fun MessageBubble(message: ChatMessage) {
                     Text(text = message.text, style = MaterialTheme.typography.bodyMedium)
                 }
                 message.image?.let { bytes ->
-                    val bitmap = rememberDecodedBitmap(bytes)
+                    val bitmap = rememberDecodedBitmap(bytes, 120.dp)
                     if (bitmap != null) {
                         Spacer(Modifier.height(Spacing.sm))
                         Image(
@@ -453,17 +455,30 @@ private fun MessageBubble(message: ChatMessage) {
 }
 
 /**
- * 添付 JPEG を UI スレッドでデコードしない（§3 U10-⑦）。[Dispatchers.Default] で復号し、
- * 完了までは null を返す。
+ * 添付 JPEG を UI スレッドでデコードしない（§3 U10-⑦）。[Dispatchers.Default] で
+ * 表示サイズ程度へ inSampleSize 縮小して復号し、結果をキャッシュする。
  */
 @Composable
-private fun rememberDecodedBitmap(bytes: ByteArray): ImageBitmap? {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = bytes) {
+private fun rememberDecodedBitmap(bytes: ByteArray, maxEdge: Dp): ImageBitmap? {
+    val maxEdgePx = with(LocalDensity.current) { maxEdge.roundToPx().coerceAtLeast(1) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = bytes, key2 = maxEdgePx) {
         value = withContext(Dispatchers.Default) {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            decodeSampledBitmap(bytes, maxEdgePx)
         }
     }
     return bitmap
+}
+
+private fun decodeSampledBitmap(bytes: ByteArray, maxEdgePx: Int): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    if (maxDim > 0) {
+        while (maxDim / (sample * 2) >= maxEdgePx) sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
 }
 
 @Composable
@@ -482,7 +497,7 @@ private fun Composer(
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
             pendingImage?.let { bytes ->
-                val bitmap = rememberDecodedBitmap(bytes)
+                val bitmap = rememberDecodedBitmap(bytes, 56.dp)
                 if (bitmap != null) {
                     Row(Modifier.padding(bottom = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                         Image(
@@ -593,7 +608,7 @@ private fun LivePane(
         }
         LiveCaptions(captions, Modifier.weight(1.2f))
         pendingImage?.let { bytes ->
-            val bitmap = rememberDecodedBitmap(bytes)
+            val bitmap = rememberDecodedBitmap(bytes, 48.dp)
             if (bitmap != null) {
                 Row(Modifier.fillMaxWidth().padding(vertical = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Image(

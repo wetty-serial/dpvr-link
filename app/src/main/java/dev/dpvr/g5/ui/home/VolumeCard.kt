@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,10 @@ internal fun VolumeCard(
 ) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         val shown = media.coerceIn(0, GLASS_VOLUME_MAX)
+        // ドラッグ中はローカル値で追い、指を離したときだけ 1 回送る（BLE とデータ保存の連射を避ける）
+        var dragValue by remember { mutableStateOf<Int?>(null) }
+        // 切断・消音でドラッグ値が残らないようリセットする
+        LaunchedEffect(connected, muted) { dragValue = null }
         Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -64,13 +69,11 @@ internal fun VolumeCard(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (muted) stringResource(R.string.volume_muted_value) else shown.toString(),
+                    text = if (muted) stringResource(R.string.volume_muted_value) else (dragValue ?: shown).toString(),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // ドラッグ中はローカル値で追い、指を離したときだけ 1 回送る（BLE とデータ保存の連射を避ける）
-            var dragValue by remember { mutableStateOf<Int?>(null) }
             Slider(
                 value = (dragValue ?: shown).toFloat(),
                 onValueChange = { dragValue = it.roundToInt() },

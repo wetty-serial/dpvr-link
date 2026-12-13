@@ -10,6 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import dev.dpvr.g5.R
 import dev.dpvr.g5.core.CaptureController
@@ -33,7 +36,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 画面回転で撮影が再実行されることはない。
  */
 class MainActivity : ComponentActivity() {
-    private var shortcut: String? = null
+    // onNewIntent の更新を Compose へ伝えるため State にする
+    private var shortcut by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,8 +50,11 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             DpvrLinkTheme {
-                // AI ショートカットは AppScaffold が AI タブから始める
-                AppScaffold(pendingAction = shortcut)
+                // AI ショートカットは AppScaffold が AI タブへ遷移して消費する
+                AppScaffold(
+                    pendingAction = shortcut,
+                    onConsumePendingAction = { shortcut = null },
+                )
             }
         }
         startServiceIfConfigured()

@@ -120,7 +120,11 @@ private enum class Tab(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppScaffold(initialRoute: String? = null, pendingAction: String? = null) {
+fun AppScaffold(
+    initialRoute: String? = null,
+    pendingAction: String? = null,
+    onConsumePendingAction: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val backStackEntry by nav.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
@@ -137,8 +141,11 @@ fun AppScaffold(initialRoute: String? = null, pendingAction: String? = null) {
     val isSettings = SettingsRoutes.isSettings(route)
     // 編集画面は専用 Scaffold（TopAppBar・NavigationBar）を持つため共通バーを隠す（設計 §3.1）
     val isEdit = EditRoutes.isEdit(route)
-    val startRoute = initialRoute?.takeIf { it.isNotBlank() }
-        ?: if (pendingAction == AppShortcut.AI) Tab.Ai.route else Tab.Home.route
+    // 消費後に startDestination が変わって NavHost が再構築されないよう初回値を固定する
+    val startRoute = remember {
+        initialRoute?.takeIf { it.isNotBlank() }
+            ?: if (pendingAction == AppShortcut.AI) Tab.Ai.route else Tab.Home.route
+    }
     val title = if (isSettings) {
         stringResource(SettingsRoutes.title(route))
     } else {
@@ -149,6 +156,14 @@ fun AppScaffold(initialRoute: String? = null, pendingAction: String? = null) {
     LaunchedEffect(route) {
         scrollBehavior.state.heightOffset = 0f
         scrollBehavior.state.contentOffset = 0f
+    }
+    // 起動中に AI ショートカットが届いた場合も AI タブへ移して消費する
+    LaunchedEffect(pendingAction) {
+        val action = pendingAction ?: return@LaunchedEffect
+        onConsumePendingAction()
+        if (action == AppShortcut.AI && nav.currentDestination?.route != Tab.Ai.route) {
+            nav.navigateTab(Tab.Ai)
+        }
     }
     // 能力確定でタブが減ったとき、今いるタブが消えていたらホームへ戻す（脱出不能にしない）
     LaunchedEffect(tabs, route) {

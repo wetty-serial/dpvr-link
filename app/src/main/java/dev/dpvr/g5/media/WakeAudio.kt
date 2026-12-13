@@ -58,8 +58,8 @@ object WakeAudio {
                 AiRuntime.wakeStarted()
             }
             CMD_VOICE_DATA -> {
-                val d = synchronized(lock) { decoder } ?: return
-                d.feed(data)
+                // detach() の discard() と競合しないよう feed も lock 内で実行する
+                synchronized(lock) { decoder?.feed(data) }
             }
             CMD_SPEECH_END -> {
                 val wav = synchronized(lock) {

@@ -3,6 +3,7 @@ package dev.dpvr.g5.ui.edit
 import android.graphics.Bitmap
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RectF
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -191,8 +192,19 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
         scope.launch { snackbar.showSnackbar(context.getString(message)) }
     }
 
-    val requestExit: () -> Unit = { if (changed) discardDialog = true else onExit() }
-    BackHandler(enabled = !discardDialog) { requestExit() }
+    LaunchedEffect(exporting) {
+        if (exporting) comparing = false
+    }
+
+    val requestExit: () -> Unit = {
+        if (!exporting) {
+            if (changed) discardDialog = true else onExit()
+        }
+    }
+    // 書出中は戻るを無効化して中断を防ぐ
+    BackHandler(enabled = exporting || !discardDialog) {
+        if (!exporting) requestExit()
+    }
 
     val save: () -> Unit = {
         if (!exporting) {
@@ -200,13 +212,16 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
             scope.launch {
                 val result = PhotoExporter.export(context, file, params)
                 exporting = false
+                // onExit で画面スコープが破棄されても通知が残るよう Toast で出す
                 when (result) {
                     is PhotoExportResult.Success -> {
-                        notify(R.string.save_done)
+                        Toast.makeText(context.applicationContext, R.string.save_done, Toast.LENGTH_SHORT).show()
                         onExit()
                     }
-                    PhotoExportResult.DecodeFailed -> notify(R.string.edit_corrupt_file)
-                    is PhotoExportResult.Failed -> notify(R.string.edit_save_failed)
+                    PhotoExportResult.DecodeFailed ->
+                        Toast.makeText(context.applicationContext, R.string.edit_corrupt_file, Toast.LENGTH_SHORT).show()
+                    is PhotoExportResult.Failed ->
+                        Toast.makeText(context.applicationContext, R.string.edit_save_failed, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -263,7 +278,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
             TopAppBar(
                 title = { Text(stringResource(R.string.edit)) },
                 navigationIcon = {
-                    IconButton(onClick = requestExit) {
+                    IconButton(onClick = requestExit, enabled = !exporting) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.common_back),
@@ -276,7 +291,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                             params = history.undo()
                             canUndo = history.canUndo
                         },
-                        enabled = canUndo,
+                        enabled = canUndo && !exporting,
                     ) {
                         Icon(
                             Icons.AutoMirrored.Outlined.Undo,
@@ -286,6 +301,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                     HoldIcon(
                         icon = Icons.Outlined.Compare,
                         label = stringResource(R.string.edit_compare),
+                        enabled = !exporting,
                         onHoldChange = { comparing = it },
                     )
                     TextButton(onClick = save, enabled = !exporting && preview != null) {
@@ -300,6 +316,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                     NavigationBarItem(
                         selected = tool == entry,
                         onClick = { toolIndex = entry.ordinal },
+                        enabled = !exporting,
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(stringResource(entry.label)) },
                     )
@@ -801,21 +818,31 @@ private fun CropPanel(
 
 /** 押している間だけ有効なアイコンボタン（`比較`）。 */
 @Composable
-private fun HoldIcon(icon: ImageVector, label: String, onHoldChange: (Boolean) -> Unit) {
+private fun HoldIcon(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    onHoldChange: (Boolean) -> Unit,
+) {
     IconButton(
         onClick = {},
-        modifier = Modifier.pointerInput(label) {
-            detectTapGestures(
-                onPress = {
-                    onHoldChange(true)
-                    // キャンセル時も必ず解除する（比較表示の固着防止）
-                    try {
-                        tryAwaitRelease()
-                    } finally {
-                        onHoldChange(false)
-                    }
-                },
-            )
+        enabled = enabled,
+        modifier = if (enabled) {
+            Modifier.pointerInput(label) {
+                detectTapGestures(
+                    onPress = {
+                        onHoldChange(true)
+                        // キャンセル時も必ず解除する（比較表示の固着防止）
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            onHoldChange(false)
+                        }
+                    },
+                )
+            }
+        } else {
+            Modifier
         },
     ) {
         Icon(icon, contentDescription = label)
