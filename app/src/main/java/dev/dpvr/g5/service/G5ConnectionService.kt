@@ -180,6 +180,7 @@ class G5ConnectionService : Service() {
         }
         // 自動同期（充電開始・未装着継続）と、保存先フォルダへの未複製分の複製
         dev.dpvr.g5.wifi.AutoSync.start(this, scope)
+        dev.dpvr.g5.wifi.ClipMerger.observe(this, scope)
         // 自動撮影スケジューラ（間隔写真・間隔動画・無限録画）と常駐通知
         dev.dpvr.g5.core.AutoCaptureController.start(this, scope)
         dev.dpvr.g5.core.AutoCaptureNotifier.start(this, scope)

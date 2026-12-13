@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.edit.AutoStraighten
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -25,6 +26,8 @@ object MediaExport {
         io.execute {
             runCatching { MediaLocationTagger.tagIfNeeded(c, file) }
                 .onFailure { log("location tag ERR ${it.javaClass.simpleName}: ${it.message}") }
+            runCatching { AutoStraighten.process(c, file) }
+                .onFailure { log("straighten ERR ${it.javaClass.simpleName}: ${it.message}") }
             runCatching { copyAll(c, listOf(file)) }
                 .onFailure { log("ERR ${it.javaClass.simpleName}: ${it.message}") }
         }
