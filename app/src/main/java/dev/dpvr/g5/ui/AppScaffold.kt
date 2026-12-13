@@ -97,6 +97,7 @@ import dev.dpvr.g5.ui.settings.DetailSettingsScreen
 import dev.dpvr.g5.ui.settings.DeviceSettingsScreen
 import dev.dpvr.g5.ui.settings.InfoSettingsScreen
 import dev.dpvr.g5.ui.settings.InputTestScreen
+import dev.dpvr.g5.ui.settings.DiagnosticLogScreen
 import dev.dpvr.g5.ui.settings.McpSettingsScreen
 import dev.dpvr.g5.ui.settings.SettingsRoutes
 import dev.dpvr.g5.ui.settings.SettingsScreen
@@ -383,6 +384,7 @@ fun AppScaffold(
                             composable(SettingsRoutes.AI) { AiSettingsScreen() }
                             composable(SettingsRoutes.INFO) { InfoSettingsScreen() }
                             composable(SettingsRoutes.MCP) { McpSettingsScreen() }
+                            composable(SettingsRoutes.DIAGNOSTIC) { DiagnosticLogScreen() }
                             composable(EditRoutes.PHOTO) { entry ->
                                 PhotoEditScreen(
                                     fileName = entry.fileNameArg(),
