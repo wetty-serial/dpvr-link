@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okhttp3.MediaType.Companion.toMediaType
 
 /**
  * `/api/ws` JSON-RPC 2.0 client (design §7.3).
@@ -111,7 +111,7 @@ class HermesWsClient(
         } catch (e: HermesException) {
             dropSocket(webSocket)
             HermesResult.Err(e.error)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             // 待機中のキャンセルでも WebSocket と socket フィールドを残さない（P1-02）。
             dropSocket(webSocket)
             throw e
@@ -136,22 +136,12 @@ class HermesWsClient(
         val request = try {
             Request.Builder()
                 .url(url)
-                .post(EMPTY_JSON.toRequestBody(JSON_MEDIA_TYPE))
-                .apply {
-                    when (config.authMode) {
-                        HermesAuthMode.SESSION_TOKEN -> header("X-Hermes-Session-Token", config.token)
-                        HermesAuthMode.BEARER -> header("Authorization", "Bearer ${config.token}")
-                    }
-                }
+                .post(EMPTY_JSON.toRequestBody(HERMES_JSON_MEDIA_TYPE))
+                .authorizeHermes(config)
                 .build()
         } catch (e: IllegalArgumentException) {
             // 非 ASCII・改行入りトークンで OkHttp が投げる（P0-02）。
-            return HermesResult.Err(
-                HermesError(
-                    HermesErrorKind.PROTOCOL,
-                    "トークン/認証ヘッダに使えない文字が含まれています（全角・改行など）",
-                ),
-            )
+            return HermesResult.Err(invalidHermesHeaderError())
         }
         return try {
             // P0-01: 本文の読込まで IO ディスパッチャで完結させる。
@@ -189,7 +179,7 @@ class HermesWsClient(
                     }
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
             HermesResult.Err(HermesError(HermesErrorKind.NETWORK, e.message ?: "network error"))
@@ -240,7 +230,7 @@ class HermesWsClient(
         storedId: String,
         profile: String? = config.takeProfile(),
     ): HermesResult<HermesSessionSnapshot> {
-        if (storedId.isBlank()) return emptyArgument("stored session id")
+        if (storedId.isBlank()) return emptyHermesArgument("stored session id")
         return decodeRpc(call("session.resume", buildJsonObject {
             profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", storedId)
@@ -255,9 +245,9 @@ class HermesWsClient(
         name: String,
         profile: String? = config.takeProfile(),
     ): HermesResult<HermesAttachedFile> {
-        if (runtimeId.isBlank()) return emptyArgument("runtime session id")
-        if (path.isBlank()) return emptyArgument("file path")
-        if (name.isBlank()) return emptyArgument("file name")
+        if (runtimeId.isBlank()) return emptyHermesArgument("runtime session id")
+        if (path.isBlank()) return emptyHermesArgument("file path")
+        if (name.isBlank()) return emptyHermesArgument("file name")
         return decodeRpc(call("file.attach", buildJsonObject {
             profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", runtimeId)
@@ -272,8 +262,8 @@ class HermesWsClient(
         jpeg: ByteArray,
         filename: String = "glass.jpg",
     ): HermesResult<HermesAttachedImage> {
-        if (runtimeId.isBlank()) return emptyArgument("runtime session id")
-        if (jpeg.isEmpty()) return emptyArgument("image payload")
+        if (runtimeId.isBlank()) return emptyHermesArgument("runtime session id")
+        if (jpeg.isEmpty()) return emptyHermesArgument("image payload")
         return decodeRpc(call("image.attach_bytes", buildJsonObject {
             config.takeProfile()?.let { put("profile", it) }
             put("session_id", runtimeId)
@@ -293,8 +283,8 @@ class HermesWsClient(
         voiceContext: String? = null,
         profile: String? = config.takeProfile(),
     ): HermesResult<HermesPromptReceipt> {
-        if (runtimeId.isBlank()) return emptyArgument("runtime session id")
-        if (text.isBlank()) return emptyArgument("prompt text")
+        if (runtimeId.isBlank()) return emptyHermesArgument("runtime session id")
+        if (text.isBlank()) return emptyHermesArgument("prompt text")
         return decodeRpc(call("prompt.submit", buildJsonObject {
             profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", runtimeId)
@@ -449,9 +439,6 @@ class HermesWsClient(
     private fun closedResult(): HermesResult<Nothing> =
         HermesResult.Err(HermesError(HermesErrorKind.CLOSED, "WebSocket client is closed"))
 
-    private fun emptyArgument(what: String): HermesResult<Nothing> =
-        HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "$what is empty"))
-
     companion object {
         const val DEFAULT_PING_INTERVAL_MS: Long = 15_000
         const val DEFAULT_SILENCE_TIMEOUT_MS: Long = 45_000
@@ -459,6 +446,5 @@ class HermesWsClient(
         private const val CONNECT_TIMEOUT_MS: Long = 15_000
         private const val NORMAL_CLOSURE = 1000
         private const val EMPTY_JSON = "{}"
-        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

@@ -79,9 +79,8 @@ object McpNetwork {
                     it.name.startsWith("tun", ignoreCase = true)
             }?.address ?: tailscale.first().address
         }
-        val wifi = usable.firstOrNull { it.name.startsWith("wlan", ignoreCase = true) }
-        if (wifi != null) return wifi.address
-        return usable.first().address
+        return usable.firstOrNull { it.name.startsWith("wlan", ignoreCase = true) }?.address
+            ?: usable.first().address
     }
 
     private fun enumerateIpv4(): List<InterfaceIpv4> {

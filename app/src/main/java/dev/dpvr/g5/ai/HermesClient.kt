@@ -48,33 +48,12 @@ class HermesClient(
             ),
         ).decodeWith { hermesJson.decodeFromString<HermesSessionList>(it) }
 
-    suspend fun getSession(sessionId: String): HermesResult<HermesSession> {
-        if (sessionId.isBlank()) return emptyArgument("session id")
-        return get("api/sessions", sessionId, query = query())
-            .decodeWith { hermesJson.decodeFromString<HermesSession>(it) }
-    }
-
-    suspend fun getMessages(sessionId: String, limit: Int = 100, offset: Int = 0): HermesResult<HermesMessageList> {
-        if (sessionId.isBlank()) return emptyArgument("session id")
-        return get(
-            "api/sessions",
-            sessionId,
-            "messages",
-            query = query(
-                "limit" to limit.toString(),
-                "offset" to offset.toString(),
-                "order" to "latest",
-                "inline_images" to "false",
-            ),
-        ).decodeWith { hermesJson.decodeFromString<HermesMessageList>(it) }
-    }
-
     /**
      * `POST /api/audio/transcribe` with the clip as a `data:audio/wav;base64,…` URL (25 MB server cap).
      * An empty transcript is a normal 200 (silence), not an error.
      */
     suspend fun transcribe(wavBytes: ByteArray): HermesResult<HermesTranscription> {
-        if (wavBytes.isEmpty()) return emptyArgument("WAV payload")
+        if (wavBytes.isEmpty()) return emptyHermesArgument("WAV payload")
         // 25 MB の Base64 化は呼び出し元（Main）でやらない。
         val body = withContext(Dispatchers.Default) {
             val dataUrl = "data:audio/wav;base64," + Base64.getEncoder().encodeToString(wavBytes)
@@ -85,7 +64,7 @@ class HermesClient(
 
     /** `POST /api/audio/speak`; the reply's `data:audio/…;base64,…` URL is decoded to bytes. */
     suspend fun speak(text: String): HermesResult<HermesAudio> {
-        if (text.isBlank()) return emptyArgument("TTS text")
+        if (text.isBlank()) return emptyHermesArgument("TTS text")
         val posted = post("api/audio/speak", hermesJson.encodeToString(HermesSpeakRequest(text)))
         if (posted is HermesResult.Err) return posted
         // Base64 デコードも呼び出し元（Main）でやらない。
@@ -110,7 +89,7 @@ class HermesClient(
         sdpOffer: String,
         history: List<HermesLiveHistoryTurn> = emptyList(),
     ): HermesResult<HermesVoiceLiveSession> {
-        if (sdpOffer.isBlank()) return emptyArgument("SDP offer")
+        if (sdpOffer.isBlank()) return emptyHermesArgument("SDP offer")
         val body = hermesJson.encodeToString(
             HermesVoiceLiveSessionRequest(sdp = sdpOffer, history = history.ifEmpty { null }),
         )
@@ -129,7 +108,7 @@ class HermesClient(
         overwrite: Boolean = true,
         profile: String? = config.takeProfile(),
     ): HermesResult<HermesUploadedFile> {
-        if (remotePath.isBlank()) return emptyArgument("remote path")
+        if (remotePath.isBlank()) return emptyHermesArgument("remote path")
         if (!file.isFile) {
             return HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "file not found: ${file.name}"))
         }
@@ -152,7 +131,7 @@ class HermesClient(
     ): HermesResult<String> = execute("GET", path.toList(), query, body = null)
 
     private suspend fun post(path: String, json: String): HermesResult<String> =
-        execute("POST", listOf(path), query(), json.toRequestBody(JSON_MEDIA_TYPE))
+        execute("POST", listOf(path), query(), json.toRequestBody(HERMES_JSON_MEDIA_TYPE))
 
     private suspend fun execute(
         method: String,
@@ -166,10 +145,10 @@ class HermesClient(
             return HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "Invalid Hermes base URL: ${config.baseUrl}"))
         }
         val request = try {
-            Request.Builder().url(url).method(method, body).authorize().build()
+            Request.Builder().url(url).method(method, body).authorizeHermes(config).build()
         } catch (e: IllegalArgumentException) {
             // header() は非 ASCII・制御文字で IllegalArgumentException を投げる（P0-02）。
-            return HermesResult.Err(invalidHeader())
+            return HermesResult.Err(invalidHermesHeaderError())
         }
         return try {
             // P0-01: execute() だけでなく本文の読込・クローズまで IO ディスパッチャで完結させる。
@@ -207,16 +186,6 @@ class HermesClient(
         }
     }
 
-    private fun invalidHeader(): HermesError = HermesError(
-        HermesErrorKind.PROTOCOL,
-        "トークン/認証ヘッダに使えない文字が含まれています（全角・改行など）",
-    )
-
-    private fun Request.Builder.authorize(): Request.Builder = when (config.authMode) {
-        HermesAuthMode.SESSION_TOKEN -> header("X-Hermes-Session-Token", config.token)
-        HermesAuthMode.BEARER -> header("Authorization", "Bearer ${config.token}")
-    }
-
     private fun query(vararg pairs: Pair<String, String?>): Map<String, String?> =
         queryWithProfile(config.takeProfile(), *pairs)
 
@@ -235,14 +204,25 @@ class HermesClient(
         return detail?.takeIf { it.isNotBlank() } ?: "HTTP $status"
     }
 
-    private fun emptyArgument(what: String): HermesResult<Nothing> =
-        HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "$what is empty"))
-
     private companion object {
-        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
     }
 }
+
+internal val HERMES_JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+internal fun Request.Builder.authorizeHermes(config: HermesConfig): Request.Builder = when (config.authMode) {
+    HermesAuthMode.SESSION_TOKEN -> header("X-Hermes-Session-Token", config.token)
+    HermesAuthMode.BEARER -> header("Authorization", "Bearer ${config.token}")
+}
+
+internal fun invalidHermesHeaderError(): HermesError = HermesError(
+    HermesErrorKind.PROTOCOL,
+    "トークン/認証ヘッダに使えない文字が含まれています（全角・改行など）",
+)
+
+internal fun emptyHermesArgument(what: String): HermesResult<Nothing> =
+    HermesResult.Err(HermesError(HermesErrorKind.PROTOCOL, "$what is empty"))
 
 /** `data:<mime>;base64,<payload>` → mime + bytes; throws [IllegalArgumentException] when malformed. */
 internal fun decodeDataUrl(dataUrl: String): Pair<String, ByteArray> {

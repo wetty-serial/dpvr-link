@@ -35,7 +35,27 @@ interface ChatBackend {
 
     fun clearError()
 
-    fun cancelTurn()
-
     fun close()
 }
+
+/** 音声入力の 1 ターンを会話の相手（[ChatBackend]）へ送る。 */
+class BackendVoiceChat(private val backend: ChatBackend) : VoiceChat {
+    override suspend fun submit(text: String, onDelta: (String) -> Unit): String =
+        backend.submitVoice(text, onDelta)
+            ?: throw IllegalStateException(backend.state.value.error ?: "turn failed")
+}
+
+internal fun ChatSessionState.appendPendingImages(images: List<ByteArray>): ChatSessionState {
+    val merged = allPendingImages + images
+    return copy(pendingImage = merged.firstOrNull(), extraPendingImages = merged.drop(1))
+}
+
+internal fun ChatSessionState.removePendingImage(index: Int): ChatSessionState {
+    val current = allPendingImages
+    if (index !in current.indices) return this
+    val remaining = current.filterIndexed { i, _ -> i != index }
+    return copy(pendingImage = remaining.firstOrNull(), extraPendingImages = remaining.drop(1))
+}
+
+internal fun ChatSessionState.clearPendingImages(): ChatSessionState =
+    copy(pendingImage = null, extraPendingImages = emptyList())

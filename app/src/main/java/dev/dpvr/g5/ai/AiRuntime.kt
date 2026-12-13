@@ -10,6 +10,7 @@ import dev.dpvr.g5.media.MediaAudioPlayer
 import dev.dpvr.g5.media.ScoVoiceCapture
 import dev.dpvr.g5.service.G5ConnectionService
 import dev.dpvr.g5.wifi.LocalMedia
+import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -136,13 +137,13 @@ object AiRuntime {
     private fun rebuild(settings: Settings) {
         disposeRuntime()
         val context = appContext ?: return
-        val player = MediaAudioPlayer(context)
         val built: Runtime = when (settings.effectiveAiProvider) {
             AiProvider.HERMES -> {
                 if (settings.hermesBaseUrl.isBlank()) {
                     _configured.value = false
                     return
                 }
+                val player = MediaAudioPlayer(context)
                 val config = HermesConfig(
                     baseUrl = settings.hermesBaseUrl,
                     token = settings.hermesToken,
@@ -156,7 +157,7 @@ object AiRuntime {
                     scope = scope,
                     capture = ScoVoiceCapture(context),
                     transcriber = HermesTranscriber(rest),
-                    chat = HermesVoiceChat(store),
+                    chat = BackendVoiceChat(store),
                     synthesizer = HermesSynthesizer(rest),
                     player = player,
                 )
@@ -167,6 +168,7 @@ object AiRuntime {
                     _configured.value = false
                     return
                 }
+                val player = MediaAudioPlayer(context)
                 val client = OpenAiClient(
                     OpenAiConfig(
                         baseUrl = settings.openAiBaseUrl,
@@ -175,7 +177,7 @@ object AiRuntime {
                         sttModel = settings.openAiSttModel,
                     ),
                 )
-                val store = OpenAiChatStore(client, java.io.File(context.filesDir, "ai-chats"), scope) { captureGlassJpeg() }
+                val store = OpenAiChatStore(client, File(context.filesDir, "ai-chats"), scope) { captureGlassJpeg() }
                 // 音声認識は API の文字起こし → 失敗したら端末の音声認識。読み上げは端末の TTS
                 val synthesizer = AndroidSynthesizer(context)
                 val voice = VoiceTurn(
@@ -197,7 +199,6 @@ object AiRuntime {
             queuedLocalImages = emptyList()
         }
         _configured.value = true
-        VoiceTurnHost.bind(voice)
         chatJob = scope.launch { store.state.collect { _chat.value = it } }
         voiceJob = scope.launch {
             voice.state.collect { state ->
@@ -209,7 +210,6 @@ object AiRuntime {
 
     private fun disposeRuntime() {
         stopLive()
-        VoiceTurnHost.bind(null)
         chatJob?.cancel()
         chatJob = null
         voiceJob?.cancel()
@@ -232,7 +232,7 @@ object AiRuntime {
     fun invoke() {
         scope.launch {
             when (_aiMode.value) {
-                AiMode.CHAINED -> VoiceTurnHost.invoke()
+                AiMode.CHAINED -> runtime?.voice?.invoke()
                 AiMode.LIVE -> liveToggle()
             }
         }
@@ -242,7 +242,7 @@ object AiRuntime {
     fun wakeStarted() {
         scope.launch {
             when (_aiMode.value) {
-                AiMode.CHAINED -> VoiceTurnHost.wakeStarted()
+                AiMode.CHAINED -> runtime?.voice?.onWakeStarted()
                 AiMode.LIVE -> liveToggle()
             }
         }
@@ -251,7 +251,7 @@ object AiRuntime {
     /** 0x99 終了。ライブモードは WebRTC が音声を持つので何もしない。 */
     fun wakeAudio(wav: ByteArray) {
         scope.launch {
-            if (_aiMode.value == AiMode.CHAINED) VoiceTurnHost.wakeAudio(wav)
+            if (_aiMode.value == AiMode.CHAINED) runtime?.voice?.onWakeAudio(wav)
         }
     }
 
@@ -259,7 +259,7 @@ object AiRuntime {
     fun wakeDiscarded() {
         scope.launch {
             when (_aiMode.value) {
-                AiMode.CHAINED -> VoiceTurnHost.wakeDiscarded()
+                AiMode.CHAINED -> runtime?.voice?.cancel()
                 AiMode.LIVE -> liveStop()
             }
         }
@@ -268,7 +268,7 @@ object AiRuntime {
     /** 0x51 読み上げ中止。ライブモードはベンダー側発話なので対象外。 */
     fun stopPlayback() {
         scope.launch {
-            if (_aiMode.value == AiMode.CHAINED) VoiceTurnHost.stopPlayback()
+            if (_aiMode.value == AiMode.CHAINED) runtime?.voice?.stopPlayback()
         }
     }
 
@@ -320,7 +320,7 @@ object AiRuntime {
     suspend fun history(): List<HermesSession>? = runtime?.store?.loadHistory()
 
     /** 会話相手に選べるプロファイル一覧（`GET /api/profiles`）。未設定・失敗は null。 */
-    suspend fun profiles(): List<HermesProfile>? = runtime?.hermes?.rest?.testConnection()?.valueOrNull()
+    suspend fun profiles(): List<HermesProfile>? = runtime?.hermes?.rest?.listProfiles()?.valueOrNull()
 
     /**
      * ギャラリーの選択ファイルを新規セッションへ一括送信し、成功時は AI 画面の現在会話へ切り替える。
@@ -337,11 +337,11 @@ object AiRuntime {
         val normalizedProfile = profile?.takeIf { it.isNotBlank() }
         val title = instruction.trim().take(40)
         val current = runtime?.hermes
-        val sameEndpoint = current != null &&
+        if (current != null &&
             current.config.baseUrl == config.baseUrl &&
             current.config.token == config.token &&
             current.config.authMode == config.authMode
-        if (sameEndpoint && current != null) {
+        ) {
             return HermesBatchSend.sendFilesToNewSession(
                 rest = current.rest,
                 ws = current.ws,

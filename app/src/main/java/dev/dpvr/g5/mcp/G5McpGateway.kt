@@ -37,6 +37,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
+import java.util.EnumMap
 
 /**
  * 実機向け [McpGateway] 実装。
@@ -47,19 +48,21 @@ class G5McpGateway(
     context: Context,
     private val serviceScope: CoroutineScope,
 ) : McpGateway {
+    private enum class RecordKind(val label: String, val logName: String) {
+        VIDEO("録画", "video"),
+        AUDIO("録音", "audio"),
+    }
+
     private val appContext = context.applicationContext
     private val json = Json { prettyPrint = false }
     private val timerLock = Any()
-    private var videoStopJob: Job? = null
-    private var audioStopJob: Job? = null
+    private val stopJobs = EnumMap<RecordKind, Job>(RecordKind::class.java)
 
     /** 自動停止タイマーをすべて取り消す（サービス停止・MCP 停止時）。 */
     fun cancelTimers() {
         synchronized(timerLock) {
-            videoStopJob?.cancel()
-            videoStopJob = null
-            audioStopJob?.cancel()
-            audioStopJob = null
+            stopJobs.values.forEach { it.cancel() }
+            stopJobs.clear()
         }
     }
 
@@ -74,13 +77,8 @@ class G5McpGateway(
         val body = buildJsonObject {
             put("connection", conn.name.lowercase())
             put("connected", conn == ConnectionState.READY)
-            if (bat != null) {
-                put("battery_percent", bat.percent)
-                put("charging", bat.charging)
-            } else {
-                put("battery_percent", null as Int?)
-                put("charging", null as Boolean?)
-            }
+            put("battery_percent", bat?.percent)
+            put("charging", bat?.charging)
             put("recording_video", cap.video)
             put("recording_audio", cap.audio)
             put("wifi_transfer_active", wifiBusy)
@@ -120,66 +118,63 @@ class G5McpGateway(
         return McpToolResult.ok("撮影コマンドを送信しました（グラス本体に保存されます）")
     }
 
-    override suspend fun startVideo(seconds: Int?): McpToolResult {
+    override suspend fun startVideo(seconds: Int?): McpToolResult = startRecording(RecordKind.VIDEO, seconds)
+
+    override suspend fun stopVideo(): McpToolResult = stopRecording(RecordKind.VIDEO)
+
+    override suspend fun startAudio(seconds: Int?): McpToolResult = startRecording(RecordKind.AUDIO, seconds)
+
+    override suspend fun stopAudio(): McpToolResult = stopRecording(RecordKind.AUDIO)
+
+    private fun startRecording(kind: RecordKind, seconds: Int?): McpToolResult {
         checkReadyAndIdle()?.let { return it }
-        if (!g5.capabilities.value.hasVideo) {
-            return McpToolResult.error("このグラスは録画非対応です")
+        val supported = when (kind) {
+            RecordKind.VIDEO -> g5.capabilities.value.hasVideo
+            RecordKind.AUDIO -> g5.capabilities.value.hasAudioRecord
+        }
+        if (!supported) {
+            return McpToolResult.error("このグラスは${kind.label}非対応です")
         }
         if (AutoCaptureController.state.value.isActive) {
-            return McpToolResult.error("自動撮影の実行中は手動録画を開始できません")
+            return McpToolResult.error("自動撮影の実行中は手動${kind.label}を開始できません")
         }
-        if (g5.capture.value.video) {
-            return McpToolResult.error("すでに録画中です")
+        val active = when (kind) {
+            RecordKind.VIDEO -> g5.capture.value.video
+            RecordKind.AUDIO -> g5.capture.value.audio
         }
-        if (!CaptureController.setVideo(true)) {
-            return McpToolResult.error("録画開始コマンドを送信できませんでした")
+        if (active) {
+            return McpToolResult.error("すでに${kind.label}中です")
         }
-        scheduleVideoAutoStop(seconds)
-        val detail = if (seconds != null) "録画を開始しました（${seconds}秒後に自動停止）" else "録画を開始しました"
+        val sent = when (kind) {
+            RecordKind.VIDEO -> CaptureController.setVideo(true)
+            RecordKind.AUDIO -> CaptureController.setAudioRec(true)
+        }
+        if (!sent) {
+            return McpToolResult.error("${kind.label}開始コマンドを送信できませんでした")
+        }
+        scheduleAutoStop(kind, seconds)
+        val detail = if (seconds != null) "${kind.label}を開始しました（${seconds}秒後に自動停止）" else "${kind.label}を開始しました"
         return McpToolResult.ok(detail)
     }
 
-    override suspend fun stopVideo(): McpToolResult {
-        cancelVideoTimer()
+    private fun stopRecording(kind: RecordKind): McpToolResult {
+        cancelTimer(kind)
         checkReadyAndIdle()?.let { return it }
-        if (!g5.capabilities.value.hasVideo) {
-            return McpToolResult.error("このグラスは録画非対応です")
+        val supported = when (kind) {
+            RecordKind.VIDEO -> g5.capabilities.value.hasVideo
+            RecordKind.AUDIO -> g5.capabilities.value.hasAudioRecord
         }
-        if (!CaptureController.setVideo(false)) {
-            return McpToolResult.error("録画停止コマンドを送信できませんでした")
+        if (!supported) {
+            return McpToolResult.error("このグラスは${kind.label}非対応です")
         }
-        return McpToolResult.ok("録画を停止しました")
-    }
-
-    override suspend fun startAudio(seconds: Int?): McpToolResult {
-        checkReadyAndIdle()?.let { return it }
-        if (!g5.capabilities.value.hasAudioRecord) {
-            return McpToolResult.error("このグラスは録音非対応です")
+        val sent = when (kind) {
+            RecordKind.VIDEO -> CaptureController.setVideo(false)
+            RecordKind.AUDIO -> CaptureController.setAudioRec(false)
         }
-        if (AutoCaptureController.state.value.isActive) {
-            return McpToolResult.error("自動撮影の実行中は手動録音を開始できません")
+        if (!sent) {
+            return McpToolResult.error("${kind.label}停止コマンドを送信できませんでした")
         }
-        if (g5.capture.value.audio) {
-            return McpToolResult.error("すでに録音中です")
-        }
-        if (!CaptureController.setAudioRec(true)) {
-            return McpToolResult.error("録音開始コマンドを送信できませんでした")
-        }
-        scheduleAudioAutoStop(seconds)
-        val detail = if (seconds != null) "録音を開始しました（${seconds}秒後に自動停止）" else "録音を開始しました"
-        return McpToolResult.ok(detail)
-    }
-
-    override suspend fun stopAudio(): McpToolResult {
-        cancelAudioTimer()
-        checkReadyAndIdle()?.let { return it }
-        if (!g5.capabilities.value.hasAudioRecord) {
-            return McpToolResult.error("このグラスは録音非対応です")
-        }
-        if (!CaptureController.setAudioRec(false)) {
-            return McpToolResult.error("録音停止コマンドを送信できませんでした")
-        }
-        return McpToolResult.ok("録音を停止しました")
+        return McpToolResult.ok("${kind.label}を停止しました")
     }
 
     override suspend fun autoCaptureStart(
@@ -307,51 +302,31 @@ class G5McpGateway(
         }
     }
 
-    private fun scheduleVideoAutoStop(seconds: Int?) {
+    private fun scheduleAutoStop(kind: RecordKind, seconds: Int?) {
         synchronized(timerLock) {
-            videoStopJob?.cancel()
-            videoStopJob = if (seconds != null) {
-                serviceScope.launch {
+            stopJobs.remove(kind)?.cancel()
+            if (seconds != null) {
+                stopJobs[kind] = serviceScope.launch {
                     delay(seconds * 1_000L)
-                    if (g5.capture.value.video && g5.connection.value == ConnectionState.READY) {
-                        CaptureController.setVideo(false)
-                        G5Log.i("MCP auto-stop video after ${seconds}s")
+                    val active = when (kind) {
+                        RecordKind.VIDEO -> g5.capture.value.video
+                        RecordKind.AUDIO -> g5.capture.value.audio
+                    }
+                    if (active && g5.connection.value == ConnectionState.READY) {
+                        when (kind) {
+                            RecordKind.VIDEO -> CaptureController.setVideo(false)
+                            RecordKind.AUDIO -> CaptureController.setAudioRec(false)
+                        }
+                        G5Log.i("MCP auto-stop ${kind.logName} after ${seconds}s")
                     }
                 }
-            } else {
-                null
             }
         }
     }
 
-    private fun cancelVideoTimer() {
+    private fun cancelTimer(kind: RecordKind) {
         synchronized(timerLock) {
-            videoStopJob?.cancel()
-            videoStopJob = null
-        }
-    }
-
-    private fun scheduleAudioAutoStop(seconds: Int?) {
-        synchronized(timerLock) {
-            audioStopJob?.cancel()
-            audioStopJob = if (seconds != null) {
-                serviceScope.launch {
-                    delay(seconds * 1_000L)
-                    if (g5.capture.value.audio && g5.connection.value == ConnectionState.READY) {
-                        CaptureController.setAudioRec(false)
-                        G5Log.i("MCP auto-stop audio after ${seconds}s")
-                    }
-                }
-            } else {
-                null
-            }
-        }
-    }
-
-    private fun cancelAudioTimer() {
-        synchronized(timerLock) {
-            audioStopJob?.cancel()
-            audioStopJob = null
+            stopJobs.remove(kind)?.cancel()
         }
     }
 

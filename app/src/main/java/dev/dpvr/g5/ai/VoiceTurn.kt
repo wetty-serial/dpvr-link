@@ -1,5 +1,6 @@
 package dev.dpvr.g5.ai
 
+import io.github.wettyserial.g5.G5Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -75,24 +76,26 @@ class VoiceTurn(
 
     @Volatile private var wakeListening = false
 
+    private val isIdleOrError: Boolean
+        get() = _state.value is VoiceTurnState.Idle || _state.value is VoiceTurnState.Error
+
     /**
      * INVOKE_AI（操作割当・既定のウェイクワード割当）。待機中だけ 1 ターンを始める。
      * 動作中は何もしない（ウェイクワードの 0x97 と割当の INVOKE_AI が二重に来ても壊さない）。
      */
     fun invoke() {
-        if (_state.value !is VoiceTurnState.Idle && _state.value !is VoiceTurnState.Error) return
-        if (wakeListening) return
+        if (!isIdleOrError || wakeListening) return
         run { capture.capture() }
     }
 
     /** 音声入力ボタン。待機中なら開始、動作中なら停止（録音の手動停止・読み上げ停止・中止）。 */
     fun toggle() {
-        if (_state.value is VoiceTurnState.Idle || _state.value is VoiceTurnState.Error) invoke() else stop()
+        if (isIdleOrError) invoke() else stop()
     }
 
     /** 0x97: ウェイクワード音声の受信開始。WAV は [onWakeAudio] で届く。 */
     fun onWakeStarted() {
-        if (_state.value !is VoiceTurnState.Idle && _state.value !is VoiceTurnState.Error) return
+        if (!isIdleOrError) return
         wakeListening = true
         _state.value = VoiceTurnState.Listening
         // グラス切断等で 0x99 が来ないとマイクが開きっぱなしになるため、待ちを打ち切る（P1-04）。
@@ -156,7 +159,7 @@ class VoiceTurn(
                 }
                 _state.value = VoiceTurnState.Transcribing
                 val transcript = transcriber.transcribe(wav).trim()
-                io.github.wettyserial.g5.G5Log.i("VOICE transcript chars=${transcript.length}")
+                G5Log.i("VOICE transcript chars=${transcript.length}")
                 if (transcript.isEmpty()) {
                     _state.value = VoiceTurnState.Idle
                     return@launch
@@ -184,7 +187,7 @@ class VoiceTurn(
                 throw e
             } catch (e: Exception) {
                 player.stop()
-                io.github.wettyserial.g5.G5Log.i("VOICE error ${e.javaClass.simpleName}: ${e.message}")
+                G5Log.i("VOICE error ${e.javaClass.simpleName}: ${e.message}")
                 _state.value = VoiceTurnState.Error(e.message ?: "音声処理に失敗")
             }
         }

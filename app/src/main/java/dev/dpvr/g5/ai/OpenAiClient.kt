@@ -8,13 +8,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -25,7 +23,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /** 全リクエストの先頭に入れる役割指示。 */
 internal const val OPENAI_SYSTEM_PROMPT =
@@ -45,7 +45,7 @@ internal fun parseSseLine(line: String): SseEvent? {
     val frame = runCatching { hermesJson.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
     val delta = ((frame["choices"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("delta") as? JsonObject
         ?: return null
-    val text = (delta["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    val text = delta["content"].asString() ?: return null
     return SseEvent.Delta(text)
 }
 
@@ -97,105 +97,88 @@ private data class TranscriptionResponse(val text: String = "")
  */
 class OpenAiClient(
     private val config: OpenAiConfig,
-    private val http: OkHttpClient = defaultOpenAiHttpClient(),
+    private val http: OkHttpClient = sharedOpenAiHttpClient,
     private val chatOverride: (suspend (List<ChatMessage>, (String) -> Unit) -> Result<String>)? = null,
 ) {
     /** `POST /chat/completions`（stream=true）。戻り値は全文。 */
     suspend fun streamChat(messages: List<ChatMessage>, onDelta: (String) -> Unit): Result<String> {
         chatOverride?.let { return it(messages, onDelta) }
         if (config.model.isBlank()) return Result.failure(IllegalStateException("モデル未設定"))
-        return try {
-            withContext(Dispatchers.IO) {
-                val body = buildChatRequest(config, messages)
-                    .toRequestBody("application/json; charset=utf-8".toMediaType())
-                val request = Request.Builder()
-                    .url(config.endpointBase + "/chat/completions")
-                    .authorize()
-                    .post(body)
-                    .build()
-                val call = http.newCall(request)
-                // コルーチン取消で即座に通信を止める
-                val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-                try {
-                    call.execute().use { reply ->
-                        if (!reply.isSuccessful) {
-                            val detail = reply.body?.string().orEmpty()
-                            return@withContext Result.failure(IllegalStateException(httpError(reply.code, detail)))
-                        }
-                        val source = reply.body?.source()
-                            ?: return@withContext Result.failure(IllegalStateException("応答本文がありません"))
-                        val full = StringBuilder()
-                        while (true) {
-                            val line = source.readUtf8Line() ?: break
-                            coroutineContext.ensureActive()
-                            when (val event = parseSseLine(line)) {
-                                is SseEvent.Delta -> {
-                                    full.append(event.text)
-                                    onDelta(event.text)
-                                }
-                                SseEvent.Done -> break
-                                null -> Unit
-                            }
-                        }
-                        Result.success(full.toString())
+        val body = buildChatRequest(config, messages).toRequestBody(HERMES_JSON_MEDIA_TYPE)
+        return executePost("/chat/completions", body) { reply ->
+            if (!reply.isSuccessful) {
+                val detail = reply.body?.string().orEmpty()
+                return@executePost Result.failure(IllegalStateException(httpError(reply.code, detail)))
+            }
+            val source = reply.body?.source()
+                ?: return@executePost Result.failure(IllegalStateException("応答本文がありません"))
+            val full = StringBuilder()
+            while (true) {
+                val line = source.readUtf8Line() ?: break
+                coroutineContext.ensureActive()
+                when (val event = parseSseLine(line)) {
+                    is SseEvent.Delta -> {
+                        full.append(event.text)
+                        onDelta(event.text)
                     }
-                } finally {
-                    cancelHandle?.dispose()
+                    SseEvent.Done -> break
+                    null -> Unit
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            coroutineContext.ensureActive()
-            Result.failure(IllegalStateException(e.message ?: "通信に失敗"))
-        } catch (e: IllegalArgumentException) {
-            Result.failure(IllegalStateException("API URL が不正: ${e.message}"))
+            Result.success(full.toString())
         }
     }
 
     /** `POST /audio/transcriptions`（audio.wav・model=sttModel・language=ja）。 */
     suspend fun transcribe(wav: ByteArray): Result<String> {
         if (wav.isEmpty()) return Result.failure(IllegalArgumentException("音声が空です"))
-        return try {
-            withContext(Dispatchers.IO) {
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", "audio.wav", wav.toRequestBody("audio/wav".toMediaType()))
-                    .addFormDataPart("model", config.sttModel)
-                    .addFormDataPart("language", "ja")
-                    .build()
-                val request = Request.Builder()
-                    .url(config.endpointBase + "/audio/transcriptions")
-                    .authorize()
-                    .post(multipart)
-                    .build()
-                val call = http.newCall(request)
-                val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-                try {
-                    call.execute().use { reply ->
-                        val raw = reply.body?.string().orEmpty()
-                        if (!reply.isSuccessful) {
-                            return@withContext Result.failure(IllegalStateException(httpError(reply.code, raw)))
-                        }
-                        val text = runCatching {
-                            hermesJson.decodeFromString<TranscriptionResponse>(raw).text
-                        }.getOrElse {
-                            return@withContext Result.failure(IllegalStateException("文字起こし結果を読めません"))
-                        }
-                        Result.success(text)
-                    }
-                } finally {
-                    cancelHandle?.dispose()
-                }
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", "audio.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("model", config.sttModel)
+            .addFormDataPart("language", "ja")
+            .build()
+        return executePost("/audio/transcriptions", multipart) { reply ->
+            val raw = reply.body?.string().orEmpty()
+            if (!reply.isSuccessful) {
+                return@executePost Result.failure(IllegalStateException(httpError(reply.code, raw)))
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            coroutineContext.ensureActive()
-            Result.failure(IllegalStateException(e.message ?: "通信に失敗"))
-        } catch (e: IllegalArgumentException) {
-            Result.failure(IllegalStateException("API URL が不正: ${e.message}"))
+            val text = runCatching {
+                hermesJson.decodeFromString<TranscriptionResponse>(raw).text
+            }.getOrElse {
+                return@executePost Result.failure(IllegalStateException("文字起こし結果を読めません"))
+            }
+            Result.success(text)
         }
+    }
+
+    private suspend fun <T> executePost(
+        path: String,
+        body: RequestBody,
+        handle: suspend (Response) -> Result<T>,
+    ): Result<T> = try {
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(config.endpointBase + path)
+                .authorize()
+                .post(body)
+                .build()
+            val call = http.newCall(request)
+            // コルーチン取消で即座に通信を止める
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+            try {
+                call.execute().use { reply -> handle(reply) }
+            } finally {
+                cancelHandle?.dispose()
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        coroutineContext.ensureActive()
+        Result.failure(IllegalStateException(e.message ?: "通信に失敗"))
+    } catch (e: IllegalArgumentException) {
+        Result.failure(IllegalStateException("API URL が不正: ${e.message}"))
     }
 
     private fun Request.Builder.authorize(): Request.Builder =
@@ -205,15 +188,17 @@ class OpenAiClient(
     private fun httpError(code: Int, body: String): String {
         val detail = runCatching {
             val obj = hermesJson.parseToJsonElement(body) as JsonObject
-            ((obj["error"] as? JsonObject)?.get("message") as? JsonPrimitive)?.content
+            (obj["error"] as? JsonObject)?.get("message").asString()
         }.getOrNull()
         return "HTTP $code: " + (detail?.takeIf { it.isNotBlank() } ?: body.take(300))
     }
 }
 
-/** 読み取り待ちを長くとる OkHttpClient（ストリーム用）。 */
-internal fun defaultOpenAiHttpClient(): OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(120, TimeUnit.SECONDS)
-    .writeTimeout(60, TimeUnit.SECONDS)
-    .build()
+/** 読み取り待ちを長くとる OkHttpClient（ストリーム用・プロセス共有）。 */
+private val sharedOpenAiHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+}

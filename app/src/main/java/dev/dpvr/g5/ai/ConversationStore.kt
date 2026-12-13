@@ -1,5 +1,6 @@
 package dev.dpvr.g5.ai
 
+import io.github.wettyserial.g5.G5Log
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -226,15 +227,7 @@ class ConversationStore(
                 ),
             ),
         )
-        val pending = CompletableDeferred<String>()
-        synchronized(lock) {
-            turn?.cancel()
-            turn = pending
-            turnText = StringBuilder()
-            assistantId = null
-            turnDelta = null
-            turnInterim = null
-        }
+        val pending = startTurnLocked()
         val submitted = ws.promptSubmit(snapshot.sessionId, body, profile = profile)
         if (submitted is HermesResult.Err) {
             failTurn(submitted.error.message)
@@ -244,15 +237,7 @@ class ConversationStore(
         scope.launch {
             try {
                 withTimeoutOrNull(TURN_TIMEOUT_MS) { pending.await() } ?: run {
-                    synchronized(lock) {
-                        if (turn === pending) {
-                            turn = null
-                            turnText = StringBuilder()
-                            assistantId = null
-                            turnDelta = null
-                            turnInterim = null
-                        }
-                    }
+                    clearTurnIfCurrent(pending)
                     setError("turn timeout")
                 }
             } catch (_: Exception) {
@@ -339,31 +324,17 @@ class ConversationStore(
     override fun attachLocalImages(images: List<ByteArray>) {
         val valid = images.filter { it.isNotEmpty() }
         if (valid.isEmpty()) return
-        _state.update { s ->
-            val merged = s.allPendingImages + valid
-            s.copy(
-                pendingImage = merged.firstOrNull(),
-                extraPendingImages = merged.drop(1),
-            )
-        }
+        _state.update { it.appendPendingImages(valid) }
     }
 
     /** 添付待ち画像の指定位置を 1 枚取り除く。 */
     override fun removePendingImageAt(index: Int) {
-        _state.update { s ->
-            val current = s.allPendingImages
-            if (index !in current.indices) return@update s
-            val remaining = current.filterIndexed { i, _ -> i != index }
-            s.copy(
-                pendingImage = remaining.firstOrNull(),
-                extraPendingImages = remaining.drop(1),
-            )
-        }
+        _state.update { it.removePendingImage(index) }
     }
 
     /** 添付待ち画像をすべて破棄する（AI 画面の添付取消）。 */
     override fun clearPendingImage() {
-        _state.update { it.copy(pendingImage = null, extraPendingImages = emptyList()) }
+        _state.update { it.clearPendingImages() }
     }
 
     /** `GET /api/sessions`（履歴シート用）。失敗は null。 */
@@ -380,16 +351,8 @@ class ConversationStore(
         _state.update { it.copy(error = null) }
     }
 
-    override fun cancelTurn() {
-        var pending: CompletableDeferred<String>? = null
-        synchronized(lock) {
-            pending = turn
-            turn = null
-            turnText = StringBuilder()
-            assistantId = null
-            turnDelta = null
-            turnInterim = null
-        }
+    private fun cancelTurn() {
+        val pending = synchronized(lock) { clearTurnLocked() }
         pending?.cancel()
         _state.update { it.copy(messages = it.messages.stopStreaming(), streaming = false) }
     }
@@ -426,15 +389,7 @@ class ConversationStore(
                 is HermesResult.Ok -> Unit
             }
         }
-        val pending = CompletableDeferred<String>()
-        synchronized(lock) {
-            turn?.cancel()
-            turn = pending
-            turnText = StringBuilder()
-            assistantId = null
-            turnDelta = onDelta
-            turnInterim = onInterim
-        }
+        val pending = startTurnLocked(onDelta = onDelta, onInterim = onInterim)
         when (val submitted = ws.promptSubmit(runtime, text, surface = surface, voiceContext = voiceContext)) {
             is HermesResult.Err -> {
                 failTurn(submitted.error.message)
@@ -444,15 +399,7 @@ class ConversationStore(
         }
         return try {
             withTimeoutOrNull(TURN_TIMEOUT_MS) { pending.await() } ?: run {
-                synchronized(lock) {
-                    if (turn === pending) {
-                        turn = null
-                        turnText = StringBuilder()
-                        assistantId = null
-                        turnDelta = null
-                        turnInterim = null
-                    }
-                }
+                clearTurnIfCurrent(pending)
                 setError("turn timeout")
                 null
             }
@@ -460,6 +407,38 @@ class ConversationStore(
             throw e
         } catch (e: Exception) {
             null
+        }
+    }
+
+    private fun startTurnLocked(
+        onDelta: ((String) -> Unit)? = null,
+        onInterim: ((String) -> Unit)? = null,
+    ): CompletableDeferred<String> {
+        val pending = CompletableDeferred<String>()
+        synchronized(lock) {
+            turn?.cancel()
+            turn = pending
+            turnText = StringBuilder()
+            assistantId = null
+            turnDelta = onDelta
+            turnInterim = onInterim
+        }
+        return pending
+    }
+
+    private fun clearTurnLocked(): CompletableDeferred<String>? {
+        val previous = turn
+        turn = null
+        turnText = StringBuilder()
+        assistantId = null
+        turnDelta = null
+        turnInterim = null
+        return previous
+    }
+
+    private fun clearTurnIfCurrent(pending: CompletableDeferred<String>) {
+        synchronized(lock) {
+            if (turn === pending) clearTurnLocked()
         }
     }
 
@@ -526,11 +505,7 @@ class ConversationStore(
             text = finalText.takeIf { it.isNotBlank() } ?: turnText.toString()
             failed = error != null || status == "error"
             val id = assistantId
-            turn = null
-            turnText = StringBuilder()
-            assistantId = null
-            turnDelta = null
-            turnInterim = null
+            clearTurnLocked()
             _state.update { s ->
                 val messages = when {
                     id != null -> s.messages.map { if (it.id == id) it.copy(text = text, streaming = false) else it }
@@ -540,21 +515,13 @@ class ConversationStore(
                 s.copy(messages = messages, streaming = false, error = if (failed) error ?: "turn failed" else null)
             }
         }
-        if (failed) io.github.wettyserial.g5.G5Log.i("AI turn failed: status=$status error=$error")
+        if (failed) G5Log.i("AI turn failed: status=$status error=$error")
         if (failed) pending?.completeExceptionally(IllegalStateException(error ?: "turn failed"))
         else pending?.complete(text)
     }
 
     private fun failTurn(message: String) {
-        var pending: CompletableDeferred<String>? = null
-        synchronized(lock) {
-            pending = turn
-            turn = null
-            turnText = StringBuilder()
-            assistantId = null
-            turnDelta = null
-            turnInterim = null
-        }
+        val pending = synchronized(lock) { clearTurnLocked() }
         setError(message)
         pending?.completeExceptionally(IllegalStateException(message))
     }
@@ -576,6 +543,7 @@ class ConversationStore(
                 title = title,
                 messages = messages,
                 pendingImage = null,
+                extraPendingImages = emptyList(),
                 streaming = false,
             )
         }
@@ -583,7 +551,7 @@ class ConversationStore(
 
     private fun setError(message: String) {
         // 送信・受信の失敗を診断ログにも残す（画面のエラー表示だけだと原因が追えない）
-        io.github.wettyserial.g5.G5Log.i("AI error: $message")
+        G5Log.i("AI error: $message")
         _state.update { it.copy(messages = it.messages.stopStreaming(), error = message, streaming = false) }
     }
 
@@ -612,11 +580,4 @@ class HermesSynthesizer(private val rest: HermesClient) : VoiceSynthesizer {
         is HermesResult.Ok -> VoiceAudio(result.value.bytes, result.value.mimeType)
         is HermesResult.Err -> throw IllegalStateException(result.error.message)
     }
-}
-
-/** WS の 1 ターンを [VoiceChat] に合わせる。失敗は例外にして [VoiceTurnState.Error] へ渡す。 */
-class HermesVoiceChat(private val store: ConversationStore) : VoiceChat {
-    override suspend fun submit(text: String, onDelta: (String) -> Unit): String =
-        store.submitVoice(text, onDelta)
-            ?: throw IllegalStateException(store.state.value.error ?: "turn failed")
 }

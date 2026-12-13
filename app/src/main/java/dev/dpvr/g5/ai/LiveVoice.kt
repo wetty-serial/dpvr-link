@@ -11,6 +11,7 @@ import android.media.MediaRecorder
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -455,7 +456,7 @@ class LiveVoice(
     }
 
     private fun setObserver(
-        continuation: kotlinx.coroutines.CancellableContinuation<Unit>,
+        continuation: CancellableContinuation<Unit>,
         what: String,
     ) = object : SdpObserver {
         override fun onCreateSuccess(description: SessionDescription) = Unit

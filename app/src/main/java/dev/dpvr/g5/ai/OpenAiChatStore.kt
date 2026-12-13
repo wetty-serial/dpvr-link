@@ -198,23 +198,15 @@ class OpenAiChatStore(
     override fun attachLocalImages(images: List<ByteArray>) {
         val valid = images.filter { it.isNotEmpty() }
         if (valid.isEmpty()) return
-        _state.update { s ->
-            val merged = s.allPendingImages + valid
-            s.copy(pendingImage = merged.firstOrNull(), extraPendingImages = merged.drop(1))
-        }
+        _state.update { it.appendPendingImages(valid) }
     }
 
     override fun removePendingImageAt(index: Int) {
-        _state.update { s ->
-            val current = s.allPendingImages
-            if (index !in current.indices) return@update s
-            val remaining = current.filterIndexed { i, _ -> i != index }
-            s.copy(pendingImage = remaining.firstOrNull(), extraPendingImages = remaining.drop(1))
-        }
+        _state.update { it.removePendingImage(index) }
     }
 
     override fun clearPendingImage() {
-        _state.update { it.copy(pendingImage = null, extraPendingImages = emptyList()) }
+        _state.update { it.clearPendingImages() }
     }
 
     override suspend fun loadHistory(): List<HermesSession>? = withContext(Dispatchers.IO) {
@@ -237,7 +229,7 @@ class OpenAiChatStore(
         _state.update { it.copy(error = null) }
     }
 
-    override fun cancelTurn() {
+    private fun cancelTurn() {
         turnJob?.cancel()
         turnJob = null
     }

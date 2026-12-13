@@ -157,10 +157,3 @@ class AndroidSynthesizer(private val context: Context) : VoiceSynthesizer {
         ready = null
     }
 }
-
-/** 音声入力の 1 ターンを会話の相手（[ChatBackend]）へ送る。 */
-class BackendVoiceChat(private val backend: ChatBackend) : VoiceChat {
-    override suspend fun submit(text: String, onDelta: (String) -> Unit): String =
-        backend.submitVoice(text, onDelta)
-            ?: throw IllegalStateException(backend.state.value.error ?: "turn failed")
-}

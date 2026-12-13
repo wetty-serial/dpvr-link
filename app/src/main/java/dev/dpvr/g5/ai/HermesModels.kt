@@ -100,22 +100,6 @@ data class HermesMessage(
     val timestamp: Double? = null,
 )
 
-@Serializable
-data class HermesPagination(
-    val limit: Int = 0,
-    val offset: Int = 0,
-    val order: String? = null,
-    val returned: Int = 0,
-)
-
-@Serializable
-data class HermesMessageList(
-    @SerialName("session_id") val sessionId: String = "",
-    val profile: String? = null,
-    val messages: List<HermesMessage> = emptyList(),
-    val pagination: HermesPagination? = null,
-)
-
 // ── audio (chain mode) + GPT-Live ────────────────────────────────────────────────────────────
 
 @Serializable
@@ -354,28 +338,28 @@ internal fun parseHermesEvent(text: String): HermesEvent? {
     val params = frame.params ?: return null
     val type = params.type
     val sessionId = params.sessionId
-    val payload = params.payload as? JsonObject
+    val obj = (params.payload as? JsonObject) ?: JsonObject(emptyMap())
     return runCatching {
         when (type) {
             "message.delta" -> HermesEvent.Delta(
                 sessionId,
-                hermesJson.decodeFromJsonElement<MessageDeltaEvent>(payload ?: JsonObject(emptyMap())).text.orEmpty(),
+                hermesJson.decodeFromJsonElement<MessageDeltaEvent>(obj).text.orEmpty(),
             )
             "message.interim" -> HermesEvent.Interim(
                 sessionId,
-                hermesJson.decodeFromJsonElement<MessageInterimEvent>(payload ?: JsonObject(emptyMap())).text,
+                hermesJson.decodeFromJsonElement<MessageInterimEvent>(obj).text,
             )
             "message.complete" -> {
-                val complete = hermesJson.decodeFromJsonElement<MessageCompleteEvent>(payload ?: JsonObject(emptyMap()))
+                val complete = hermesJson.decodeFromJsonElement<MessageCompleteEvent>(obj)
                 HermesEvent.Complete(sessionId, complete.text.plainText(), complete.status, complete.error)
             }
             "error" -> HermesEvent.SessionError(
                 sessionId,
-                hermesJson.decodeFromJsonElement<ErrorEvent>(payload ?: JsonObject(emptyMap())).message,
+                hermesJson.decodeFromJsonElement<ErrorEvent>(obj).message,
             )
             "gateway.ready" -> HermesEvent.Ready(
                 sessionId,
-                hermesJson.decodeFromJsonElement<GatewayReadyEvent>(payload ?: JsonObject(emptyMap())).replayEpoch,
+                hermesJson.decodeFromJsonElement<GatewayReadyEvent>(obj).replayEpoch,
             )
             else -> HermesEvent.Other(sessionId, type, params.payload)
         }

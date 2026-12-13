@@ -3,6 +3,7 @@ package dev.dpvr.g5.mcp
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonArrayBuilder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -13,7 +14,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -50,7 +50,6 @@ class McpProtocolHandler(
         private const val ERR_INVALID_REQUEST = -32600
         private const val ERR_METHOD_NOT_FOUND = -32601
         private const val ERR_INVALID_PARAMS = -32602
-        private const val ERR_INTERNAL = -32603
 
         const val MIN_RECORD_SEC = 1
         const val MAX_RECORD_SEC = 3600
@@ -133,25 +132,19 @@ class McpProtocolHandler(
         return jsonResult(id, encodeToolResult(toolResult))
     }
 
-    private suspend fun dispatchTool(name: String, args: JsonObject): McpToolResult {
-        return when (name) {
+    private suspend fun dispatchTool(name: String, args: JsonObject): McpToolResult = when (name) {
         "glass_status" -> gateway.glassStatus()
         "take_photo" -> {
             val preview = args.booleanOrDefault("preview", true)
                 ?: return McpToolResult.error("preview は真偽値で指定してください")
             gateway.takePhoto(preview)
         }
-        "start_video" -> {
+        "start_video", "start_audio" -> {
             val seconds = args.optionalIntInRange("seconds", MIN_RECORD_SEC, MAX_RECORD_SEC)
                 ?: return McpToolResult.error("seconds は $MIN_RECORD_SEC〜$MAX_RECORD_SEC の整数で指定してください")
-            gateway.startVideo(seconds.value)
+            if (name == "start_video") gateway.startVideo(seconds.value) else gateway.startAudio(seconds.value)
         }
         "stop_video" -> gateway.stopVideo()
-        "start_audio" -> {
-            val seconds = args.optionalIntInRange("seconds", MIN_RECORD_SEC, MAX_RECORD_SEC)
-                ?: return McpToolResult.error("seconds は $MIN_RECORD_SEC〜$MAX_RECORD_SEC の整数で指定してください")
-            gateway.startAudio(seconds.value)
-        }
         "stop_audio" -> gateway.stopAudio()
         "autocapture_start" -> {
             val mode = args.stringOrNull("mode")
@@ -189,7 +182,6 @@ class McpProtocolHandler(
             gateway.getPhoto(fileName, maxEdge.value ?: DEFAULT_MAX_EDGE)
         }
         else -> throw UnknownToolException(name)
-    }
     }
 
     private fun encodeToolResult(result: McpToolResult): JsonObject = buildJsonObject {
@@ -236,17 +228,7 @@ class McpProtocolHandler(
         addTool(
             name = "start_video",
             description = "グラスの動画録画を開始します。seconds を指定すると指定秒後に自動停止します。",
-            schema = buildJsonObject {
-                put("type", "object")
-                putJsonObject("properties") {
-                    putJsonObject("seconds") {
-                        put("type", "integer")
-                        put("minimum", MIN_RECORD_SEC)
-                        put("maximum", MAX_RECORD_SEC)
-                        put("description", "自動停止までの秒数（1〜3600、省略時は手動停止）")
-                    }
-                }
-            },
+            schema = recordSecondsSchema(),
         )
         addTool(
             name = "stop_video",
@@ -256,17 +238,7 @@ class McpProtocolHandler(
         addTool(
             name = "start_audio",
             description = "グラスの録音を開始します。seconds を指定すると指定秒後に自動停止します。",
-            schema = buildJsonObject {
-                put("type", "object")
-                putJsonObject("properties") {
-                    putJsonObject("seconds") {
-                        put("type", "integer")
-                        put("minimum", MIN_RECORD_SEC)
-                        put("maximum", MAX_RECORD_SEC)
-                        put("description", "自動停止までの秒数（1〜3600、省略時は手動停止）")
-                    }
-                }
-            },
+            schema = recordSecondsSchema(),
         )
         addTool(
             name = "stop_audio",
@@ -282,11 +254,7 @@ class McpProtocolHandler(
                     putJsonObject("mode") {
                         put("type", "string")
                         putJsonArray("enum") {
-                            add("photo_interval")
-                            add("video_interval")
-                            add("continuous_video")
-                            add("infinite_video")
-                            add("infinite_audio")
+                            VALID_AUTOCAP_MODES.forEach { add(it) }
                         }
                         put("description", "自動撮影モード")
                     }
@@ -363,12 +331,24 @@ class McpProtocolHandler(
         )
     }
 
+    private fun recordSecondsSchema(): JsonObject = buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") {
+            putJsonObject("seconds") {
+                put("type", "integer")
+                put("minimum", MIN_RECORD_SEC)
+                put("maximum", MAX_RECORD_SEC)
+                put("description", "自動停止までの秒数（1〜3600、省略時は手動停止）")
+            }
+        }
+    }
+
     private fun emptyObjectSchema(): JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {}
     }
 
-    private fun kotlinx.serialization.json.JsonArrayBuilder.addTool(
+    private fun JsonArrayBuilder.addTool(
         name: String,
         description: String,
         schema: JsonObject,

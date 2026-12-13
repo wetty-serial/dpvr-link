@@ -113,27 +113,6 @@ class HermesClientTest {
     }
 
     @Test
-    fun `getMessages parses the transcript page`() = runBlocking {
-        server.enqueue(
-            MockResponse().setBody(
-                """{"session_id":"s1","profile":"default","messages":[{"id":7,"role":"user",""" +
-                    """"content":"hello","timestamp":1700000000.0}],"pagination":{"limit":100,"offset":0,""" +
-                    """"order":"latest","returned":1}}""",
-            ),
-        )
-
-        val page = client().getMessages("s1").getOrThrow()
-
-        assertEquals("s1", page.sessionId)
-        assertEquals("user", page.messages.single().role)
-        assertEquals("hello", page.messages.single().plainText())
-        val url = server.takeRequest().requestUrl!!
-        assertEquals("/api/sessions/s1/messages", url.encodedPath)
-        assertEquals("latest", url.queryParameter("order"))
-        assertEquals("false", url.queryParameter("inline_images"))
-    }
-
-    @Test
     fun `transcribe posts a wav data url and reads the transcript`() = runBlocking {
         val wav = byteArrayOf(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4)
         server.enqueue(MockResponse().setBody("""{"ok":true,"transcript":"hello glass","provider":"whisper"}"""))

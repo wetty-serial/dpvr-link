@@ -42,11 +42,7 @@ object HermesBatchSend {
         sizeOf: (T) -> Long,
         limitBytes: Long = MAX_UPLOAD_BYTES,
     ): SizePartition<T> {
-        val sendable = mutableListOf<T>()
-        val oversized = mutableListOf<T>()
-        for (item in items) {
-            if (sizeOf(item) <= limitBytes) sendable.add(item) else oversized.add(item)
-        }
+        val (sendable, oversized) = items.partition { sizeOf(it) <= limitBytes }
         return SizePartition(sendable = sendable, oversized = oversized)
     }
 

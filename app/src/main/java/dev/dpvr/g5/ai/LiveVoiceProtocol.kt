@@ -64,24 +64,24 @@ private val SENTENCE_BOUNDARY = Regex("(?<=[.!?])\\s+")
  */
 fun parseLiveVoiceEvent(raw: String): LiveVoiceEvent? {
     val frame = runCatching { hermesJson.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
-    val type = frame.string("type") ?: return null
+    val type = frame["type"].asString() ?: return null
     return when (type) {
-        "session.started" -> LiveVoiceEvent.Started((frame["session"] as? JsonObject)?.string("id"))
+        "session.started" -> LiveVoiceEvent.Started((frame["session"] as? JsonObject)?.get("id").asString())
         "session.input_transcript.delta" -> transcript(frame, LiveSpeaker.USER)
         "session.output_transcript.delta" -> transcript(frame, LiveSpeaker.ASSISTANT)
         "session.delegation.created" -> {
-            val id = (frame["delegation"] as? JsonObject)?.string("id")
+            val id = (frame["delegation"] as? JsonObject)?.get("id").asString()
             if (id.isNullOrBlank()) null else LiveVoiceEvent.Delegation(id)
         }
         "session.closed" -> LiveVoiceEvent.Closed(
-            reason = frame.string("reason").orEmpty(),
+            reason = frame["reason"].asString().orEmpty(),
             usageSeconds = (frame["usage"] as? JsonObject)?.let { it["seconds"] as? JsonPrimitive }?.doubleOrNull,
         )
         "error" -> {
             val error = frame["error"] as? JsonObject
             LiveVoiceEvent.Error(
-                message = error?.string("message") ?: "GPT-Live error",
-                code = error?.string("code"),
+                message = error?.get("message").asString() ?: "GPT-Live error",
+                code = error?.get("code").asString(),
             )
         }
         else -> LiveVoiceEvent.Other(type)
@@ -92,13 +92,13 @@ private fun transcript(frame: JsonObject, speaker: LiveSpeaker): LiveVoiceEvent.
     LiveVoiceEvent.Transcript(
         LiveTranscriptFragment(
             speaker = speaker,
-            text = frame.string("delta").orEmpty(),
+            text = frame["delta"].asString().orEmpty(),
             startMs = (frame["start_ms"] as? JsonPrimitive)?.longOrNull ?: 0,
             endMs = (frame["end_ms"] as? JsonPrimitive)?.longOrNull ?: 0,
         ),
     )
 
-private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+private fun String.normalizeWhitespace(): String = replace(WHITESPACE, " ").trim()
 
 /**
  * 返答を commentary 用に文境界で分割する（`chunkForCommentary` の移植）。空白は 1 個へ畳み、
@@ -106,7 +106,7 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
  */
 fun chunkForCommentary(text: String, limit: Int = LIVE_APPEND_CHAR_LIMIT): List<String> {
     require(limit > 0) { "limit must be positive" }
-    val clean = text.replace(WHITESPACE, " ").trim()
+    val clean = text.normalizeWhitespace()
     if (clean.isEmpty()) return emptyList()
     if (clean.length <= limit) return listOf(clean)
 
@@ -149,7 +149,7 @@ fun toLiveHistory(
     val out = ArrayDeque<HermesLiveHistoryTurn>()
     var budget = maxChars
     for (turn in turns.asReversed()) {
-        val text = turn.text.replace(WHITESPACE, " ").trim().take(1_200)
+        val text = turn.text.normalizeWhitespace().take(1_200)
         if (text.isEmpty()) continue
         if (out.size >= maxMessages || budget - text.length < 0) break
         budget -= text.length
@@ -195,9 +195,9 @@ fun delegationPrompt(fragments: List<LiveTranscriptFragment>): DelegationPrompt 
         }
     }
     val lastUser = turns.lastOrNull { it.speaker == LiveSpeaker.USER }
-    val prompt = (lastUser?.text ?: "").replace(WHITESPACE, " ").trim()
+    val prompt = (lastUser?.text ?: "").normalizeWhitespace()
     val transcript = turns
-        .map { "${if (it.speaker == LiveSpeaker.USER) "User" else "Voice assistant"}: ${it.text.replace(WHITESPACE, " ").trim()}" }
+        .map { "${if (it.speaker == LiveSpeaker.USER) "User" else "Voice assistant"}: ${it.text.normalizeWhitespace()}" }
         .filter { !it.endsWith(": ") }
         .joinToString("\n")
     return DelegationPrompt(prompt = prompt.ifEmpty { transcript.takeLast(400) }, context = transcript)
@@ -211,20 +211,18 @@ fun trimTranscript(fragments: List<LiveTranscriptFragment>): List<LiveTranscript
 
 /** `session.thinking.append`。空白を畳んで 1400 文字へ切る。空なら送らない（null）。 */
 fun thinkingAppend(delegationId: String?, eventId: String, content: String): String? {
-    val text = content.replace(WHITESPACE, " ").trim().take(LIVE_APPEND_CHAR_LIMIT)
+    val text = content.normalizeWhitespace().take(LIVE_APPEND_CHAR_LIMIT)
     if (text.isEmpty()) return null
-    return buildJsonObject {
-        put("type", "session.thinking.append")
-        if (delegationId != null) put("delegation_id", delegationId)
-        put("event_id", eventId)
-        put("content", text)
-    }.toString()
+    return delegationEvent("session.thinking.append", delegationId, eventId, text)
 }
 
 /** `session.commentary.append`（分割は [chunkForCommentary] 側で行う）。 */
 fun commentaryAppend(delegationId: String?, eventId: String, content: String): String =
+    delegationEvent("session.commentary.append", delegationId, eventId, content)
+
+private fun delegationEvent(type: String, delegationId: String?, eventId: String, content: String): String =
     buildJsonObject {
-        put("type", "session.commentary.append")
+        put("type", type)
         if (delegationId != null) put("delegation_id", delegationId)
         put("event_id", eventId)
         put("content", content)
