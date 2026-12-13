@@ -40,6 +40,9 @@ object PhotoOrientation {
 
     private fun modelFile(ctx: Context) = File(ctx.filesDir, "models/orientation_v2.onnx")
 
+    /** モデルが取得済みか（取りに行かない）。 */
+    fun hasModel(ctx: Context): Boolean = modelFile(ctx).let { it.isFile && it.length() == SIZE }
+
     /** モデルが手元にあるか（無ければ取りに行く。失敗後 10 分は再試行しない）。IO スレッドから呼ぶ。 */
     @Synchronized
     fun ensureModel(ctx: Context): Boolean {

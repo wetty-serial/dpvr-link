@@ -13,20 +13,29 @@ import dev.dpvr.g5.core.AutoCaptureParams
 import dev.dpvr.g5.core.AutoCaptureStopReason
 import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.SettingsRepository
+import dev.dpvr.g5.edit.AutoStraighten
+import dev.dpvr.g5.edit.PhotoOrientation
 import dev.dpvr.g5.g5
 import dev.dpvr.g5.wifi.MediaLibrary
 import dev.dpvr.g5.wifi.MediaLocationTagger
+import io.github.wettyserial.g5.G5Event
 import io.github.wettyserial.g5.G5Log
 import io.github.wettyserial.g5.state.ConnectionState
+import io.github.wettyserial.g5.state.WearState
 import io.github.wettyserial.g5.wifi.G5WifiClient
 import io.github.wettyserial.g5.wifi.GlassFile
 import io.github.wettyserial.g5.wifi.mediaKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.addJsonObject
@@ -67,6 +76,7 @@ class G5McpGateway(
     }
 
     override suspend fun glassStatus(): McpToolResult {
+        val wear = refreshWear()
         val conn = g5.connection.value
         val bat = g5.battery.value
         val cap = g5.capture.value
@@ -79,6 +89,7 @@ class G5McpGateway(
             put("connected", conn == ConnectionState.READY)
             put("battery_percent", bat?.percent)
             put("charging", bat?.charging)
+            put("wear", wear.name.lowercase())
             put("recording_video", cap.video)
             put("recording_audio", cap.audio)
             put("wifi_transfer_active", wifiBusy)
@@ -102,7 +113,11 @@ class G5McpGateway(
         if (preview) {
             val img = GlassImageBus.capture(PREVIEW_TIMEOUT_MS)
                 ?: return McpToolResult.error("撮影コマンドを送信できなかったか、プレビュー画像の受信がタイムアウトしました（15秒）")
-            val jpeg = img.data
+            val jpeg = withContext(Dispatchers.IO) {
+                runCatching { AutoStraighten.processJpeg(appContext, img.data) }
+                    .onFailure { G5Log.i("MCP preview straighten ERR ${it.javaClass.simpleName}: ${it.message}") }
+                    .getOrNull()
+            } ?: img.data
             val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
             val note = if (img.complete) "" else "。転送が欠けたため画像の一部が崩れています"
             return McpToolResult(
@@ -266,6 +281,9 @@ class G5McpGateway(
         if (mediaKind(file.name) != GlassFile.Kind.PHOTO) {
             return@withContext McpToolResult.error("写真ファイルではありません: $name")
         }
+        // 取り込み時に判定モデルが無く未補正のまま残った写真もここで直す（処理済みなら何もしない）
+        // 判定モデルの取得（約 80MB）はここでは待たない
+        if (PhotoOrientation.hasModel(appContext)) runCatching { AutoStraighten.process(appContext, file) }
         val jpeg = decodeResizedJpeg(file, maxEdge)
             ?: return@withContext McpToolResult.error("写真の読み込みに失敗しました: $name")
         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
@@ -275,6 +293,27 @@ class G5McpGateway(
             imageMimeType = "image/jpeg",
             isError = false,
         )
+    }
+
+    /**
+     * 装着状態を 0x45 で問い合わせ、応答（最大 [WEAR_TIMEOUT_MS]）を待って返す。
+     * 未接続・装着検出なしは UNKNOWN、応答が無ければ手元の最後の値。
+     */
+    private suspend fun refreshWear(): WearState {
+        if (g5.connection.value != ConnectionState.READY || !g5.capabilities.value.hasWearDetect) {
+            return WearState.UNKNOWN
+        }
+        // Wi-Fi 転送中は問い合わせを重ねない
+        if (g5.wifiTransferActive.value) return g5.wear.value
+        // 状態フローへの反映は非同期なので、応答の中身から直接読む
+        val reply = coroutineScope {
+            val waiter = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(WEAR_TIMEOUT_MS) { g5.events.first { it is G5Event.Action } as G5Event.Action }
+            }
+            g5.pollOnce()
+            waiter.await()
+        } ?: return g5.wear.value
+        return if (reply.state.wear) WearState.WORN else WearState.NOT_WORN
     }
 
     private fun checkReadyAndIdle(): McpToolResult? {
@@ -393,6 +432,7 @@ class G5McpGateway(
 
     companion object {
         private const val PREVIEW_TIMEOUT_MS = 15_000L
+        private const val WEAR_TIMEOUT_MS = 2_000L
         private const val JPEG_QUALITY = 85
     }
 }

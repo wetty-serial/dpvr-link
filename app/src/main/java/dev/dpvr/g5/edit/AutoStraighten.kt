@@ -66,24 +66,10 @@ object AutoStraighten {
         }
         val tilt = angle ?: 0f
         val src = BitmapFactory.decodeFile(file.absolutePath) ?: return false
-        val swap = quarter == 90 || quarter == 270
-        val outW = if (swap) src.height else src.width
-        val outH = if (swap) src.width else src.height
-        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val out = render(src, quarter, tilt)
+        val outW = out.width
+        val outH = out.height
         try {
-            val zoom = if (tilt == 0f) 1f else GeometryMath.autoZoomForAngle(tilt, outW.toFloat() / outH)
-            val canvas = Canvas(out)
-            canvas.drawColor(Color.BLACK)
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            canvas.save()
-            canvas.translate(outW / 2f, outH / 2f)
-            canvas.rotate(-tilt)
-            canvas.scale(zoom, zoom)
-            canvas.rotate(quarter.toFloat())
-            canvas.translate(-src.width / 2f, -src.height / 2f)
-            canvas.drawBitmap(src, 0f, 0f, paint)
-            canvas.restore()
-
             val tmp = File(file.parentFile, ".${file.nameWithoutExtension}.straighten.jpg")
             FileOutputStream(tmp).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             try {
@@ -106,6 +92,54 @@ object AutoStraighten {
             src.recycle()
             out.recycle()
         }
+    }
+
+    /**
+     * MCP プレビューなどファイルに残さない JPEG の向き・傾きを直す。直す所が無ければ null。
+     * 判定モデルが未取得ならその場では取りに行かず（約 80MB）、傾きだけ直す。IO スレッドから呼ぶ。
+     */
+    fun processJpeg(ctx: Context, jpeg: ByteArray): ByteArray? {
+        val tmp = File.createTempFile("preview", ".jpg", ctx.cacheDir)
+        try {
+            tmp.writeBytes(jpeg)
+            val quarter = if (PhotoOrientation.hasModel(ctx)) {
+                runCatching { PhotoOrientation.clockwiseCorrection(ctx, tmp) }
+                    .onFailure { log("orient ERR ${it.javaClass.simpleName}: ${it.message}") }
+                    .getOrNull() ?: 0
+            } else 0
+            val tilt = decodeGray(tmp, quarter)?.let { estimateAngle(it.first, it.second, it.third) } ?: 0f
+            if (quarter == 0 && tilt == 0f) return null
+            val src = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+            val out = render(src, quarter, tilt)
+            src.recycle()
+            return try {
+                java.io.ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+                    .also { log("preview rot=$quarter angle=${String.format(Locale.US, "%.2f", tilt)}") }
+            } finally {
+                out.recycle()
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** 時計回り [quarter]° 回し、[tilt]° の傾きを戻して黒縁が出ないよう拡大した画像を作る。 */
+    private fun render(src: Bitmap, quarter: Int, tilt: Float): Bitmap {
+        val swap = quarter == 90 || quarter == 270
+        val outW = if (swap) src.height else src.width
+        val outH = if (swap) src.width else src.height
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val zoom = if (tilt == 0f) 1f else GeometryMath.autoZoomForAngle(tilt, outW.toFloat() / outH)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.BLACK)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        canvas.translate(outW / 2f, outH / 2f)
+        canvas.rotate(-tilt)
+        canvas.scale(zoom, zoom)
+        canvas.rotate(quarter.toFloat())
+        canvas.translate(-src.width / 2f, -src.height / 2f)
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
     }
 
     /**

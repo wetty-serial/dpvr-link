@@ -206,12 +206,12 @@ class McpProtocolHandler(
     private fun toolDefinitions(): JsonArray = buildJsonArray {
         addTool(
             name = "glass_status",
-            description = "グラスの接続状態・電池残量・充電状態・録画/録音状態・保存ファイル数・自動撮影の状態を取得します。",
+            description = "グラスの接続状態・電池残量・充電状態・装着状態（wear: worn/not_worn/unknown、呼ぶたびにグラスへ問い合わせ）・録画/録音状態・保存ファイル数・自動撮影の状態を取得します。",
             schema = emptyObjectSchema(),
         )
         addTool(
             name = "take_photo",
-            description = "グラスで写真を撮影します。preview=true（既定）はスマホへ送られたプレビュー JPEG（最大15秒待機）を画像で返します。false はグラス本体に保存します。",
+            description = "グラスで写真を撮影します。preview=true（既定）はスマホへ送られたプレビュー JPEG（最大15秒待機）を、横倒し・逆さ・傾きを自動補正して画像で返します。false はグラス本体に保存します。",
             schema = buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
@@ -308,7 +308,7 @@ class McpProtocolHandler(
         )
         addTool(
             name = "get_photo",
-            description = "端末に取り込み済みの写真を指定サイズ以下に縮小した JPEG 画像として返します。",
+            description = "端末に取り込み済みの写真を、向きを自動補正し指定サイズ以下に縮小した JPEG 画像として返します。",
             schema = buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
