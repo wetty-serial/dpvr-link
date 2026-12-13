@@ -73,7 +73,8 @@ internal fun VolumeCard(
                 .padding(horizontal = Spacing.sm),
         )
         Text(
-            text = if (muted) stringResource(R.string.volume_muted_value) else (dragValue ?: shown).toString(),
+            // 消音中は 0（「消音」はチェックの文言と重なるので出さない）
+            text = if (muted) "0" else (dragValue ?: shown).toString(),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
