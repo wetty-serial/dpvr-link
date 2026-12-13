@@ -144,6 +144,11 @@ class LiveController private constructor(private val context: Context) {
             client = G5RtspClient(G5WifiClient.RTSP_URL)
             rtsp = client
         }
+        // 前回のライブで音声を ON にしていたら、そのまま ON で始める
+        if (settings.settings.value.liveAudio) {
+            _audioMonitor.value = true
+            monitor.enabled = true
+        }
         client.attachSurface(surface)
         client.onVideoAccessUnit = { au, key, pts ->
             // 音ズレ補正の基準は変換前の到着時刻で取る
@@ -346,7 +351,9 @@ class LiveController private constructor(private val context: Context) {
 
     // ------------------------------------------------------------ 音声モニタ
 
+    /** 利用者の切替。次回のライブにも引き継ぐため保存する（停止時の自動 OFF は保存しない）。 */
     fun setAudioMonitor(on: Boolean) {
+        scope.launch { settings.setLiveAudio(on) }
         _audioMonitor.value = on
         monitor.enabled = on
         if (!on) onEngine { monitor.release() }

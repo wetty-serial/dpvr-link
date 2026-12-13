@@ -46,6 +46,8 @@ data class Settings(
     val liveEnhance: Boolean = true,
     /** ライブ録画の後処理（手振れ補正＋ノイズ除去）。 */
     val liveStabilize: Boolean = true,
+    /** ライブの音声（グラスのマイク音をスマホで鳴らす）。次のプレビュー開始時にも引き継ぐ */
+    val liveAudio: Boolean = false,
     /** タップ割当（グラスのタップを MediaSession で受け取る。音楽アプリと競合する）。 */
     val tapCapture: Boolean = false,
     /** 写真の自動取得（充電開始時・未装着が続いたとき）。 */
@@ -132,6 +134,8 @@ class SettingsRepository private constructor(context: Context) {
     suspend fun setLiveEnhance(on: Boolean) = store.edit { it[Keys.LIVE_ENHANCE] = on }
 
     suspend fun setLiveStabilize(on: Boolean) = store.edit { it[Keys.LIVE_STABILIZE] = on }
+
+    suspend fun setLiveAudio(on: Boolean) = store.edit { it[Keys.LIVE_AUDIO] = on }
 
     suspend fun setTapCapture(on: Boolean) = store.edit { it[Keys.TAP_CAPTURE] = on }
 
@@ -229,6 +233,7 @@ class SettingsRepository private constructor(context: Context) {
         liveLowLight = this[Keys.LIVE_LOW_LIGHT] ?: false,
         liveEnhance = this[Keys.LIVE_ENHANCE] ?: true,
         liveStabilize = this[Keys.LIVE_STABILIZE] ?: true,
+        liveAudio = this[Keys.LIVE_AUDIO] ?: false,
         tapCapture = this[Keys.TAP_CAPTURE] ?: false,
         autoSyncPhotos = this[Keys.AUTO_SYNC_PHOTOS] ?: true,
         autoSyncVideos = this[Keys.AUTO_SYNC_VIDEOS] ?: true,
@@ -272,6 +277,7 @@ class SettingsRepository private constructor(context: Context) {
         val LIVE_LOW_LIGHT = booleanPreferencesKey("live_low_light")
         val LIVE_ENHANCE = booleanPreferencesKey("live_enhance")
         val LIVE_STABILIZE = booleanPreferencesKey("live_stabilize")
+        val LIVE_AUDIO = booleanPreferencesKey("live_audio")
         val TAP_CAPTURE = booleanPreferencesKey("tap_capture")
         val AUTO_SYNC_PHOTOS = booleanPreferencesKey("auto_sync_photos")
         val AUTO_SYNC_VIDEOS = booleanPreferencesKey("auto_sync_videos")
