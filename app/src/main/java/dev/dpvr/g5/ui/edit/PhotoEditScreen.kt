@@ -81,10 +81,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dpvr.g5.R
 import dev.dpvr.g5.edit.AutoEnhance
 import dev.dpvr.g5.edit.CropRect
-import dev.dpvr.g5.edit.EditHistory
 import dev.dpvr.g5.edit.FilterPreset
 import dev.dpvr.g5.edit.PhotoAnalyzer
 import dev.dpvr.g5.edit.PhotoEditGeometry
@@ -160,32 +160,28 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
     // MediaLibrary.dir() は mkdirs するため Main スレッドで呼ばない（P2-13）。
     // 実在確認は LaunchedEffect の IO 側で行う。
     val file = remember(fileName) { File(File(context.filesDir, "media"), fileName) }
-    val history = remember(fileName) { EditHistory() }
+    // 回転・プロセス死でも編集状態を保つ（ファイルごとに別 ViewModel）
+    val vm: PhotoEditViewModel = viewModel(key = fileName)
 
-    var params by remember(fileName) { mutableStateOf(PhotoEditParams.DEFAULT) }
-    var toolIndex by rememberSaveable { mutableIntStateOf(0) }
+    val params = vm.params
     var ratioIndex by rememberSaveable { mutableIntStateOf(0) }
-    var preview by remember(fileName) { mutableStateOf<Bitmap?>(null) }
-    var loadFailed by remember(fileName) { mutableStateOf(false) }
+    val preview = vm.preview
+    val loadFailed = vm.loadFailed
     var exporting by remember { mutableStateOf(false) }
     var enhancing by remember { mutableStateOf(false) }
-    var comparing by remember { mutableStateOf(false) }
+    val comparing = vm.comparing
     var discardDialog by remember { mutableStateOf(false) }
-    // EditHistory.canUndo は Compose の State ではないため、明示的に再コンポーズを起こす（P1-34-1）
-    var canUndo by remember(fileName) { mutableStateOf(false) }
+    val canUndo = vm.canUndo
 
-    fun commitParams(next: PhotoEditParams) {
-        params = history.commit(next)
-        canUndo = history.canUndo
-    }
+    fun commitParams(next: PhotoEditParams = vm.params) = vm.commitParams(next)
 
-    val tool = EditTool.entries[toolIndex.coerceIn(0, EditTool.entries.lastIndex)]
+    val tool = EditTool.entries[vm.toolIndex.coerceIn(0, EditTool.entries.lastIndex)]
     val ratio = CROP_RATIOS[ratioIndex.coerceIn(0, CROP_RATIOS.lastIndex)].value
-    val changed = params != PhotoEditParams.DEFAULT
 
     LaunchedEffect(file) {
+        if (vm.preview != null || vm.loadFailed) return@LaunchedEffect
         val decoded = withContext(Dispatchers.IO) { PhotoExporter.decode(file, PhotoExporter.PREVIEW_EDGE) }
-        if (decoded == null) loadFailed = true else preview = decoded
+        vm.onPreviewLoaded(decoded)
     }
 
     fun notify(@StringRes message: Int) {
@@ -193,12 +189,12 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
     }
 
     LaunchedEffect(exporting) {
-        if (exporting) comparing = false
+        if (exporting) vm.comparing = false
     }
 
     val requestExit: () -> Unit = {
         if (!exporting) {
-            if (changed) discardDialog = true else onExit()
+            if (vm.params != PhotoEditParams.DEFAULT) discardDialog = true else onExit()
         }
     }
     // 書出中は戻るを無効化して中断を防ぐ
@@ -210,7 +206,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
         if (!exporting) {
             exporting = true
             scope.launch {
-                val result = PhotoExporter.export(context, file, params)
+                val result = PhotoExporter.export(context, file, vm.params)
                 exporting = false
                 // onExit で画面スコープが破棄されても通知が残るよう Toast で出す
                 when (result) {
@@ -250,14 +246,15 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                         notify(R.string.edit_corrupt_file)
                     } else {
                         // 幾何・フィルタはユーザー操作を尊重し、色調だけ差し替える
+                        val current = vm.params
                         commitParams(
                             suggested.copy(
-                                filter = params.filter,
-                                filterStrength = params.filterStrength,
-                                rotate90 = params.rotate90,
-                                flipH = params.flipH,
-                                levelDegrees = params.levelDegrees,
-                                crop = params.crop,
+                                filter = current.filter,
+                                filterStrength = current.filterStrength,
+                                rotate90 = current.rotate90,
+                                flipH = current.flipH,
+                                levelDegrees = current.levelDegrees,
+                                crop = current.crop,
                             ),
                         )
                     }
@@ -287,10 +284,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                 },
                 actions = {
                     IconButton(
-                        onClick = {
-                            params = history.undo()
-                            canUndo = history.canUndo
-                        },
+                        onClick = { vm.undo() },
                         enabled = canUndo && !exporting,
                     ) {
                         Icon(
@@ -302,7 +296,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                         icon = Icons.Outlined.Compare,
                         label = stringResource(R.string.edit_compare),
                         enabled = !exporting,
-                        onHoldChange = { comparing = it },
+                        onHoldChange = { vm.comparing = it },
                     )
                     TextButton(onClick = save, enabled = !exporting && preview != null) {
                         Text(stringResource(R.string.edit_save))
@@ -315,7 +309,7 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                 EditTool.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tool == entry,
-                        onClick = { toolIndex = entry.ordinal },
+                        onClick = { vm.toolIndex = entry.ordinal },
                         enabled = !exporting,
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(stringResource(entry.label)) },
@@ -354,9 +348,9 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                         cropEditing = tool == EditTool.CROP,
                         showGrid = tool == EditTool.ROTATE,
                         ratio = ratio,
-                        onCropChange = { params = params.copy(crop = it) },
-                        onCropCommit = { commitParams(params) },
-                        onCompareChange = { comparing = it },
+                        onCropChange = { vm.updateParams(vm.params.copy(crop = it)) },
+                        onCropCommit = { commitParams() },
+                        onCompareChange = { vm.comparing = it },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(Spacing.lg),
@@ -395,21 +389,21 @@ fun PhotoEditScreen(fileName: String, onExit: () -> Unit) {
                     EditTool.ADJUST -> AdjustPanel(
                         params = params,
                         autoBusy = enhancing,
-                        onChange = { params = it },
-                        onCommit = { commitParams(params) },
+                        onChange = { vm.updateParams(it) },
+                        onCommit = { commitParams() },
                         onAuto = autoEnhance,
                         onReset = { commitParams(PhotoEditParams.DEFAULT) },
                     )
                     EditTool.FILTER -> FilterPanel(
                         params = params,
                         bitmap = preview,
-                        onChange = { params = it },
-                        onCommit = { commitParams(params) },
+                        onChange = { vm.updateParams(it) },
+                        onCommit = { commitParams() },
                     )
                     EditTool.ROTATE -> RotatePanel(
                         params = params,
-                        onChange = { params = it },
-                        onCommit = { commitParams(params) },
+                        onChange = { vm.updateParams(it) },
+                        onCommit = { commitParams() },
                     )
                     EditTool.CROP -> CropPanel(
                         ratioIndex = ratioIndex,

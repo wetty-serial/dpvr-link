@@ -61,7 +61,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +80,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -149,25 +149,25 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     // MediaLibrary.dir() は mkdirs するため Main スレッドで呼ばない（P2-13）。
     val file = remember(fileName) { File(File(context.filesDir, "media"), fileName) }
     val player = remember(fileName) { ExoPlayer.Builder(context).build() }
+    // 回転・プロセス死でも編集状態を保つ（ファイルごとに別 ViewModel）
+    val vm: VideoEditViewModel = viewModel(key = fileName)
 
-    var request by remember(fileName) { mutableStateOf(VideoEditRequest(sourceName = fileName)) }
-    var durationMs by remember(fileName) { mutableLongStateOf(0L) }
-    var videoAspect by remember(fileName) { mutableFloatStateOf(9f / 16f) }
-    var thumbs by remember(fileName) { mutableStateOf(emptyList<Bitmap>()) }
-    var loadFailed by remember(fileName) { mutableStateOf(false) }
-    var toolIndex by rememberSaveable { mutableIntStateOf(0) }
+    val request = vm.request
+    val durationMs = vm.durationMs
+    val videoAspect = vm.videoAspect
+    val thumbs = vm.thumbs
+    val loadFailed = vm.loadFailed
+    val ready = vm.ready
     var playing by remember { mutableStateOf(false) }
-    var ready by remember(fileName) { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var discardDialog by remember { mutableStateOf(false) }
-    // 連打によるジョブ重複投入を防ぐ
-    var saving by remember { mutableStateOf(false) }
     val export by VideoExportStatus.state.collectAsStateWithLifecycle()
 
-    val tool = VideoTool.entries[toolIndex.coerceIn(0, VideoTool.entries.lastIndex)]
+    val tool = VideoTool.entries[vm.toolIndex.coerceIn(0, VideoTool.entries.lastIndex)]
     val changed = durationMs > 0L && !request.isNoOp(durationMs)
 
     LaunchedEffect(file) {
+        if (vm.ready || vm.loadFailed) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             if (!file.exists()) return@withContext null
             val retriever = MediaMetadataRetriever()
@@ -209,12 +209,9 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
             }
         }
         if (loaded == null) {
-            loadFailed = true
+            vm.onLoadFailed()
         } else {
-            durationMs = loaded.first
-            videoAspect = loaded.second
-            thumbs = loaded.third
-            ready = true
+            vm.onMediaLoaded(loaded.first, loaded.second, loaded.third)
         }
     }
 
@@ -225,9 +222,9 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && durationMs <= 0L) {
+                if (playbackState == Player.STATE_READY && vm.durationMs <= 0L) {
                     val reported = player.duration
-                    if (reported > 0L) durationMs = reported
+                    if (reported > 0L) vm.onPlayerDuration(reported)
                 }
             }
         }
@@ -280,9 +277,9 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
     }
 
     val save: () -> Unit = {
-        if (changed && !saving) {
-            saving = true
-            VideoExportScheduler.enqueue(context, request.sanitized())
+        if (changed && !vm.saving) {
+            vm.saving = true
+            VideoExportScheduler.enqueue(context, vm.request.sanitized())
             Toast.makeText(context.applicationContext, R.string.edit_video_queued, Toast.LENGTH_SHORT).show()
             onExit()
         }
@@ -305,7 +302,7 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = save, enabled = changed && !saving) {
+                    TextButton(onClick = save, enabled = changed && !vm.saving) {
                         Text(stringResource(R.string.edit_save))
                     }
                 },
@@ -316,7 +313,7 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
                 VideoTool.entries.forEach { entry ->
                     NavigationBarItem(
                         selected = tool == entry,
-                        onClick = { toolIndex = entry.ordinal },
+                        onClick = { vm.toolIndex = entry.ordinal },
                         icon = { Icon(entry.icon, contentDescription = null) },
                         label = { Text(stringResource(entry.label)) },
                     )
@@ -389,17 +386,17 @@ fun VideoEditScreen(fileName: String, onExit: () -> Unit) {
                 when (tool) {
                     VideoTool.STABILIZE -> StabilizePanel(
                         request = request,
-                        onChange = { request = it },
+                        onChange = { vm.updateRequest(it) },
                     )
                     VideoTool.TRIM -> TrimPanel(
                         request = request,
                         durationMs = durationMs,
                         thumbs = thumbs,
-                        onChange = { request = it },
+                        onChange = { vm.updateRequest(it) },
                     )
                     VideoTool.ADJUST -> TonePanel(
                         request = request,
-                        onChange = { request = it },
+                        onChange = { vm.updateRequest(it) },
                     )
                 }
             }

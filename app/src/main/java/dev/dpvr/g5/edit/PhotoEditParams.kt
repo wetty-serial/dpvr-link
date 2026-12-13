@@ -1,9 +1,14 @@
 package dev.dpvr.g5.edit
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
 /** 写真フィルタのプリセット（設計 §4.2.1）。[PhotoEditParams.filter] と組み合わせて使う。 */
+@Serializable
 enum class FilterPreset { NONE, VIVID, NATURAL, WARM, COOL, CINEMA, MONO, HIGH_CONTRAST }
 
 /** 正規化した切抜矩形。0..1 の割合で、左上が (0,0)。 */
+@Serializable
 data class CropRect(
     val left: Float = 0f,
     val top: Float = 0f,
@@ -19,6 +24,7 @@ data class CropRect(
  * 色調系（brightness .. denoise）は [CpuPhotoProcessor] / AGSL シェーダが担当し、
  * 幾何系（rotate90, flipH, levelDegrees, crop）は書出時の Matrix 変換が担当する。
  */
+@Serializable
 data class PhotoEditParams(
     val brightness: Float = 0f,      // -1.0 .. +1.0（露出オフセット ±0.35 相当）
     val contrast: Float = 0f,        // -1.0 .. +1.0（S 字トーンカーブ強度）
@@ -36,7 +42,18 @@ data class PhotoEditParams(
     val levelDegrees: Float = 0f,    // -45.0 .. +45.0
     val crop: CropRect = CropRect(),
 ) {
+    /** SavedStateHandle などへ載せる小さな表現（回転・プロセス死からの復元用）。 */
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
     companion object {
         val DEFAULT = PhotoEditParams()
+
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        /** 壊れた JSON（旧版・手書き）は null。呼び出し側は既定値で続行する。 */
+        fun fromJson(raw: String?): PhotoEditParams? {
+            if (raw.isNullOrBlank()) return null
+            return runCatching { json.decodeFromString(serializer(), raw) }.getOrNull()
+        }
     }
 }
