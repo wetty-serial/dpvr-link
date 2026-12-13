@@ -65,36 +65,46 @@ object CaptureController {
 
     fun toggleVideo() {
         if (!toggleAllowed("video")) return
-        if (!ready("video")) return
+        setVideo(!g5.capture.value.video)
+    }
+
+    /** 録画を明示的に開始/停止する。送れたら true。 */
+    fun setVideo(start: Boolean): Boolean {
+        if (!ready("video")) return false
         if (!g5.capabilities.value.hasVideo) {
             G5Log.i("CAPTURE video blocked: no video")
-            return
+            return false
         }
         if (g5.wifiTransferActive.value) {
             G5Log.i("CAPTURE video blocked: wifi transfer")
-            return
+            return false
         }
-        val start = !g5.capture.value.video
         InputEvents.noteAppCommand(if (start) G5Commands.VIDEO_START else G5Commands.VIDEO_STOP)
         LocationLog.recordAsync(if (start) "video_start" else "video_stop")
         g5.commands.video(start)
+        return true
     }
 
     fun toggleAudioRec() {
         if (!toggleAllowed("audio")) return
-        if (!ready("audio")) return
+        setAudioRec(!g5.capture.value.audio)
+    }
+
+    /** 録音を明示的に開始/停止する（0x34）。送れたら true。 */
+    fun setAudioRec(start: Boolean): Boolean {
+        if (!ready("audio")) return false
         if (!g5.capabilities.value.hasAudioRecord) {
             G5Log.i("CAPTURE audio blocked: no audio record")
-            return
+            return false
         }
         if (g5.wifiTransferActive.value) {
             G5Log.i("CAPTURE audio blocked: wifi transfer")
-            return
+            return false
         }
-        val start = !g5.capture.value.audio
         InputEvents.noteAppCommand(G5Commands.AUDIO_REC)
         if (start) LocationLog.recordAsync("audio_start")
         g5.commands.audioRecord(start)
+        return true
     }
 
     /** 切断中の送信はキューに滞留して再接続時に突然発火するため、入口で止める。 */

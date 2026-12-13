@@ -74,6 +74,10 @@ data class Settings(
     val glassVolumeMuted: Boolean = false,
     /** 撮影位置（GPS）の記録とメタデータ書き込み。 */
     val locationLog: Boolean = false,
+    /** MCP 連携サーバーの有効／無効（既定 OFF）。 */
+    val mcpEnabled: Boolean = false,
+    /** MCP 連携の Bearer トークン（保存時は CryptoStore で暗号化）。 */
+    val mcpToken: String = "",
 )
 
 /**
@@ -162,6 +166,22 @@ class SettingsRepository private constructor(context: Context) {
     /** 撮影位置の記録とメタデータ書き込みの有効／無効。 */
     suspend fun setLocationLog(on: Boolean) = store.edit { it[Keys.LOCATION_LOG] = on }
 
+    /** MCP 連携の有効／無効。初回 ON 時にトークン未発行なら 32 バイト乱数で生成して暗号化保存する。 */
+    suspend fun setMcpEnabled(on: Boolean) = store.edit { prefs ->
+        prefs[Keys.MCP_ENABLED] = on
+        if (on && CryptoStore.decrypt(prefs[Keys.MCP_TOKEN].orEmpty()).isEmpty()) {
+            val token = dev.dpvr.g5.mcp.McpAuth.generateToken()
+            prefs[Keys.MCP_TOKEN] = CryptoStore.encrypt(token)
+        }
+    }
+
+    /** MCP 連携の Bearer トークンを再発行して暗号化保存する。 */
+    suspend fun regenerateMcpToken(): String {
+        val token = dev.dpvr.g5.mcp.McpAuth.generateToken()
+        store.edit { it[Keys.MCP_TOKEN] = CryptoStore.encrypt(token) }
+        return token
+    }
+
     /** NONE も明示的に保存する（既定割当を打ち消せるようにするため、消してしまうと既定に戻る）。 */
     suspend fun setAction(input: String, action: GlassAction) = store.edit { prefs ->
         prefs[Keys.ACTION_MAP] = encodeActionMap(prefs.actionMap() + (input to action))
@@ -193,6 +213,8 @@ class SettingsRepository private constructor(context: Context) {
         glassVolumeNotify = (this[Keys.GLASS_VOLUME_NOTIFY] ?: 1).coerceIn(0, 15),
         glassVolumeMuted = this[Keys.GLASS_VOLUME_MUTED] ?: false,
         locationLog = this[Keys.LOCATION_LOG] ?: false,
+        mcpEnabled = this[Keys.MCP_ENABLED] ?: false,
+        mcpToken = CryptoStore.decrypt(this[Keys.MCP_TOKEN].orEmpty()),
     )
 
     private fun Preferences.actionMap(): Map<String, GlassAction> = decodeActionMap(this[Keys.ACTION_MAP])
@@ -231,6 +253,8 @@ class SettingsRepository private constructor(context: Context) {
         val GLASS_VOLUME_NOTIFY = intPreferencesKey("glass_volume_notify")
         val GLASS_VOLUME_MUTED = booleanPreferencesKey("glass_volume_muted")
         val LOCATION_LOG = booleanPreferencesKey("location_log")
+        val MCP_ENABLED = booleanPreferencesKey("mcp_enabled")
+        val MCP_TOKEN = stringPreferencesKey("mcp_token_enc")
     }
 
     @Serializable

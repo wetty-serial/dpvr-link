@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +61,7 @@ internal data class SettingsSummaries(
     val streams: String = "",
     val ai: String = "",
     val version: String = "",
+    val mcp: String = "",
 )
 
 /**
@@ -92,6 +94,9 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
             if (settings.aiMode == AiMode.LIVE) R.string.settings_ai_mode_live else R.string.settings_ai_mode_chained,
         ),
     )
+    val mcpSummary = stringResource(
+        if (settings.mcpEnabled) R.string.settings_mcp_on else R.string.settings_mcp_off,
+    )
     SettingsContent(
         summaries = SettingsSummaries(
             device = deviceSummary,
@@ -99,6 +104,7 @@ fun SettingsScreen(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) 
             streams = streamSummary,
             ai = aiSummary,
             version = BuildConfig.VERSION_NAME,
+            mcp = mcpSummary,
         ),
         onNavigate = onNavigate,
         modifier = modifier,
@@ -138,6 +144,27 @@ internal fun SettingsContent(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 },
                 modifier = Modifier.clickable { onNavigate(entry.route) },
+            )
+            HorizontalDivider()
+        }
+        item {
+            SettingsSectionHeader(R.string.settings_group_advanced)
+        }
+        item(key = SettingsRoutes.MCP) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_section_mcp)) },
+                supportingContent = {
+                    Text(
+                        text = summaries.mcp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = { Icon(Icons.Outlined.Hub, contentDescription = null) },
+                trailingContent = {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                },
+                modifier = Modifier.clickable { onNavigate(SettingsRoutes.MCP) },
             )
             HorizontalDivider()
         }

@@ -105,6 +105,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.nanohttpd)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
     // RootEncoder の低レイヤークライアント（RtmpClient/RtspClient/SrtClient）だけを使う。

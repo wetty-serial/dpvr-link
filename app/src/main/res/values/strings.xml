@@ -261,6 +261,7 @@
         <item>AndroidX Apache-2.0</item>
         <item>Media3 Apache-2.0</item>
         <item>ffmpeg-kit (FFmpeg, vid.stab) GPL-3.0</item>
+        <item>NanoHTTPD BSD-3-Clause</item>
     </string-array>
     <!-- GPTライブ（T8・§4.2-4 / §7.5） -->
     <string name="ai_live_state_idle">待機</string>
@@ -514,4 +515,22 @@
     <string name="settings_location_bg_message">バックグラウンド撮影時も位置を記録するため、次の画面で位置情報を「常に許可」にしてください。</string>
     <string name="settings_location_bg_confirm">設定</string>
     <string name="gallery_location">位置 %1$s</string>
+
+    <!-- 詳細・MCP 連携 -->
+    <string name="settings_group_advanced">詳細</string>
+    <string name="settings_section_mcp">MCP連携</string>
+    <string name="settings_mcp_on">有効</string>
+    <string name="settings_mcp_off">無効</string>
+    <string name="settings_mcp_description">同じネットワーク（Tailscale 等）の AI エージェントから、このグラスを操作できます</string>
+    <string name="settings_mcp_endpoint">接続先</string>
+    <string name="settings_mcp_token">認証鍵</string>
+    <string name="settings_mcp_token_unset">未発行</string>
+    <string name="settings_mcp_show">表示</string>
+    <string name="settings_mcp_hide">非表示</string>
+    <string name="settings_mcp_regenerate">再発行</string>
+    <string name="settings_mcp_regenerate_title">認証鍵再発行</string>
+    <string name="settings_mcp_regenerate_message">新しい認証鍵を発行します。接続中のクライアントは設定の更新が必要です。</string>
+    <string name="settings_mcp_regenerated">再発行完了</string>
+    <string name="settings_mcp_cancel">取消</string>
+    <string name="settings_mcp_example">設定例</string>
 </resources>

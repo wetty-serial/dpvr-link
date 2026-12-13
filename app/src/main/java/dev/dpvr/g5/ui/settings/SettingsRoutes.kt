@@ -12,6 +12,7 @@ object SettingsRoutes {
     const val STREAMS = "settings/streams"
     const val AI = "settings/ai"
     const val INFO = "settings/info"
+    const val MCP = "settings/mcp"
 
     fun isSettings(route: String?): Boolean = route == ROOT || route?.startsWith("$ROOT/") == true
 
@@ -23,6 +24,7 @@ object SettingsRoutes {
         STREAMS -> R.string.settings_section_streams
         AI -> R.string.settings_section_ai
         INFO -> R.string.settings_section_info
+        MCP -> R.string.settings_section_mcp
         else -> R.string.settings_title
     }
 }

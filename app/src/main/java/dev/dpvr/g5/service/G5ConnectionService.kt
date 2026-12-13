@@ -185,6 +185,8 @@ class G5ConnectionService : Service() {
         dev.dpvr.g5.core.AutoCaptureNotifier.start(this, scope)
         // 消音チェック中の音量上書き（グラスのスワイプで戻されてもメディア音量 0 を維持する）
         dev.dpvr.g5.core.VolumeGuard.start(this, scope)
+        // MCP 連携サーバー（設定が ON の間だけポート 8765 で待受ける）
+        dev.dpvr.g5.mcp.McpRuntime.start(this, scope)
         scope.launch {
             val tree = SettingsRepository.get(this@G5ConnectionService).current().exportTreeUri
             if (tree.isNotEmpty()) dev.dpvr.g5.wifi.MediaExport.copyLibraryAsync(this@G5ConnectionService, tree)
@@ -308,6 +310,7 @@ class G5ConnectionService : Service() {
         // 破棄する scope を controller / AutoSync に掴ませたままにしない（古い scope だと再生成時に動かない）
         dev.dpvr.g5.wifi.AutoSync.detach(scope)
         dev.dpvr.g5.core.AutoCaptureController.detach(scope)
+        dev.dpvr.g5.mcp.McpRuntime.detach(scope)
         scope.cancel()
         AiRuntime.stop()
         InputEvents.stop()
