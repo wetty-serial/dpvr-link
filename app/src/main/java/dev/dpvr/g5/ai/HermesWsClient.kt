@@ -229,7 +229,10 @@ class HermesWsClient(
     suspend fun sessionCreate(profile: String? = config.takeProfile()): HermesResult<HermesSessionSnapshot> =
         decodeRpc(call("session.create", buildJsonObject {
             profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
-            put("source", "dpvr-glass")
+            // source は Hermes 側の固定値（cli/tui/gui/acp/tool/oneshot）しか受け付けない。
+            // 以前の "dpvr-glass" は 2026-12 の Hermes で invalid params になっていた。名乗りは client で行う
+            put("source", "gui")
+            put("client", buildJsonObject { put("name", "DPVR Link") })
         }))
 
     /** [storedId] is the persistent session id (the one the AI screen copies); the reply names the runtime id. */
@@ -241,7 +244,7 @@ class HermesWsClient(
         return decodeRpc(call("session.resume", buildJsonObject {
             profile?.takeIf { it.isNotBlank() }?.let { put("profile", it) }
             put("session_id", storedId)
-            put("inline_images", false)
+            // inline_images は Hermes 側の契約から消えた（送ると invalid params）
         }))
     }
 

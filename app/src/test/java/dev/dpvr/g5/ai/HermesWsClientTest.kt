@@ -138,10 +138,10 @@ class HermesWsClientTest {
         val byMethod = frames.associateBy { it["method"]!!.jsonPrimitive.content }
         val create = byMethod.getValue("session.create")["params"]!!.jsonObject
         assertEquals("school-manager", create["profile"]!!.jsonPrimitive.content)
-        assertEquals("dpvr-glass", create["source"]!!.jsonPrimitive.content)
+        assertEquals("gui", create["source"]!!.jsonPrimitive.content)
         val resume = byMethod.getValue("session.resume")["params"]!!.jsonObject
         assertEquals("st-1", resume["session_id"]!!.jsonPrimitive.content)
-        assertEquals("false", resume["inline_images"]!!.jsonPrimitive.content)
+        assertEquals(null, resume["inline_images"])
         val image = byMethod.getValue("image.attach_bytes")["params"]!!.jsonObject
         assertEquals("rt-1", image["session_id"]!!.jsonPrimitive.content)
         assertEquals("glass.jpg", image["filename"]!!.jsonPrimitive.content)
