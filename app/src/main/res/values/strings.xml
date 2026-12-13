@@ -5,22 +5,17 @@
     <string name="status_connecting">接続試行</string>
     <string name="status_reconnecting">再接続</string>
     <string name="status_disconnected">未接続</string>
-    <string name="battery_percent">%1$d%%</string>
     <string name="wear_worn">装着</string>
     <string name="wear_not_worn">未装着</string>
     <string name="associate">機器登録</string>
-    <string name="capture_panel">操作</string>
     <string name="capture_photo">撮影</string>
     <string name="capture_video">録画</string>
     <string name="capture_video_stop">録画停止</string>
     <string name="capture_audio">録音</string>
     <string name="capture_audio_stop">録音停止</string>
-    <string name="transferring">転送中</string>
     <string name="auto_capture_entry">自動</string>
     <string name="volume_title">音量</string>
     <string name="volume_mute">消音</string>
-    <string name="volume_muted_value">消音</string>
-    <string name="media_latest">最新</string>
     <string name="media_all">全件表示</string>
     <string name="media_empty">メディアなし</string>
     <string name="gallery_fetch">取得</string>
@@ -41,28 +36,21 @@
     <string name="delete_done">削除完了</string>
     <!-- ライブ（T6） -->
     <string name="live_start">開始</string>
-    <string name="live_stop">停止</string>
     <string name="live_fullscreen">全画面</string>
     <string name="live_exit">終了</string>
     <string name="live_stream_start">配信</string>
     <string name="live_stream_stop">配信停止</string>
     <string name="live_audio">音声</string>
-    <string name="live_resolution_fps">解像度・FPS</string>
-    <string name="live_link">接続</string>
-    <string name="live_link_playing">受信中・%1$d kbps・途切れ %2$d</string>
     <string name="live_link_requesting">起動要求</string>
     <string name="live_link_searching">探索中</string>
     <string name="live_link_connecting">接続中 %1$d/%2$d</string>
     <string name="live_link_linked">映像待ち</string>
     <string name="live_link_lost">切断</string>
-    <string name="live_stream_state">配信状態</string>
     <string name="live_state_idle">停止</string>
     <string name="live_state_connecting">接続中</string>
     <string name="live_state_reconnecting">再接続中 %1$d/%2$d</string>
     <string name="live_state_live">配信中</string>
     <string name="live_state_failed">失敗</string>
-    <string name="live_value_none">—</string>
-    <string name="live_resolution_value">%1$d×%2$d・%3$d FPS</string>
     <string name="live_kbps">%1$d kbps</string>
     <string name="live_elapsed">%1$d:%2$02d</string>
     <string name="live_reason_no_network">ネットワーク未接続</string>
@@ -74,8 +62,6 @@
     <string name="live_rec_start">録画</string>
     <string name="live_rec_stop">録画停止</string>
     <string name="live_rec_rotate">回転</string>
-    <string name="live_rec_state">録画状態</string>
-    <string name="live_rec_state_recording">録画中</string>
     <string name="live_rec_failed">録画失敗</string>
     <string name="ai_title_default">会話</string>
     <string name="ai_mode_voice">音声入力</string>
@@ -146,7 +132,6 @@
     <string name="settings_series_t">T</string>
     <string name="settings_series_unknown">不明</string>
 
-    <string name="settings_capabilities">能力</string>
     <string name="settings_cap_camera">カメラ</string>
     <string name="settings_cap_video">録画</string>
     <string name="settings_cap_audio">録音</string>
@@ -157,9 +142,6 @@
     <string name="settings_cap_wifi_p2p">P2P</string>
     <string name="settings_cap_wifi_ap">AP</string>
     <string name="settings_cap_empty">未取得</string>
-    <string name="settings_sync">同期</string>
-    <string name="settings_record_length">録画長</string>
-    <string name="settings_record_length_hint">グラス本体の録画 1 本の上限（約 10Mbps、10 分で約 750MB）</string>
     <string name="settings_minutes">%1$d 分</string>
     <string name="settings_seconds">%1$d 秒</string>
     <string name="settings_sync_photos">写真の自動取得</string>
@@ -187,11 +169,8 @@
 
     <string name="settings_input_test">入力テスト</string>
     <string name="settings_input_test_empty">受信待機</string>
-    <string name="settings_input_group_media">メディアボタン</string>
     <string name="settings_input_group_notice">グラス通知</string>
-    <string name="settings_input_group_gesture">ジェスチャ</string>
     <string name="settings_input_pattern">%1$s %2$s</string>
-    <string name="settings_input_play_pause">再生</string>
     <string name="settings_input_next">次曲</string>
     <string name="settings_input_previous">前曲</string>
     <string name="settings_input_headset">通話</string>
@@ -199,8 +178,6 @@
     <string name="settings_input_double">2回</string>
     <string name="settings_input_triple">3回</string>
     <string name="settings_input_long">長押し</string>
-    <string name="settings_input_glass_photo">グラス撮影</string>
-    <string name="settings_input_glass_audio">グラス録音</string>
     <string name="settings_input_wake_word">ウェイクワード</string>
     <string name="settings_input_nod">頷き</string>
     <string name="settings_input_shake">首振り</string>
@@ -251,8 +228,6 @@
 
     <string name="settings_info_version">バージョン</string>
     <string name="settings_info_licenses">ライセンス</string>
-    <string name="settings_info_log">診断ログ</string>
-    <string name="settings_info_log_empty">ログなし</string>
     <string-array name="settings_licenses">
         <item>RootEncoder Apache-2.0</item>
         <item>OkHttp Apache-2.0</item>
@@ -310,7 +285,6 @@
     <string name="live_stream_settings">配信先設定</string>
     <string name="ai_empty_start">会話開始</string>
     <string name="ai_attach_remove">添付取消</string>
-    <string name="settings_detail">詳細情報</string>
     <string name="password_show">表示</string>
     <string name="password_hide">非表示</string>
     <!-- 写真・動画編集（v1.1 設計 §3.5）。他機能と衝突しないよう edit_ 接頭辞で末尾に追記 -->
@@ -370,8 +344,6 @@
     <string name="setup_title">初回設定</string>
 
     <!-- UX-3: ライブ・ギャラリー（§3 U8/U9） -->
-    <string name="live_preview_title">プレビュー</string>
-    <string name="live_stream_title">配信</string>
     <string name="live_unsupported_hint">この機器はライブ非対応</string>
     <string name="live_disconnected_hint">機器設定から接続</string>
     <string name="gallery_empty_hint">取得で転送</string>
@@ -459,7 +431,6 @@
     <string name="auto_capture_count_photos">%1$d枚</string>
     <string name="auto_capture_count_clips">%1$d本</string>
     <string name="auto_capture_count_segments">区切り%1$d本</string>
-    <string name="auto_capture_chip">自動撮影・%1$s %2$s・%3$s</string>
     <string name="auto_capture_running_status">%1$s・%2$s・%3$s</string>
     <string name="auto_capture_notification_running">自動撮影・%1$s・%2$s・%3$s</string>
     <string name="auto_capture_paused_transfer">転送中一時停止</string>
@@ -474,22 +445,13 @@
     <string name="auto_capture_stop_unsupported">非対応</string>
     <string name="auto_capture_error_already_active">自動撮影実行中</string>
     <string name="auto_capture_error_failed">開始不可</string>
-    <string name="auto_capture_record_length_confirm">録画長を %1$s に設定して開始しますか（本体の手動録画にも反映）</string>
 
     <!-- 録音ポップアップ（設計 2026-12-12） -->
-    <string name="audio_popup_title">録音</string>
-    <string name="audio_state_stopped">停止中</string>
-    <string name="audio_state_recording">録音中</string>
-    <string name="audio_state_transfer">転送中</string>
-    <string name="audio_popup_note">録音ファイルはグラス本体に保存されます</string>
-    <string name="audio_popup_transfer_blocked">転送中は開始できません</string>
-    <string name="audio_popup_status_recording">%1$s・%2$s</string>
 
     <!-- ギャラリー複数選択 -->
     <string name="gallery_selected_count">%1$d件選択</string>
     <string name="gallery_select_all">全選択</string>
     <string name="gallery_hermes">Hermes</string>
-    <string name="gallery_hermes_photo_only">写真のみ対応</string>
     <string name="gallery_unimplemented">未実装</string>
     <string name="delete_many_message">%1$d件のファイルを端末から削除します。</string>
     <string name="delete_progress">削除中 %1$d/%2$d</string>
@@ -547,19 +509,15 @@
     <string name="settings_permission_notify">通知</string>
     <string name="settings_permission_granted">許可済</string>
     <string name="settings_permission_missing">未許可</string>
-    <string name="settings_permission_all_granted">すべて許可済</string>
     <string name="settings_advanced_enable">上級者向け機能</string>
     <string name="settings_advanced_enable_hint">ON で AI連携・MCP連携・入力テストを表示</string>
-    <string name="settings_advanced_off">上級者向け機能は OFF</string>
     <string name="settings_group_maintenance">機器保守</string>
     <string name="settings_device_info">機器詳細</string>
     <string name="settings_info_log_copy">診断ログコピー</string>
     <string name="settings_info_log_copy_done">診断ログコピー完了</string>
-    <string name="settings_summary_permission">%1$s・%2$s</string>
     <string name="settings_summary_sync">自動取得 %1$d/2・%2$s</string>
     <string name="settings_summary_capture">録画 %1$s・電池停止 %2$s</string>
     <string name="settings_summary_detail">配信先 %1$d件</string>
-    <string name="settings_battery_stop_none">解除</string>
 
     <!-- 初回セットアップ（6 ステップ） -->
     <string name="first_run_title">初回設定</string>
@@ -579,9 +537,6 @@
     <string name="first_run_pair_title">機器登録</string>
     <string name="first_run_pair_body">グラス本体のボタンを 5 秒以上長押ししてから「機器登録」を押し、Android の選択画面で DPVR を選んでください。</string>
     <string name="first_run_pair_connection">接続状態</string>
-    <string name="first_run_pair_wait">接続待ち</string>
-    <string name="first_run_pair_retry">再試行</string>
-    <string name="first_run_pair_recheck">待機手順を再確認</string>
     <string name="first_run_storage_title">保存先</string>
     <string name="first_run_storage_body">撮った写真・動画を端末のフォトアプリからも見られるようにします。</string>
     <string name="first_run_storage_pick">端末フォルダを選択</string>
