@@ -208,6 +208,9 @@ internal object G5BleTransport {
         else -> "BALANCED"
     }
 
+    /** 画像を送らせる撮影（0x22 0x31）の直前に呼ぶ。最初の通知を待たずに接続間隔を詰めておく。 */
+    fun prepareImageTransfer() { h.post { boostForTransfer() } }
+
     /** aa15（画像の一括転送）の受信中だけ接続間隔を詰める。データが 5 秒途切れたら LOW_POWER に戻す。 */
     private fun boostForTransfer() {
         val g = gatt ?: return

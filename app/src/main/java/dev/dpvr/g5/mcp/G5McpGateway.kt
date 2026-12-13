@@ -102,15 +102,13 @@ class G5McpGateway(
             return McpToolResult.error("このグラスはカメラ非対応です")
         }
         if (preview) {
-            GlassImageBus.clearBuffered()
-            if (!CaptureController.photoForAi()) {
-                return McpToolResult.error("撮影コマンドを送信できませんでした")
-            }
-            val jpeg = GlassImageBus.awaitJpeg(PREVIEW_TIMEOUT_MS)
-                ?: return McpToolResult.error("プレビュー画像の受信がタイムアウトしました（15秒）")
+            val img = GlassImageBus.capture(PREVIEW_TIMEOUT_MS)
+                ?: return McpToolResult.error("撮影コマンドを送信できなかったか、プレビュー画像の受信がタイムアウトしました（15秒）")
+            val jpeg = img.data
             val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+            val note = if (img.complete) "" else "。転送が欠けたため画像の一部が崩れています"
             return McpToolResult(
-                text = "撮影完了（プレビュー受信: ${jpeg.size} バイト）",
+                text = "撮影完了（プレビュー受信: ${jpeg.size} バイト$note）",
                 imageBase64 = b64,
                 imageMimeType = "image/jpeg",
                 isError = false,

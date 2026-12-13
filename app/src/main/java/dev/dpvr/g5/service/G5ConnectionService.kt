@@ -171,8 +171,8 @@ class G5ConnectionService : Service() {
                 launch(Dispatchers.IO) {
                     runCatching { f.writeBytes(data) }
                         .onSuccess {
-                            G5Log.i("SYNC saved ${f.absolutePath} bytes=${data.size}")
-                            GlassImageBus.publish(img.type, data)
+                            G5Log.i("SYNC saved ${f.absolutePath} bytes=${data.size} complete=${img.complete}")
+                            GlassImageBus.publish(img.type, data, img.complete)
                         }
                         .onFailure { G5Log.i("ERR SYNC save ${it.javaClass.simpleName}") }
                 }

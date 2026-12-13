@@ -3,6 +3,7 @@ package io.github.wettyserial.g5.proto
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,7 +15,8 @@ class G5FileSyncTest {
 
     private val logs = mutableListOf<String>()
     private val files = mutableListOf<Pair<Int, ByteArray>>()
-    private val sync = G5FileSync({ logs += it }, { type, data -> files += type to data })
+    private val complete = mutableListOf<Boolean>()
+    private val sync = G5FileSync({ logs += it }, { type, data, ok -> files += type to data; complete += ok })
 
     /** LEN = CMD〜CHK のバイト数、CHK = (CMD + Σ本体) & 0xFF。 */
     private fun frame(cmd: Int, body: ByteArray): ByteArray {
@@ -46,6 +48,16 @@ class G5FileSyncTest {
         assertEquals(6, (files.single().second.size))
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), files.single().second)
         assertEquals(2, files.single().first)
+        assertTrue(complete.single())
+    }
+
+    @Test
+    fun missingMiddleChunkIsReportedIncomplete() {
+        // 実機 2026-12-13: 0x0D90 の通知が丸ごと抜け、0 埋めの JPEG が「全部受信」扱いで渡っていた
+        sync.feed(start(total = 9) + data(0, byteArrayOf(1, 2, 3)) + data(6, byteArrayOf(7, 8, 9)) + end())
+        assertEquals(9, files.single().second.size)
+        assertFalse(complete.single())
+        assertTrue(logs.any { it.contains("missing=3") })
     }
 
     @Test

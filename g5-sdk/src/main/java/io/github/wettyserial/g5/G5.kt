@@ -40,8 +40,11 @@ object G5 {
 /** グラスから届いた 1 フレーム（aa14 通知・応答）。 */
 class G5Notification(val cmd: Int, val data: ByteArray)
 
-/** aa15 で受け取った画像（撮影 0x22 0x31 など）。[type] 1=サムネ, 2=HD 画像, 3=動画サムネ。 */
-class G5Image(val type: Int, val bytes: ByteArray)
+/**
+ * aa15 で受け取った画像（撮影 0x22 0x31 など）。[type] 1=サムネ, 2=HD 画像, 3=動画サムネ。
+ * [complete] が false ならデータ通知が抜けている（抜けは 0 埋め。JPEG は途中から崩れる）。
+ */
+class G5Image(val type: Int, val bytes: ByteArray, val complete: Boolean = true)
 
 /** グラスからの通知を型にしたもの。型に無い通知は [Other]。 */
 sealed interface G5Event {
@@ -91,7 +94,7 @@ class G5Client internal constructor(private val app: Context) {
     fun addNotificationListener(l: (G5Notification) -> Unit) { listeners.add(l) }
     fun removeNotificationListener(l: (G5Notification) -> Unit) { listeners.remove(l) }
 
-    private val sync = G5FileSync(G5BleTransport::log) { type, data -> _images.tryEmit(G5Image(type, data)) }
+    private val sync = G5FileSync(G5BleTransport::log) { type, data, complete -> _images.tryEmit(G5Image(type, data, complete)) }
 
     init {
         G5BleTransport.addFrameListener { cmd, data ->
@@ -133,7 +136,13 @@ class G5Client internal constructor(private val app: Context) {
     inner class Commands {
         /** 撮影（操作系）。[sendToPhone] なら保存せず aa15 で [images] に届く。 */
         fun photo(sendToPhone: Boolean = false) {
-            G5BleTransport.send(G5Commands.photo(if (sendToPhone) G5Commands.PHOTO_SEND else G5Commands.PHOTO_SAVE))
+            if (sendToPhone) {
+                // 転送が遅い接続間隔で始まるとグラスが通知を落とす。先に接続間隔を詰め、転送中は問い合わせを送らない
+                G5BleTransport.prepareImageTransfer()
+                G5BleTransport.send(G5Commands.photo(G5Commands.PHOTO_SEND))
+                return
+            }
+            G5BleTransport.send(G5Commands.photo(G5Commands.PHOTO_SAVE))
             GlassRepository.onPhotoSent()
         }
         /** 録画の開始/停止（操作系）。 */

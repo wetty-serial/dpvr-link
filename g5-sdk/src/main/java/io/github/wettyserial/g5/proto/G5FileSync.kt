@@ -2,6 +2,7 @@
 package io.github.wettyserial.g5.proto
 
 import java.io.ByteArrayOutputStream
+import java.util.BitSet
 
 /**
  * aa15 の 5258 フレーム(52 58 | LEN(2) | CMD | … | CHK | 58 52)を組み立ててファイルにする。
@@ -9,13 +10,20 @@ import java.io.ByteArrayOutputStream
  * LEN = CMD〜CHK のバイト数、CHK = (CMD + Σ本体) & 0xFF（実機フレームで確認）。
  * 1 フレームが複数の通知に分かれる・1 通知に複数フレームが入る、のどちらにも耐えるようバッファで切り出す。
  * 壊れた LEN や範囲外アドレスで例外を投げない（BLE の Binder スレッドで呼ばれる）。
+ * グラスは再送しない。リンクが遅いとデータ通知が丸ごと抜けることがある（実機 2026-12-13）ので、
+ * 受け取ったバイト範囲を数え、抜けがあれば complete=false で渡す。
  */
-internal class G5FileSync(private val log: (String) -> Unit, private val onFile: (type: Int, data: ByteArray) -> Unit) {
+internal class G5FileSync(
+    private val log: (String) -> Unit,
+    private val onFile: (type: Int, data: ByteArray, complete: Boolean) -> Unit,
+) {
     private val buf = ByteArrayOutputStream()
     private var total = 0; private var type = 0
     private var file = ByteArray(0)
     /** 実際に書き込んだ終端。受信バイト数だと再送・欠損でずれるため最大アドレスで持つ。 */
     private var maxEnd = 0
+    /** 受け取ったバイト位置。抜け（0 埋めのまま）を見分ける。 */
+    private var covered = BitSet()
 
     fun feed(chunk: ByteArray) {
         if (chunk.isNotEmpty()) buf.write(chunk)
@@ -67,11 +75,11 @@ internal class G5FileSync(private val log: (String) -> Unit, private val onFile:
                 val size = be32(body, 0)
                 if (size !in 1..MAX_FILE_BYTES) {
                     log("SYNC start refused total=$size")
-                    total = 0; file = ByteArray(0); maxEnd = 0
+                    total = 0; file = ByteArray(0); maxEnd = 0; covered = BitSet()
                     return
                 }
                 total = size; type = body[4].toInt() and 0xFF
-                file = ByteArray(total); maxEnd = 0
+                file = ByteArray(total); maxEnd = 0; covered = BitSet(total)
                 log("SYNC start total=$total type=$type")
             }
             0x98 -> {
@@ -84,13 +92,15 @@ internal class G5FileSync(private val log: (String) -> Unit, private val onFile:
                 }
                 System.arraycopy(body, 4, file, addr, n)
                 maxEnd = maxOf(maxEnd, addr + n)
+                covered.set(addr, addr + n)
             }
             0x99 -> {
                 // 開始（0x97）を受けてから終了（0x99）が来る。初期値のまま呼ぶと空ファイルを通知してしまう
                 if (total <= 0) { log("SYNC end ignored: no start"); return }
                 val out = if (maxEnd >= total) file else file.copyOf(maxEnd)
-                log("SYNC end received=$maxEnd/$total")
-                onFile(type, out)
+                val missing = total - covered.cardinality()
+                log("SYNC end received=$maxEnd/$total missing=$missing")
+                onFile(type, out, missing == 0)
             }
             else -> log("SYNC cmd=0x%02X len=%d".format(cmd, body.size))
         }

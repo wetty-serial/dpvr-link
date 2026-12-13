@@ -4,7 +4,6 @@ import android.content.Context
 import dev.dpvr.g5.core.AiMode
 import dev.dpvr.g5.core.AiProvider
 import dev.dpvr.g5.core.AuthMode
-import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.Settings
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.media.MediaAudioPlayer
@@ -461,12 +460,8 @@ object AiRuntime {
         G5ConnectionService.setMicActive(active)
     }
 
-    /** 0x22 0x31 → aa15 JPEG を待つ。 */
-    private suspend fun captureGlassJpeg(): ByteArray? {
-        GlassImageBus.clearBuffered()
-        if (!CaptureController.photoForAi()) return null
-        return GlassImageBus.awaitJpeg()
-    }
+    /** 0x22 0x31 → aa15 JPEG を待つ（抜けがあれば撮り直す）。 */
+    private suspend fun captureGlassJpeg(): ByteArray? = GlassImageBus.capture()?.data
 
     private fun withStore(block: suspend (ChatBackend) -> Unit) {
         val store = runtime?.store ?: return
