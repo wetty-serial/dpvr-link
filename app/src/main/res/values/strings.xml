@@ -592,4 +592,11 @@
     <string name="first_run_done_home">ホームへ</string>
     <string name="first_run_resume">初回設定の続き</string>
     <string name="first_run_resume_hint">途中の設定を再開</string>
+    <string name="transferring_progress">転送中 %1$d/%2$d</string>
+    <string name="auto_capture_remaining">残り %1$s</string>
+    <string name="live_resolution_header">%1$d×%2$d　%3$dfps</string>
+    <string name="live_receive">受信</string>
+    <string name="live_destination">配信先</string>
+    <string name="live_receive_value">%1$d kbps　途切れ %2$d</string>
+    <string name="live_recording_elapsed">録画中 %1$02d:%2$02d</string>
 </resources>

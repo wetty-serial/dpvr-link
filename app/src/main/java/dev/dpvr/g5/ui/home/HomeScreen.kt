@@ -13,6 +13,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,33 +23,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Battery2Bar
-import androidx.compose.material.icons.filled.Battery4Bar
-import androidx.compose.material.icons.filled.Battery5Bar
-import androidx.compose.material.icons.automirrored.filled.BatteryUnknown
-import androidx.compose.material.icons.filled.BatteryAlert
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BatteryFull
-import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,16 +58,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -88,8 +84,8 @@ import dev.dpvr.g5.core.AutoCaptureState
 import dev.dpvr.g5.core.CaptureController
 import dev.dpvr.g5.core.SettingsRepository
 import dev.dpvr.g5.core.VolumeGuard
+import dev.dpvr.g5.core.autoCaptureElapsedSec
 import dev.dpvr.g5.core.autoCaptureModeLabelRes
-import dev.dpvr.g5.core.formatAutoCaptureCount
 import io.github.wettyserial.g5.state.CaptureState
 import io.github.wettyserial.g5.state.ConnectionState
 import io.github.wettyserial.g5.state.DeviceSeries
@@ -106,7 +102,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import dev.dpvr.g5.ui.theme.SlateCard
 import dev.dpvr.g5.ui.theme.Spacing
 
 /** セットアップカードが要求する権限（§1.2-7 / U6）。RECORD_AUDIO は AI 音声利用時だけ要求する。 */
@@ -169,6 +164,8 @@ internal data class HomeUiState(
     val capture: CaptureState = CaptureState(),
     val caps: Capabilities = Capabilities(),
     val transferActive: Boolean = false,
+    val transferDone: Int? = null,
+    val transferTotal: Int? = null,
     val autoCapture: AutoCaptureState = AutoCaptureState(),
     val volumeMedia: Int = 8,
     val volumeMuted: Boolean = false,
@@ -262,6 +259,8 @@ fun HomeScreen(
             capture = capture,
             caps = caps,
             transferActive = transferActive,
+            transferDone = (transfer as? G5WifiClient.TransferState.Downloading)?.index,
+            transferTotal = (transfer as? G5WifiClient.TransferState.Downloading)?.total,
             autoCapture = autoCapture,
             volumeMedia = if (appSettings.glassVolumeMuted) 0 else glassVolume?.media ?: appSettings.glassVolumeMedia,
             volumeMuted = appSettings.glassVolumeMuted,
@@ -405,8 +404,8 @@ internal fun HomeContent(
     val loader = rememberMediaImageLoader()
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        contentPadding = PaddingValues(bottom = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         if (state.firstRunResume) {
             item {
@@ -415,7 +414,9 @@ internal fun HomeContent(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.lg),
                 ) {
                     Row(
                         modifier = Modifier
@@ -445,19 +446,20 @@ internal fun HomeContent(
         }
         if (!state.associated || state.permissionsMissing) {
             item {
-                SetupCard(
-                    permissionsMissing = state.permissionsMissing,
-                    permanentlyDenied = state.permanentlyDenied,
-                    associated = state.associated,
-                    canAssociate = !state.associated && !state.blePermissionsMissing,
-                    onPermission = onPermission,
-                    onAssociate = onAssociate,
-                )
+                Box(modifier = Modifier.padding(horizontal = Spacing.lg)) {
+                    SetupCard(
+                        permissionsMissing = state.permissionsMissing,
+                        permanentlyDenied = state.permanentlyDenied,
+                        associated = state.associated,
+                        canAssociate = !state.associated && !state.blePermissionsMissing,
+                        onPermission = onPermission,
+                        onAssociate = onAssociate,
+                    )
+                }
             }
         }
         item {
-            ConnectionCard(
-                name = state.deviceName,
+            StatusBlock(
                 connection = state.connection,
                 everReady = state.everReady,
                 battery = state.battery,
@@ -467,15 +469,20 @@ internal fun HomeContent(
         }
         if (state.caps.photoAvailable || state.caps.videoAvailable || state.caps.audioAvailable) {
             item {
-                CapturePanel(
+                CaptureGroup(
                     capture = state.capture,
                     caps = state.caps,
                     connected = state.connection == ConnectionState.READY,
                     transferActive = state.transferActive,
-                    autoCapture = state.autoCapture,
                     onTakePhoto = onTakePhoto,
                     onToggleVideo = onToggleVideo,
                     onToggleAudio = onToggleAudio,
+                    onOpenAutoCapture = onOpenAutoCapture,
+                )
+            }
+            item {
+                AutoCaptureRow(
+                    autoCapture = state.autoCapture,
                     onOpenAutoCapture = onOpenAutoCapture,
                     onStopAutoCapture = onStopAutoCapture,
                 )
@@ -491,7 +498,15 @@ internal fun HomeContent(
             )
         }
         if (state.caps.hasCamera || state.caps.series == DeviceSeries.UNKNOWN) {
-            item { RecentMedia(recent = state.recent, loader = loader, onShowAll = onShowAll) }
+            item {
+                RecentMedia(
+                    recent = state.recent,
+                    loader = loader,
+                    onShowAll = onShowAll,
+                    transferDone = state.transferDone,
+                    transferTotal = state.transferTotal,
+                )
+            }
         }
     }
 }
@@ -550,8 +565,7 @@ internal fun PairingDialog(onDismiss: () -> Unit, onStart: () -> Unit) {
 }
 
 @Composable
-private fun ConnectionCard(
-    name: String,
+private fun StatusBlock(
     connection: ConnectionState,
     everReady: Boolean,
     battery: Battery?,
@@ -570,272 +584,414 @@ private fun ConnectionCard(
     )
     // 未接続の電池・装着は古い値なので出さない
     val shown = battery.takeIf { connected }
-    val level = shown?.let { batteryLevel(it.percent, it.charging) }
-    SlateCard(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.Bluetooth,
-                    contentDescription = null,
-                    tint = if (connected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(Spacing.md))
+    val percent = shown?.percent?.coerceIn(0, 100)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg)
+            .height(72.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        if (percent != null && percent > 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(percent / 100f)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    name,
-                    style = MaterialTheme.typography.titleLarge,
+                    text = status,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (label == ConnectionLabel.CONNECTING || label == ConnectionLabel.RECONNECTING) {
-                    CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
-                }
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-            ) {
-                Chip(
-                    text = status,
-                    container = if (connected) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    content = if (connected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (hasWearDetect) {
-                    Chip(
+                    Text(
                         text = wearLabel(wear, connected),
-                        container = if (connected && wear == WearState.WORN) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        content = if (connected && wear == WearState.WORN) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Chip(
-                    text = shown?.let { stringResource(R.string.battery_percent, it.percent) } ?: "—",
-                    container = when (level) {
-                        BatteryLevel.ALERT -> MaterialTheme.colorScheme.errorContainer
-                        BatteryLevel.CHARGING -> MaterialTheme.colorScheme.secondaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    content = when (level) {
-                        BatteryLevel.ALERT -> MaterialTheme.colorScheme.onErrorContainer
-                        BatteryLevel.CHARGING -> MaterialTheme.colorScheme.onSecondaryContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
             }
+            if (label == ConnectionLabel.CONNECTING || label == ConnectionLabel.RECONNECTING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = Spacing.stroke,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(Modifier.width(Spacing.sm))
+            }
+            BatteryPercent(percent)
         }
     }
 }
 
-private fun batteryIcon(level: BatteryLevel?): ImageVector = when (level) {
-    BatteryLevel.ALERT -> Icons.Filled.BatteryAlert
-    BatteryLevel.CHARGING -> Icons.Filled.BatteryChargingFull
-    BatteryLevel.LOW -> Icons.Filled.Battery2Bar
-    BatteryLevel.MEDIUM -> Icons.Filled.Battery4Bar
-    BatteryLevel.HIGH -> Icons.Filled.Battery5Bar
-    BatteryLevel.FULL -> Icons.Filled.BatteryFull
-    null -> Icons.AutoMirrored.Filled.BatteryUnknown
+/** 残量は数字だけを大きく、% を小さく添える（等幅数字で桁揺れを防ぐ）。 */
+@Composable
+private fun BatteryPercent(percent: Int?) {
+    val style = MaterialTheme.typography.displaySmall.copy(
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
+    )
+    Text(
+        text = buildAnnotatedString {
+            append(percent?.toString() ?: "—")
+            if (percent != null) {
+                withStyle(SpanStyle(fontSize = 20.sp)) { append("%") }
+            }
+        },
+        style = style,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        maxLines = 1,
+    )
 }
 
 @Composable
-private fun CapturePanel(
+private fun CaptureGroup(
     capture: CaptureState,
     caps: Capabilities,
     connected: Boolean,
     transferActive: Boolean,
-    autoCapture: AutoCaptureState,
     onTakePhoto: () -> Unit,
     onToggleVideo: () -> Unit,
     onToggleAudio: () -> Unit,
     onOpenAutoCapture: (AutoCaptureMode) -> Unit,
-    onStopAutoCapture: () -> Unit,
 ) {
-    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val enabled = connected && !transferActive
     fun tap(action: () -> Unit) {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         action()
     }
-    SlateCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text(
-                    stringResource(R.string.capture_panel),
-                    style = MaterialTheme.typography.titleSmall,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg)
+            .height(360.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (caps.photoAvailable) {
+            ShootKey(
+                label = stringResource(R.string.capture_photo),
+                enabled = enabled,
+                onClick = { tap(onTakePhoto) },
+                onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.PHOTO_INTERVAL) } },
+                modifier = Modifier.weight(1.3f),
+            )
+        } else {
+            Spacer(Modifier.weight(1.3f))
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            if (caps.videoAvailable) {
+                VideoKey(
+                    label = stringResource(if (capture.video) R.string.capture_video_stop else R.string.capture_video),
+                    active = capture.video,
+                    enabled = enabled,
+                    onClick = { tap(onToggleVideo) },
+                    onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.CONTINUOUS_VIDEO) } },
                     modifier = Modifier.weight(1f),
                 )
-                val activeMode = autoCapture.mode
-                if (!autoCapture.isActive) {
-                    // 長押しだけでは気づけないので、実行していないときは常設の入口を出す
-                    Chip(
-                        text = stringResource(R.string.auto_capture_entry),
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                        content = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = { onOpenAutoCapture(autoCapture.mode ?: AutoCaptureMode.PHOTO_INTERVAL) },
-                    )
-                }
-                if (transferActive) {
-                    Chip(
-                        text = stringResource(R.string.transferring),
-                        container = MaterialTheme.colorScheme.errorContainer,
-                        content = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
-            val activeMode = autoCapture.mode
-            if (autoCapture.isActive && activeMode != null) {
-                // 実行中は状態（モード・件数・経過・待機理由）と停止を 1 行で出す
-                val elapsedText = rememberAutoCaptureElapsedText(autoCapture)
-                val modeText = stringResource(autoCaptureModeLabelRes(activeMode))
-                val countText = formatAutoCaptureCount(context, activeMode, autoCapture.count)
-                val phaseText = when (autoCapture.phase) {
-                    AutoCapturePhase.PAUSED_TRANSFER -> stringResource(R.string.auto_capture_paused_transfer)
-                    AutoCapturePhase.WAITING_RECONNECT -> stringResource(R.string.auto_capture_waiting_reconnect)
-                    else -> null
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    Text(
-                        text = listOfNotNull(
-                            stringResource(R.string.auto_capture_chip, modeText, countText, elapsedText),
-                            phaseText,
-                        ).joinToString("・"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onStopAutoCapture) {
-                        Text(stringResource(R.string.auto_capture_stop))
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (caps.photoAvailable) {
-                    CaptureButton(
-                        icon = Icons.Filled.PhotoCamera,
-                        label = stringResource(R.string.capture_photo),
-                        active = false,
-                        enabled = enabled,
-                        elapsedKey = "photo",
-                        primary = true,
-                        onClick = { tap(onTakePhoto) },
-                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.PHOTO_INTERVAL) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (caps.videoAvailable) {
-                    CaptureButton(
-                        icon = Icons.Filled.FiberManualRecord,
-                        label = stringResource(if (capture.video) R.string.capture_video_stop else R.string.capture_video),
-                        active = capture.video,
-                        enabled = enabled,
-                        elapsedKey = "video",
-                        accentIcon = true,
-                        onClick = { tap(onToggleVideo) },
-                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.CONTINUOUS_VIDEO) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (caps.audioAvailable) {
-                    CaptureButton(
-                        icon = Icons.Filled.Mic,
-                        label = stringResource(if (capture.audio) R.string.capture_audio_stop else R.string.capture_audio),
-                        active = capture.audio,
-                        enabled = enabled,
-                        elapsedKey = "audio",
-                        onClick = { tap(onToggleAudio) },
-                        onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_AUDIO) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            if (caps.audioAvailable) {
+                AudioKey(
+                    label = stringResource(if (capture.audio) R.string.capture_audio_stop else R.string.capture_audio),
+                    active = capture.audio,
+                    enabled = enabled,
+                    onClick = { tap(onToggleAudio) },
+                    onLongClick = { tap { onOpenAutoCapture(AutoCaptureMode.INFINITE_AUDIO) } },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
             }
         }
     }
 }
 
-/**
- * 横並び 3 均等・高さ 64dp 以上の操作ボタン。撮影は primary 塗り、録画・録音中は tertiary で強調。
- * 動画は朱色ドット、録音はマイクアイコンで誤タップを防ぐ。長押しで自動撮影。
- */
+/** 左の撮影キー。primary 塗りに onPrimary の輪を置く。長押しで間隔写真の自動撮影。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CaptureButton(
-    icon: ImageVector,
+private fun ShootKey(
     label: String,
-    active: Boolean,
     enabled: Boolean,
-    elapsedKey: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    accentIcon: Boolean = false,
 ) {
-    val elapsed = elapsedLabel(active, elapsedKey)
-    val containerColor = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
-        active -> MaterialTheme.colorScheme.tertiary
-        primary -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-        active -> MaterialTheme.colorScheme.onTertiary
-        primary -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val container = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
     Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = contentColor,
+        modifier = modifier.fillMaxHeight(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp, bottomStart = 28.dp),
+        color = container,
+        contentColor = content,
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
+                .fillMaxSize()
                 .combinedClickable(
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(Spacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (accentIcon && !active) MaterialTheme.colorScheme.tertiary else LocalContentColor.current,
+            Box(modifier = Modifier.size(88.dp).border(6.dp, content, CircleShape))
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 34.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.width(Spacing.xs))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                if (active) {
-                    Text(elapsed, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** 右上の録画キー。録画中は error 塗り＋経過、待機は secondaryContainer に朱点。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VideoKey(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+        active -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        active -> MaterialTheme.colorScheme.onError
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val elapsed = elapsedLabel(active, "video")
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 28.dp, bottomEnd = 8.dp, bottomStart = 8.dp),
+        color = container,
+        contentColor = content,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+                .padding(Spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (active) {
+                Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(elapsed, style = TimerTextStyle())
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+                    Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
+}
+
+/** 右下の録音キー。録音中は error 色（既存どおり本体の赤に合わせる）。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AudioKey(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+        active -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        active -> MaterialTheme.colorScheme.onError
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val elapsed = elapsedLabel(active, "audio")
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomEnd = 28.dp, bottomStart = 8.dp),
+        color = container,
+        contentColor = content,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .combinedClickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+                .padding(Spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(label, style = KeyLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (active) {
+                Text(
+                    text = elapsed,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyLabelStyle() = MaterialTheme.typography.titleLarge.copy(
+    fontSize = 22.sp,
+    lineHeight = 28.sp,
+    fontWeight = FontWeight.Medium,
+)
+
+@Composable
+private fun TimerTextStyle() = MaterialTheme.typography.headlineMedium.copy(
+    fontSize = 32.sp,
+    lineHeight = 38.sp,
+    fontFeatureSettings = "tnum",
+    fontWeight = FontWeight.Medium,
+)
+
+/**
+ * ボタン下の自動撮影行。実行中はモード・間隔・残り時間、停止は行内のボタン。
+ * 未実行は既存の入口（自動）をシェブロン付きで出し、押すとダイアログを開く。
+ */
+@Composable
+private fun AutoCaptureRow(
+    autoCapture: AutoCaptureState,
+    onOpenAutoCapture: (AutoCaptureMode) -> Unit,
+    onStopAutoCapture: () -> Unit,
+) {
+    val mode = autoCapture.mode ?: AutoCaptureMode.PHOTO_INTERVAL
+    val active = autoCapture.isActive && autoCapture.mode != null
+    val modeText = stringResource(autoCaptureModeLabelRes(mode))
+    val paramText = formatAutoCaptureParam(mode, autoCapture)
+    val phaseText = when (autoCapture.phase) {
+        AutoCapturePhase.PAUSED_TRANSFER -> stringResource(R.string.auto_capture_paused_transfer)
+        AutoCapturePhase.WAITING_RECONNECT -> stringResource(R.string.auto_capture_waiting_reconnect)
+        else -> null
+    }
+    val remaining = if (active) rememberAutoCaptureRemainingText(autoCapture) else null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(role = Role.Button) { onOpenAutoCapture(mode) }
+            .padding(horizontal = Spacing.xl),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(if (active) R.string.auto_capture_title else R.string.auto_capture_entry),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (active) {
+                Text(
+                    text = listOfNotNull(modeText, paramText, phaseText).joinToString("・"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (active) {
+            if (remaining != null) {
+                Text(
+                    text = remaining,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onStopAutoCapture) {
+                Text(stringResource(R.string.auto_capture_stop))
+            }
+        } else {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun formatAutoCaptureParam(mode: AutoCaptureMode, state: AutoCaptureState): String = when (mode) {
+    AutoCaptureMode.PHOTO_INTERVAL,
+    AutoCaptureMode.VIDEO_INTERVAL -> formatAutoCaptureDuration(state.params.intervalSec)
+    AutoCaptureMode.CONTINUOUS_VIDEO -> formatAutoCaptureDuration(state.params.clipSec)
+    AutoCaptureMode.INFINITE_VIDEO -> formatAutoCaptureDuration(state.params.totalSec, zeroAsUnlimited = true)
+    AutoCaptureMode.INFINITE_AUDIO -> formatAutoCaptureDuration(state.params.segmentSec)
+}
+
+/** 合計時間があるモードだけ残り時間を 1 秒周期で返す（無制限は null）。 */
+@Composable
+private fun rememberAutoCaptureRemainingText(state: AutoCaptureState): String? {
+    val totalSec = state.params.totalSec
+    if (totalSec <= 0) return null
+    var remainingSec by remember(state.startedAtMs) {
+        mutableIntStateOf((totalSec - autoCaptureElapsedSec(state.startedAtMs)).coerceAtLeast(0))
+    }
+    LaunchedEffect(state.isActive, state.startedAtMs, totalSec) {
+        if (!state.isActive) return@LaunchedEffect
+        while (true) {
+            remainingSec = (totalSec - autoCaptureElapsedSec(state.startedAtMs)).coerceAtLeast(0)
+            delay(1_000L)
+        }
+    }
+    return stringResource(R.string.auto_capture_remaining, formatAutoCaptureDuration(remainingSec))
 }
 
 /**
@@ -895,65 +1051,92 @@ private fun startServiceIfReady(context: Context) {
     g5.pairing.onAssociated()
 }
 
+private val ThumbShape = RoundedCornerShape(12.dp)
+private val FirstThumbShape = RoundedCornerShape(topStart = 28.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 28.dp)
+private val MoreShape = RoundedCornerShape(topStart = 12.dp, topEnd = 28.dp, bottomEnd = 28.dp, bottomStart = 12.dp)
+
 @Composable
-private fun RecentMedia(recent: List<LocalMedia>, loader: coil3.ImageLoader, onShowAll: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.media_latest),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onShowAll) { Text(stringResource(R.string.media_all)) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            if (recent.isEmpty()) {
+private fun RecentMedia(
+    recent: List<LocalMedia>,
+    loader: coil3.ImageLoader,
+    onShowAll: () -> Unit,
+    transferDone: Int?,
+    transferTotal: Int?,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg)
+            .height(96.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (recent.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(RECENT_SLOTS.toFloat())
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     stringResource(R.string.media_empty),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = Spacing.sm),
                 )
-            } else {
-                recent.take(RECENT_SLOTS).forEach { media ->
+            }
+        } else {
+            recent.take(RECENT_SLOTS).forEachIndexed { index, media ->
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     MediaThumbnail(
                         media = media,
                         loader = loader,
                         modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(MaterialTheme.shapes.extraSmall)
+                            .fillMaxSize()
+                            .clip(if (index == 0) FirstThumbShape else ThumbShape)
                             .clickable(role = Role.Button, onClick = onShowAll),
                     )
-                }
-                // 3 件未満のときに 1 枚が太らないよう、残りは空きとして 1/3 幅を保つ
-                repeat((RECENT_SLOTS - recent.size).coerceAtLeast(0)) {
-                    Spacer(Modifier.weight(1f))
+                    if (index == 0 && transferDone != null && transferTotal != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(Spacing.sm),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.transferring_progress, transferDone, transferTotal),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
+            // 3 件未満のときに 1 枚が太らないよう、残りは空きとして 1/4 幅を保つ
+            repeat((RECENT_SLOTS - recent.size).coerceAtLeast(0)) {
+                Spacer(Modifier.weight(1f))
+            }
         }
-    }
-}
-
-@Composable
-private fun Chip(text: String, container: Color, content: Color, onClick: (() -> Unit)? = null) {
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(role = Role.Button, onClick = onClick)
-    } else {
-        Modifier
-    }
-    Surface(
-        color = container,
-        shape = MaterialTheme.shapes.small,
-        modifier = Modifier.clip(MaterialTheme.shapes.small).then(clickMod),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium,
-            color = content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-        )
+        Surface(
+            shape = MoreShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(MoreShape)
+                    .clickable(role = Role.Button, onClick = onShowAll),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(R.string.media_all),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                )
+            }
+        }
     }
 }

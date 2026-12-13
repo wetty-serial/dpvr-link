@@ -1,7 +1,5 @@
 package dev.dpvr.g5.ui.live
 
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.heightIn
 import dev.dpvr.g5.g5
 
 import android.content.pm.ActivityInfo
@@ -14,7 +12,6 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,34 +21,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,12 +62,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -100,13 +98,9 @@ import io.github.wettyserial.g5.wifi.G5WifiClient
 import dev.dpvr.g5.ui.LocalAppNavigate
 import dev.dpvr.g5.ui.findActivity
 import dev.dpvr.g5.ui.settings.SettingsRoutes
+import dev.dpvr.g5.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import dev.dpvr.g5.ui.theme.SlateCard
-import dev.dpvr.g5.ui.theme.Spacing
-
-/** 左右 2 ペイン（映像｜操作）へ切り替える幅（§1.4-15 / §3 U8-⑤）。 */
-private val WIDE_LAYOUT_MIN_WIDTH = 600.dp
 
 /**
  * ライブ（設計書 §3 U8）。映像は TextureView に MediaCodec が描き、回転は setTransform で入れる
@@ -296,8 +290,6 @@ internal fun LiveScreenContent(
 ) {
     val preview = state.preview
     val playing = preview as? G5RtspClient.State.Playing
-    // 回転後（縦撮りなら 3:4）の枠で出す
-    val ratio = LiveRotation.displayRatio(playing?.width ?: 640, playing?.height ?: 480, state.rotation)
     val previewRunning = preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing
     val streaming = state.stream is LiveStreamer.State.Live ||
         state.stream is LiveStreamer.State.Connecting ||
@@ -305,92 +297,21 @@ internal fun LiveScreenContent(
     val recording = state.record is LiveRecorder.State.Recording
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val wide = maxWidth >= WIDE_LAYOUT_MIN_WIDTH
-        if (wide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val fitted = fit(maxWidth, maxHeight, ratio)
-                            VideoPane(
-                                ratio = ratio,
-                                preview = preview,
-                                record = state.record,
-                                playing = playing,
-                                recording = recording,
-                                showVideo = !fullscreen,
-                                onRotate = onRotate,
-                                onFullscreen = onFullscreen,
-                                onRetry = onRetry,
-                                surface = videoSurface,
-                                modifier = Modifier.size(fitted.first, fitted.second),
-                            )
-                        }
-                    }
-                    CorrectionChips(
-                        audio = state.audio,
-                        lowLight = state.lowLight,
-                        enhance = state.enhance,
-                        stabilize = state.stabilize,
-                        playing = playing,
-                        onAudio = onAudio,
-                        onLowLight = onLowLight,
-                        onEnhance = onEnhance,
-                        onStabilize = onStabilize,
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    ControlCard(
-                        record = state.record,
-                        stream = state.stream,
-                        profiles = state.profiles,
-                        selected = state.selected,
-                        selectedIndex = state.selectedIndex,
-                        streaming = streaming,
-                        recording = recording,
-                        link = state.link,
-                        playing = playing,
-                        previewRunning = previewRunning,
-                        onTogglePreview = onTogglePreview,
-                        onToggleRecording = onToggleRecording,
-                        onStart = onStartStream,
-                        onStop = onStopStream,
-                        onSelect = onSelectProfile,
-                        onSettings = onOpenStreamSettings,
-                    )
-                }
-            }
-        } else {
+        // 画面が低い（横向きなど）ときだけ本体をスクロールさせ、操作ボタンは常に下端へ置く
+        val scrollable = maxHeight < 800.dp
+        val scrollState = rememberScrollState()
+        Column(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    .weight(1f)
+                    .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier),
             ) {
+                LiveHeader(
+                    playing = playing,
+                    previewRunning = previewRunning,
+                    onTogglePreview = onTogglePreview,
+                )
                 VideoPane(
-                    ratio = ratio,
                     preview = preview,
                     record = state.record,
                     playing = playing,
@@ -400,9 +321,10 @@ internal fun LiveScreenContent(
                     onFullscreen = onFullscreen,
                     onRetry = onRetry,
                     surface = videoSurface,
-                    modifier = Modifier.fillMaxWidth(),
+                    // 縦に余裕があれば映像を伸ばして下の空きを埋める（低い画面はスクロールで 300dp 固定）
+                    modifier = if (scrollable) Modifier.height(300.dp) else Modifier.weight(1f).heightIn(min = 300.dp),
                 )
-                CorrectionChips(
+                CorrectionList(
                     audio = state.audio,
                     lowLight = state.lowLight,
                     enhance = state.enhance,
@@ -413,36 +335,430 @@ internal fun LiveScreenContent(
                     onEnhance = onEnhance,
                     onStabilize = onStabilize,
                 )
-                ControlCard(
-                    record = state.record,
-                    stream = state.stream,
-                    profiles = state.profiles,
-                    selected = state.selected,
-                    selectedIndex = state.selectedIndex,
-                    streaming = streaming,
-                    recording = recording,
-                    link = state.link,
+                LiveStatus(
+                    state = state,
                     playing = playing,
                     previewRunning = previewRunning,
-                    onTogglePreview = onTogglePreview,
-                    onToggleRecording = onToggleRecording,
-                    onStart = onStartStream,
-                    onStop = onStopStream,
-                    onSelect = onSelectProfile,
-                    onSettings = onOpenStreamSettings,
+                    streaming = streaming,
+                    onSelectProfile = onSelectProfile,
+                    onOpenStreamSettings = onOpenStreamSettings,
                 )
             }
+            BottomActions(
+                recording = recording,
+                streaming = streaming,
+                selected = state.selected,
+                onToggleRecording = onToggleRecording,
+                onStartStream = onStartStream,
+                onStopStream = onStopStream,
+            )
+        }
+    }
+}
+
+/** 上部バー（64dp）: タイトル・解像度/フレームレート・プレビュー停止/開始。 */
+@Composable
+private fun LiveHeader(
+    playing: G5RtspClient.State.Playing?,
+    previewRunning: Boolean,
+    onTogglePreview: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.tab_live),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        if (playing != null && playing.width > 0) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stringResource(R.string.live_resolution_header, playing.width, playing.height, playing.fps),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onTogglePreview) {
+            Text(
+                stringResource(
+                    if (previewRunning) R.string.live_preview_stopped else R.string.live_preview_start,
+                ),
+            )
         }
     }
 }
 
 /**
- * 映像枠と状態オーバーレイ（§3 U8-②）。停止・接続中・失敗を黒い四角のまま放置しない。
+ * 音声・暗所補正・鮮明化・手振れ補正の縦セグメント。行全体がチェックボックスとして切り替わる。
+ * 音声と暗所補正は再生中だけ、鮮明化と手振れ補正は常に切り替えられる。
+ */
+@Composable
+private fun CorrectionList(
+    audio: Boolean,
+    lowLight: Boolean,
+    enhance: Boolean,
+    stabilize: Boolean,
+    playing: G5RtspClient.State.Playing?,
+    onAudio: (Boolean) -> Unit,
+    onLowLight: (Boolean) -> Unit,
+    onEnhance: (Boolean) -> Unit,
+    onStabilize: (Boolean) -> Unit,
+) {
+    val rows = listOf(
+        Triple(stringResource(R.string.live_audio), audio, playing != null),
+        Triple(stringResource(R.string.live_low_light), lowLight, playing != null),
+        Triple(stringResource(R.string.live_enhance), enhance, true),
+        Triple(stringResource(R.string.live_stabilize), stabilize, true),
+    )
+    val callbacks = listOf(onAudio, onLowLight, onEnhance, onStabilize)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        rows.forEachIndexed { index, (label, checked, enabled) ->
+            ToggleRow(
+                label = label,
+                checked = checked,
+                enabled = enabled,
+                shape = segmentShape(index, rows.size),
+                onCheckedChange = callbacks[index],
+            )
+        }
+    }
+}
+
+/** セグメント 1 行（56dp）。先頭だけ上 20dp、末尾だけ下 20dp、中間は 4dp の角丸。 */
+@Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    shape: RoundedCornerShape,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+private fun segmentShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 20.dp
+    val inner = 4.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else inner,
+        topEnd = if (index == 0) outer else inner,
+        bottomStart = if (index == count - 1) outer else inner,
+        bottomEnd = if (index == count - 1) outer else inner,
+    )
+}
+
+/** 受信・配信先の 2 列グリッド。配信先が複数あるときだけ選択チップをここへ置く。 */
+@Composable
+private fun LiveStatus(
+    state: LiveUiState,
+    playing: G5RtspClient.State.Playing?,
+    previewRunning: Boolean,
+    streaming: Boolean,
+    onSelectProfile: (Int) -> Unit,
+    onOpenStreamSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(top = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatusRow(key = stringResource(R.string.live_receive)) {
+            ReceiveValue(playing = playing, link = state.link, previewRunning = previewRunning)
+        }
+        StatusRow(key = stringResource(R.string.live_destination)) {
+            Text(
+                text = state.selected?.name ?: stringResource(R.string.live_stream_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onOpenStreamSettings) {
+                Text(stringResource(R.string.live_stream_settings))
+            }
+        }
+        if (state.profiles.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                state.profiles.forEachIndexed { index, profile ->
+                    FilterChip(
+                        selected = index == state.selectedIndex,
+                        onClick = { onSelectProfile(index) },
+                        enabled = !streaming,
+                        label = { Text(profile.name) },
+                    )
+                }
+            }
+        }
+        StreamStatusLine(state.stream)
+        RecordStatusLine(state.record)
+    }
+}
+
+@Composable
+private fun StatusRow(
+    key: String,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            key,
+            modifier = Modifier.width(64.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+/** 受信値。再生中は kbps と途切れ回数（全角スペース区切り）、接続段階は従来どおり出す。 */
+@Composable
+private fun ReceiveValue(
+    playing: G5RtspClient.State.Playing?,
+    link: G5WifiClient.Link,
+    previewRunning: Boolean,
+) {
+    if (playing != null) {
+        val error = playing.stalls > 0 || playing.kbps == 0
+        Text(
+            stringResource(R.string.live_receive_value, playing.kbps, playing.stalls),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        return
+    }
+    if (!previewRunning) {
+        Text(
+            stringResource(R.string.live_state_idle),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    val text = when (link) {
+        G5WifiClient.Link.Idle, G5WifiClient.Link.Requesting -> stringResource(R.string.live_link_requesting)
+        G5WifiClient.Link.Searching -> stringResource(R.string.live_link_searching)
+        is G5WifiClient.Link.Connecting -> stringResource(R.string.live_link_connecting, link.attempt, link.max)
+        G5WifiClient.Link.Linked -> stringResource(R.string.live_link_linked)
+        G5WifiClient.Link.Lost -> stringResource(R.string.live_link_lost)
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (link == G5WifiClient.Link.Lost) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+    )
+}
+
+/** 配信の接続中・再接続中・失敗はここに残す（録画中と配信停止はボタン側で示す）。 */
+@Composable
+private fun StreamStatusLine(stream: LiveStreamer.State) {
+    when (stream) {
+        LiveStreamer.State.Idle -> Unit
+        LiveStreamer.State.Connecting -> StatusProgress(stringResource(R.string.live_state_connecting))
+        is LiveStreamer.State.Reconnecting -> StatusProgress(
+            stringResource(R.string.live_state_reconnecting, stream.attempt, stream.max),
+        )
+        is LiveStreamer.State.Live -> Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.live_state_live),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            Text(
+                stringResource(R.string.live_kbps, stream.kbps),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.live_elapsed, stream.elapsedSec / 60, stream.elapsedSec % 60),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is LiveStreamer.State.Failed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.live_state_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                stream.reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordStatusLine(record: LiveRecorder.State) {
+    if (record is LiveRecorder.State.Failed) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.live_rec_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                record.reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusProgress(text: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = Spacing.stroke)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** 下端の 2 大ボタン（64dp・全角丸）。録画中は赤、配信中も赤で停止を示す。 */
+@Composable
+private fun BottomActions(
+    recording: Boolean,
+    streaming: Boolean,
+    selected: StreamProfile?,
+    onToggleRecording: () -> Unit,
+    onStartStream: () -> Unit,
+    onStopStream: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (recording) {
+            Button(
+                onClick = onToggleRecording,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                RecordingLabel(recording = true)
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onToggleRecording,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp),
+                shape = CircleShape,
+            ) {
+                RecordingLabel(recording = false)
+            }
+        }
+        FilledTonalButton(
+            onClick = { if (streaming) onStopStream() else onStartStream() },
+            enabled = streaming || selected != null,
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp),
+            shape = CircleShape,
+            colors = if (streaming) {
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                )
+            } else {
+                ButtonDefaults.filledTonalButtonColors()
+            },
+        ) {
+            Text(stringResource(if (streaming) R.string.live_stream_stop else R.string.live_stream_start))
+        }
+    }
+}
+
+@Composable
+private fun RecordingLabel(recording: Boolean) {
+    Icon(
+        Icons.Filled.FiberManualRecord,
+        contentDescription = null,
+        modifier = Modifier.size(20.dp),
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(stringResource(if (recording) R.string.live_rec_stop else R.string.live_rec_start))
+}
+
+/**
+ * 映像枠（左右 16dp・角丸 28dp。高さは呼び出し側が決める）と状態オーバーレイ。
  * 全画面表示中は本体側の Surface を外しておく（同じ TextureView を 2 枚にしない）。
  */
 @Composable
 private fun VideoPane(
-    ratio: Float,
     preview: G5RtspClient.State,
     record: LiveRecorder.State,
     playing: G5RtspClient.State.Playing?,
@@ -452,131 +768,95 @@ private fun VideoPane(
     onFullscreen: () -> Unit,
     onRetry: () -> Unit,
     surface: @Composable (Modifier) -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.aspectRatio(ratio),
-        shape = MaterialTheme.shapes.medium,
-        color = Color.Black,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (showVideo) {
-                // 映像面は接続中から置いておく。デコーダは Surface が無いと作られず、
-                // Playing はデコード出力で初めて立つため、Playing まで待つと永遠に黒画面になる。
-                if (preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing) {
-                    surface(Modifier.fillMaxSize())
-                }
-                when (preview) {
-                    G5RtspClient.State.Idle -> VideoMessage(
-                        icon = Icons.Filled.VideocamOff,
-                        text = stringResource(R.string.live_preview_stopped),
-                    )
-                    G5RtspClient.State.Connecting -> VideoMessage(
-                        progress = true,
-                        text = stringResource(R.string.live_state_connecting),
-                    )
-                    is G5RtspClient.State.Playing -> Unit
-                    is G5RtspClient.State.Failed -> VideoMessage(
-                        icon = Icons.Filled.ErrorOutline,
-                        text = stringResource(R.string.live_state_failed),
-                        detail = preview.reason,
-                        action = stringResource(R.string.common_retry),
-                        onAction = onRetry,
-                    )
-                }
-                if (recording && record is LiveRecorder.State.Recording) {
-                    VideoOverlayPill(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(Spacing.sm),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(Spacing.sm)
-                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(
-                            text = stringResource(
-                                R.string.live_elapsed,
-                                record.elapsedMs / 60_000,
-                                record.elapsedMs / 1000 % 60,
-                            ),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
-                if (playing != null && playing.width > 0) {
-                    VideoOverlayPill(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(Spacing.sm),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.live_resolution_value,
-                                playing.width,
-                                playing.height,
-                                playing.fps,
-                            ),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
-                Row(
+        if (showVideo) {
+            // 映像面は接続中から置いておく。デコーダは Surface が無いと作られず、
+            // Playing はデコード出力で初めて立つため、Playing まで待つと永遠に黒画面になる。
+            if (preview is G5RtspClient.State.Connecting || preview is G5RtspClient.State.Playing) {
+                surface(Modifier.fillMaxSize())
+            }
+            when (preview) {
+                G5RtspClient.State.Idle -> VideoMessage(
+                    icon = Icons.Filled.VideocamOff,
+                    text = stringResource(R.string.live_preview_stopped),
+                )
+                G5RtspClient.State.Connecting -> VideoMessage(
+                    progress = true,
+                    text = stringResource(R.string.live_state_connecting),
+                )
+                is G5RtspClient.State.Playing -> Unit
+                is G5RtspClient.State.Failed -> VideoMessage(
+                    icon = Icons.Filled.ErrorOutline,
+                    text = stringResource(R.string.live_state_failed),
+                    detail = preview.reason,
+                    action = stringResource(R.string.common_retry),
+                    onAction = onRetry,
+                )
+            }
+            if (recording && record is LiveRecorder.State.Recording) {
+                Surface(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(Spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        .align(Alignment.TopStart)
+                        .padding(16.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
                 ) {
-                    VideoOverlayPill(onClick = onRotate) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.RotateRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.live_rec_rotate), style = MaterialTheme.typography.labelSmall)
-                    }
-                    VideoOverlayPill(onClick = onFullscreen, enabled = playing != null) {
-                        Icon(
-                            Icons.Filled.Fullscreen,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.live_fullscreen), style = MaterialTheme.typography.labelSmall)
-                    }
+                    Text(
+                        text = stringResource(
+                            R.string.live_recording_elapsed,
+                            record.elapsedMs / 60_000,
+                            record.elapsedMs / 1000 % 60,
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    )
                 }
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VideoPill(label = stringResource(R.string.live_rec_rotate), onClick = onRotate)
+                VideoPill(
+                    label = stringResource(R.string.live_fullscreen),
+                    onClick = onFullscreen,
+                    enabled = playing != null,
+                )
             }
         }
     }
 }
 
-/** 映像に重ねる半透明ダークの計器ピル。 */
+/** 映像に重ねる小さなピル（surfaceContainerHighest・全角丸）。 */
 @Composable
-private fun VideoOverlayPill(
-    modifier: Modifier = Modifier,
+private fun VideoPill(
+    label: String,
+    onClick: () -> Unit,
     enabled: Boolean = true,
-    onClick: (() -> Unit)? = null,
-    content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.small
-    val clickModifier = if (onClick != null) {
-        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    } else {
-        Modifier
-    }
     Surface(
-        color = Color.Black.copy(alpha = 0.58f),
-        contentColor = Color.White.copy(alpha = if (enabled) 1f else 0.5f),
-        shape = shape,
-        modifier = modifier.then(clickModifier),
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
         )
     }
 }
@@ -590,6 +870,9 @@ private fun VideoMessage(
     progress: Boolean = false,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
 ) {
     Column(
         modifier = Modifier
@@ -600,24 +883,24 @@ private fun VideoMessage(
     ) {
         when {
             progress -> CircularProgressIndicator(
-                color = Color.White,
+                color = accentColor,
                 strokeWidth = Spacing.stroke,
                 modifier = Modifier.size(28.dp),
             )
             icon != null -> Icon(
                 icon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.7f),
+                tint = secondaryColor,
                 modifier = Modifier.size(40.dp),
             )
         }
         Spacer(Modifier.height(Spacing.sm))
-        Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Text(text, color = contentColor, style = MaterialTheme.typography.labelLarge)
         if (detail != null) {
             Spacer(Modifier.height(Spacing.xs))
             Text(
                 detail,
-                color = Color.White.copy(alpha = 0.7f),
+                color = secondaryColor,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -628,324 +911,6 @@ private fun VideoMessage(
             Spacer(Modifier.height(Spacing.md))
             FilledTonalButton(onClick = onAction) { Text(action) }
         }
-    }
-}
-
-/** ビューポート直下の補正チップ行（音声・暗所補正・鮮明化・手振れ補正）。ON のみティールで点灯する。 */
-@Composable
-private fun CorrectionChips(
-    audio: Boolean,
-    lowLight: Boolean,
-    enhance: Boolean,
-    stabilize: Boolean,
-    playing: G5RtspClient.State.Playing?,
-    onAudio: (Boolean) -> Unit,
-    onLowLight: (Boolean) -> Unit,
-    onEnhance: (Boolean) -> Unit,
-    onStabilize: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilterChip(
-            selected = audio,
-            onClick = { onAudio(!audio) },
-            enabled = playing != null,
-            shape = MaterialTheme.shapes.small,
-            label = { Text(stringResource(R.string.live_audio)) },
-        )
-        FilterChip(
-            selected = lowLight,
-            onClick = { onLowLight(!lowLight) },
-            enabled = playing != null,
-            shape = MaterialTheme.shapes.small,
-            label = { Text(stringResource(R.string.live_low_light)) },
-        )
-        FilterChip(
-            selected = enhance,
-            onClick = { onEnhance(!enhance) },
-            shape = MaterialTheme.shapes.small,
-            label = { Text(stringResource(R.string.live_enhance)) },
-        )
-        // 録画の後処理（手振れ補正＋ノイズ除去）。次に止めた録画から効く
-        FilterChip(
-            selected = stabilize,
-            onClick = { onStabilize(!stabilize) },
-            shape = MaterialTheme.shapes.small,
-            label = { Text(stringResource(R.string.live_stabilize)) },
-        )
-    }
-}
-
-/**
- * 録画・配信の操作カード。上段に幅均等の 2 大ボタン（録画中は録画停止を朱色で強調、隣に配信）、
- * 下段に接続・配信状態・録画状態を並べ、最下部に控えめなプレビュー停止を置く。
- */
-@Composable
-private fun ControlCard(
-    record: LiveRecorder.State,
-    stream: LiveStreamer.State,
-    profiles: List<StreamProfile>,
-    selected: StreamProfile?,
-    selectedIndex: Int,
-    streaming: Boolean,
-    recording: Boolean,
-    link: G5WifiClient.Link,
-    playing: G5RtspClient.State.Playing?,
-    previewRunning: Boolean,
-    onTogglePreview: () -> Unit,
-    onToggleRecording: () -> Unit,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onSelect: (Int) -> Unit,
-    onSettings: () -> Unit,
-) {
-    SlateCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            if (profiles.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    profiles.forEachIndexed { index, profile ->
-                        FilterChip(
-                            selected = index == selectedIndex,
-                            onClick = { onSelect(index) },
-                            enabled = !streaming,
-                            shape = MaterialTheme.shapes.small,
-                            label = { Text(profile.name) },
-                        )
-                    }
-                }
-            } else if (!streaming) {
-                Text(
-                    stringResource(R.string.live_stream_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                Button(
-                    onClick = onToggleRecording,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 64.dp),
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (recording) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        contentColor = if (recording) {
-                            MaterialTheme.colorScheme.onTertiary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    ),
-                ) {
-                    Icon(
-                        Icons.Filled.FiberManualRecord,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (recording) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.tertiary,
-                    )
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(stringResource(if (recording) R.string.live_rec_stop else R.string.live_rec_start))
-                }
-                Button(
-                    onClick = { if (streaming) onStop() else onStart() },
-                    enabled = streaming || selected != null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 64.dp),
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Text(stringResource(if (streaming) R.string.live_stream_stop else R.string.live_stream_start))
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            LinkRow(playing, link, previewRunning)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    StreamStatus(stream)
-                }
-                TextButton(onClick = onSettings) {
-                    Text(stringResource(R.string.live_stream_settings))
-                }
-            }
-            RecordStatus(record)
-            TextButton(
-                onClick = onTogglePreview,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Text(
-                    stringResource(
-                        if (previewRunning) R.string.live_preview_stopped else R.string.live_preview_start,
-                    ),
-                )
-            }
-        }
-    }
-}
-
-/** 配信状態の行（配信中は kbps と経過を添える）。 */
-@Composable
-private fun StreamStatus(stream: LiveStreamer.State) {
-    when (stream) {
-        LiveStreamer.State.Idle -> KeyValue(
-            stringResource(R.string.live_stream_state),
-            stringResource(R.string.live_state_idle),
-        )
-        LiveStreamer.State.Connecting -> Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
-            Text(
-                stringResource(R.string.live_state_connecting),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        is LiveStreamer.State.Reconnecting -> Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(Spacing.md), strokeWidth = Spacing.stroke)
-            Text(
-                stringResource(R.string.live_state_reconnecting, stream.attempt, stream.max),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        is LiveStreamer.State.Live -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            KeyValue(
-                stringResource(R.string.live_stream_state),
-                stringResource(R.string.live_state_live),
-                MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-                stringResource(R.string.live_kbps, stream.kbps),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                stringResource(R.string.live_elapsed, stream.elapsedSec / 60, stream.elapsedSec % 60),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        is LiveStreamer.State.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            KeyValue(
-                stringResource(R.string.live_stream_state),
-                stringResource(R.string.live_state_failed),
-                MaterialTheme.colorScheme.error,
-            )
-            Text(
-                stream.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    }
-}
-
-/** 録画状態の行（録画中は朱色＋経過）。 */
-@Composable
-private fun RecordStatus(record: LiveRecorder.State) {
-    when (record) {
-        LiveRecorder.State.Idle -> KeyValue(
-            stringResource(R.string.live_rec_state),
-            stringResource(R.string.live_state_idle),
-        )
-        is LiveRecorder.State.Recording -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            KeyValue(
-                stringResource(R.string.live_rec_state),
-                stringResource(R.string.live_rec_state_recording),
-                MaterialTheme.colorScheme.tertiary,
-            )
-            Text(
-                stringResource(
-                    R.string.live_elapsed,
-                    record.elapsedMs / 60_000,
-                    record.elapsedMs / 1000 % 60,
-                ),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        is LiveRecorder.State.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            KeyValue(
-                stringResource(R.string.live_rec_state),
-                stringResource(R.string.live_rec_failed),
-                MaterialTheme.colorScheme.error,
-            )
-            Text(
-                record.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    }
-}
-
-/**
- * 接続の段階。受信中は受信量と途切れ回数、接続までは Wi-Fi の段階（要求 → 探索 → 接続 n/8 → 映像待ち）。
- */
-@Composable
-private fun LinkRow(playing: G5RtspClient.State.Playing?, link: G5WifiClient.Link, previewRunning: Boolean) {
-    val label = stringResource(R.string.live_link)
-    if (playing != null) {
-        KeyValue(
-            label,
-            stringResource(R.string.live_link_playing, playing.kbps, playing.stalls),
-            if (playing.stalls > 0 || playing.kbps == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
-        )
-        return
-    }
-    if (!previewRunning) {
-        KeyValue(label, stringResource(R.string.live_state_idle))
-        return
-    }
-    val text = when (link) {
-        G5WifiClient.Link.Idle, G5WifiClient.Link.Requesting -> stringResource(R.string.live_link_requesting)
-        G5WifiClient.Link.Searching -> stringResource(R.string.live_link_searching)
-        is G5WifiClient.Link.Connecting -> stringResource(R.string.live_link_connecting, link.attempt, link.max)
-        G5WifiClient.Link.Linked -> stringResource(R.string.live_link_linked)
-        G5WifiClient.Link.Lost -> stringResource(R.string.live_link_lost)
-    }
-    KeyValue(label, text, if (link == G5WifiClient.Link.Lost) MaterialTheme.colorScheme.error else Color.Unspecified)
-}
-
-/** ラベル＋値の 1 行（状態の要約）。 */
-@Composable
-private fun KeyValue(label: String, value: String, valueColor: Color = Color.Unspecified) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor)
     }
 }
 
