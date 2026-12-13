@@ -1,6 +1,7 @@
 package dev.dpvr.g5.edit.stabilize
 
 import java.nio.ByteBuffer
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,6 +152,4 @@ class VideoMotionEstimatorTest {
             assertEquals(original, hypot(dx, dy), 1e-5f)
         }
     }
-
-    private fun hypot(x: Float, y: Float): Float = kotlin.math.sqrt(x * x + y * y)
 }

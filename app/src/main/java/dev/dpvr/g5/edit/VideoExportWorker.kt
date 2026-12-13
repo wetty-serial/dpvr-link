@@ -131,20 +131,18 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
             val (startMs, endMs) = req.trimRangeMs(durationMs)
 
             // ---- Pass 1: モーション抽出（設計 §4.3 の 0〜40%）
-            val track = if (req.stabilize == VideoStabilize.OFF) {
-                null
-            } else {
-                val preset = if (req.stabilize == VideoStabilize.STRONG) {
-                    TrajectorySmoother.Preset.STRONG
-                } else {
-                    TrajectorySmoother.Preset.STANDARD
-                }
+            val preset = when (req.stabilize) {
+                VideoStabilize.OFF -> null
+                VideoStabilize.STANDARD -> TrajectorySmoother.Preset.STANDARD
+                VideoStabilize.STRONG -> TrajectorySmoother.Preset.STRONG
+            }
+            val track = preset?.let {
                 withContext(Dispatchers.Default) {
                     VideoMotionEstimator.analyze(
                         file = source,
                         trimStartUs = startMs * 1_000L,
                         trimEndUs = endMs * 1_000L,
-                        preset = preset,
+                        preset = it,
                         onProgress = { f ->
                             progress.trySend(ExportProgress(VideoExportPhase.ANALYZING, (f * ANALYZE_SHARE).toInt()))
                         },
@@ -413,15 +411,16 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
             Intent(ctx, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val pct = percent.coerceIn(0, 100)
         val notification: Notification = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_glasses)
             .setContentTitle(ctx.getString(R.string.edit_video_export_channel))
-            .setContentText(ctx.getString(R.string.edit_video_progress, label, percent.coerceIn(0, 100)))
+            .setContentText(ctx.getString(R.string.edit_video_progress, label, pct))
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setShowWhen(false)
-            .setProgress(100, percent.coerceIn(0, 100), false)
+            .setProgress(100, pct, false)
             .build()
         return ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
@@ -488,24 +487,23 @@ class VideoExportWorker(appContext: Context, params: WorkerParameters) :
 
     companion object {
         /** 入力 Data のキー（JSON 化した [VideoEditRequest]）。 */
-        const val KEY_REQUEST_JSON = "request_json"
+        internal const val KEY_REQUEST_JSON = "request_json"
 
         /** 進捗 Data のキー（`WorkInfo.progress`）。 */
-        const val KEY_PHASE = "phase"
-        const val KEY_PERCENT = "percent"
+        internal const val KEY_PHASE = "phase"
+        internal const val KEY_PERCENT = "percent"
 
         /** 出力 Data のキー（`WorkInfo.outputData`）。 */
-        const val KEY_OUTPUT = "output"
-        const val KEY_MESSAGE = "message"
+        internal const val KEY_OUTPUT = "output"
+        internal const val KEY_MESSAGE = "message"
 
         /** 元ファイル名のキー（進捗・出力 Data 共通）。 */
-        const val KEY_SOURCE = "source"
+        internal const val KEY_SOURCE = "source"
 
-        /** 出力拡張子。 */
-        const val EXT = "mp4"
+        private const val EXT = "mp4"
 
         /** Pass 1 が使う全体進捗の割合（設計 §4.3: 0〜40%）。 */
-        const val ANALYZE_SHARE = 40
+        private const val ANALYZE_SHARE = 40
 
         private const val CHANNEL = "dpvr_media_export"
         private const val NOTIFICATION_ID = 2

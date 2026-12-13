@@ -144,14 +144,10 @@ object PhotoEditGeometry {
 
         if (ratio != null && ratio > 0f && imageAspect > 0f) {
             // 動かさない側の辺をアンカーにする
-            val anchorX = when (corner) {
-                CropCorner.TOP_LEFT, CropCorner.BOTTOM_LEFT -> right
-                else -> left
-            }
-            val anchorY = when (corner) {
-                CropCorner.TOP_LEFT, CropCorner.TOP_RIGHT -> bottom
-                else -> top
-            }
+            val isLeft = corner == CropCorner.TOP_LEFT || corner == CropCorner.BOTTOM_LEFT
+            val isTop = corner == CropCorner.TOP_LEFT || corner == CropCorner.TOP_RIGHT
+            val anchorX = if (isLeft) right else left
+            val anchorY = if (isTop) bottom else top
             val k = imageAspect / ratio
             var spanX = abs(right - left)
             val spanY = abs(bottom - top)
@@ -159,20 +155,20 @@ object PhotoEditGeometry {
             // dy を無視すると縦ドラッグで枠が縮まらない（P1-34）。
             if (abs(dy) > abs(dx)) spanX = spanY / k
             // 枠外へはみ出さない上限
-            val roomX = if (corner == CropCorner.TOP_LEFT || corner == CropCorner.BOTTOM_LEFT) anchorX else 1f - anchorX
-            val roomY = if (corner == CropCorner.TOP_LEFT || corner == CropCorner.TOP_RIGHT) anchorY else 1f - anchorY
+            val roomX = if (isLeft) anchorX else 1f - anchorX
+            val roomY = if (isTop) anchorY else 1f - anchorY
             val maxSpanX = minOf(roomX, roomY / k).coerceAtLeast(0f)
             val minSpanX = minOf(maxSpanX, maxOf(minSpan, minSpan / k))
             spanX = spanX.coerceIn(0f, maxSpanX).coerceAtLeast(minSpanX)
             val spanYFinal = spanX * k
-            if (corner == CropCorner.TOP_LEFT || corner == CropCorner.BOTTOM_LEFT) {
+            if (isLeft) {
                 left = (anchorX - spanX).coerceAtLeast(0f)
                 right = left + spanX
             } else {
                 right = (anchorX + spanX).coerceAtMost(1f)
                 left = right - spanX
             }
-            if (corner == CropCorner.TOP_LEFT || corner == CropCorner.TOP_RIGHT) {
+            if (isTop) {
                 top = (anchorY - spanYFinal).coerceAtLeast(0f)
                 bottom = top + spanYFinal
             } else {

@@ -169,19 +169,7 @@ object OpticalFlowLk {
     // ---------------------------------------------------------------- internals
 
     private fun lambdaMinMap(gray: FloatArray, width: Int, height: Int): FloatArray {
-        val gx = FloatArray(width * height)
-        val gy = FloatArray(width * height)
-        for (y in 0 until height) {
-            val row = y * width
-            for (x in 0 until width) {
-                val xm = max(x - 1, 0)
-                val xp = min(x + 1, width - 1)
-                val ym = max(y - 1, 0)
-                val yp = min(y + 1, height - 1)
-                gx[row + x] = (gray[row + xp] - gray[row + xm]) / (xp - xm)
-                gy[row + x] = (gray[yp * width + x] - gray[ym * width + x]) / (yp - ym)
-            }
-        }
+        val (gx, gy) = gradients(gray, width, height)
 
         val lambda = FloatArray(width * height)
         for (y in 1 until height - 1) {
@@ -228,8 +216,8 @@ object OpticalFlowLk {
 
     private fun buildPyramid(src: FloatArray, width: Int, height: Int): List<Level> {
         val levels = ArrayList<Level>(PYRAMID_LEVELS)
-        var cur = Level(src, gradient(src, width, height, horizontal = true),
-            gradient(src, width, height, horizontal = false), width, height)
+        val (gx0, gy0) = gradients(src, width, height)
+        var cur = Level(src, gx0, gy0, width, height)
         levels += cur
         while (levels.size < PYRAMID_LEVELS) {
             val nw = cur.width / 2
@@ -247,33 +235,29 @@ object OpticalFlowLk {
                         )
                 }
             }
-            cur = Level(down, gradient(down, nw, nh, true), gradient(down, nw, nh, false), nw, nh)
+            val (gx, gy) = gradients(down, nw, nh)
+            cur = Level(down, gx, gy, nw, nh)
             levels += cur
         }
         return levels
     }
 
-    private fun gradient(src: FloatArray, width: Int, height: Int, horizontal: Boolean): FloatArray {
-        val out = FloatArray(width * height)
-        if (horizontal) {
-            for (y in 0 until height) {
-                val row = y * width
-                for (x in 0 until width) {
-                    val xm = max(x - 1, 0)
-                    val xp = min(x + 1, width - 1)
-                    out[row + x] = (src[row + xp] - src[row + xm]) / (xp - xm)
-                }
-            }
-        } else {
-            for (y in 0 until height) {
-                val ym = max(y - 1, 0)
-                val yp = min(y + 1, height - 1)
-                for (x in 0 until width) {
-                    out[y * width + x] = (src[yp * width + x] - src[ym * width + x]) / (yp - ym)
-                }
+    private fun gradients(src: FloatArray, width: Int, height: Int): Pair<FloatArray, FloatArray> {
+        val gx = FloatArray(width * height)
+        val gy = FloatArray(width * height)
+        for (y in 0 until height) {
+            val row = y * width
+            val ym = max(y - 1, 0)
+            val yp = min(y + 1, height - 1)
+            val dySpan = yp - ym
+            for (x in 0 until width) {
+                val xm = max(x - 1, 0)
+                val xp = min(x + 1, width - 1)
+                gx[row + x] = (src[row + xp] - src[row + xm]) / (xp - xm)
+                gy[row + x] = (src[yp * width + x] - src[ym * width + x]) / dySpan
             }
         }
-        return out
+        return gx to gy
     }
 
     /**
@@ -284,9 +268,7 @@ object OpticalFlowLk {
         val d = DoubleArray(2)
         for (l in from.indices.reversed()) {
             val scale = 1.0 / (1 shl l)
-            val result = iterateLevel(from[l], to[l], x * scale, y * scale, d)
-            d[0] = result[0]
-            d[1] = result[1]
+            iterateLevel(from[l], to[l], x * scale, y * scale, d)
             if (l > 0) {
                 // 1 段細かい層の初期値へ（倍解像度なので 2 倍）
                 d[0] *= 2.0
@@ -301,9 +283,8 @@ object OpticalFlowLk {
         to: Level,
         x: Double,
         y: Double,
-        initial: DoubleArray,
-    ): DoubleArray {
-        val d = doubleArrayOf(initial[0], initial[1])
+        d: DoubleArray,
+    ) {
         val r = LK_WINDOW_RADIUS
         repeat(LK_MAX_ITERATIONS) {
             var gxx = 0.0
@@ -330,15 +311,14 @@ object OpticalFlowLk {
                 }
             }
             val det = gxx * gyy - gxy * gxy
-            if (det <= 1e-9) return d
+            if (det <= 1e-9) return
             val stepX = (-bx * gyy + by * gxy) / det
             val stepY = (bx * gxy - by * gxx) / det
-            if (!stepX.isFinite() || !stepY.isFinite()) return d
+            if (!stepX.isFinite() || !stepY.isFinite()) return
             d[0] += stepX
             d[1] += stepY
-            if (hypot(stepX, stepY) < LK_CONVERGENCE_PX) return d
+            if (hypot(stepX, stepY) < LK_CONVERGENCE_PX) return
         }
-        return d
     }
 
     private fun sample(img: FloatArray, width: Int, height: Int, x: Double, y: Double): Double {

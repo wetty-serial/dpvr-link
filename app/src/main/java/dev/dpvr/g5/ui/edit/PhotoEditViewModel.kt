@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import dev.dpvr.g5.edit.EditHistory
 import dev.dpvr.g5.edit.PhotoEditParams
 
 /**
@@ -79,7 +78,7 @@ class PhotoEditViewModel(
     /** 変更を 1 手として確定する（直前の確定値を Undo に積む）。 */
     fun commitParams(next: PhotoEditParams = params) {
         if (next == committed) return
-        if (undoStack.size >= EditHistory.MAX_STEPS) undoStack.removeFirst()
+        if (undoStack.size >= MAX_UNDO_STEPS) undoStack.removeFirst()
         undoStack.addLast(committed)
         redoStack.clear()
         committed = next
@@ -103,7 +102,7 @@ class PhotoEditViewModel(
     /** 1 手やり直す。 */
     fun redo() {
         if (redoStack.isEmpty()) return
-        if (undoStack.size >= EditHistory.MAX_STEPS) undoStack.removeFirst()
+        if (undoStack.size >= MAX_UNDO_STEPS) undoStack.removeFirst()
         undoStack.addLast(committed)
         committed = redoStack.removeLast()
         paramsState.value = committed
@@ -134,6 +133,7 @@ class PhotoEditViewModel(
     }
 
     companion object {
+        internal const val MAX_UNDO_STEPS = 20
         internal const val KEY_FILE_NAME = "fileName"
         internal const val KEY_PARAMS_JSON = "photo_params_json"
         internal const val KEY_TOOL_INDEX = "photo_tool_index"

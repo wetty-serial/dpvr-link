@@ -32,11 +32,6 @@ class StabilizeNdcMatrix(
     zoom: Float,
     /** ユーザーの水平角補正 [度]（自動ズームにも使う）。 */
     private val userLevelDegrees: Float = 0f,
-    /**
-     * 90° 単位以外のユーザー回転 [度]。設計 §4.3.2 の推奨どおり、90°/270° は
-     * `ScaleAndRotateTransformation` を別 Effect として積む前提で通常は 0。
-     */
-    private val userRotate90Deg: Float = 0f,
 ) {
     private val frames: List<FrameTransform> = frameTransforms
     private val pts: LongArray = LongArray(frameTransforms.size) { frameTransforms[it].ptsUs }
@@ -58,8 +53,8 @@ class StabilizeNdcMatrix(
     /** [ptsUs] 時点の補正量（隣接 2 フレームを二分探索して線形補間、範囲外は端でクランプ）。 */
     fun transformAt(ptsUs: Long): FrameTransform {
         if (frames.isEmpty()) return FrameTransform(ptsUs, 0f, 0f, 0f)
-        if (ptsUs <= pts.first()) return withPts(frames.first(), ptsUs)
-        if (ptsUs >= pts.last()) return withPts(frames.last(), ptsUs)
+        if (ptsUs <= pts.first()) return frames.first().copy(ptsUs = ptsUs)
+        if (ptsUs >= pts.last()) return frames.last().copy(ptsUs = ptsUs)
         val i = binarySearch(ptsUs)
         val a = frames[i]
         val b = frames[i + 1]
@@ -78,7 +73,7 @@ class StabilizeNdcMatrix(
         val t = transformAt(ptsUs)
         val txNdc = 2f * t.dxPx / widthPx
         val tyNdc = -2f * t.dyPx / heightPx // 画像座標 Y 下向き → NDC Y 上向き
-        val totalRotDeg = t.rotDeg + userLevelDegrees + userRotate90Deg
+        val totalRotDeg = t.rotDeg + userLevelDegrees
         val ar = aspectRatio
 
         var m = IDENTITY.copyOf()
@@ -89,8 +84,6 @@ class StabilizeNdcMatrix(
         m = post(m, translate(txNdc, tyNdc))
         return m
     }
-
-    private fun withPts(t: FrameTransform, ptsUs: Long) = t.copy(ptsUs = ptsUs)
 
     /** 最後の `pts[i] <= target` となる i を返す（`0 <= i < size - 1` を保証）。 */
     private fun binarySearch(target: Long): Int {

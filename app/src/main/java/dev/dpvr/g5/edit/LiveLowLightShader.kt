@@ -46,11 +46,4 @@ object LiveLowLightShader {
     }.onFailure {
         G5Log.i("LOWLIGHT shader failed: ${it.javaClass.simpleName}: ${it.message}")
     }.getOrNull()
-
-    /**
-     * 旧シグネチャ（非 null）の後方互換。失敗時は無効果のエフェクトへ退避してクラッシュを防ぐ。
-     * 新規コードは [createRenderEffectOrNull] を使う（Task 5 の LiveScreen で差し替え予定）。
-     */
-    fun createRenderEffect(): RenderEffect =
-        createRenderEffectOrNull() ?: RenderEffect.createOffsetEffect(0f, 0f)
 }

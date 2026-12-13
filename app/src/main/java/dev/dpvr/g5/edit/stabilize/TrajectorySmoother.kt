@@ -121,9 +121,8 @@ object TrajectorySmoother {
             .coerceAtMost(MAX_ZOOM.toDouble())
             .toFloat()
 
-        val transforms = ArrayList<FrameTransform>(n)
-        for (i in 0 until n) {
-            transforms += FrameTransform(
+        val transforms = List(n) { i ->
+            FrameTransform(
                 ptsUs = ptsUs[i],
                 dxPx = corrX[i].toFloat(),
                 dyPx = corrY[i].toFloat(),

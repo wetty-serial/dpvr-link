@@ -19,8 +19,7 @@ class StabilizeNdcMatrixTest {
         frames: List<FrameTransform>,
         zoom: Float = 1f,
         levelDeg: Float = 0f,
-        rotate90: Float = 0f,
-    ) = StabilizeNdcMatrix(frames, width, height, zoom, levelDeg, rotate90)
+    ) = StabilizeNdcMatrix(frames, width, height, zoom, levelDeg)
 
     private fun map(m: StabilizeNdcMatrix, ptsUs: Long, x: Float, y: Float): FloatArray =
         StabilizeNdcMatrix.mapPoint(m.matrixAt(ptsUs), x, y)

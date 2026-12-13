@@ -54,7 +54,7 @@ object PhotoOrientation {
                 check(res.isSuccessful) { "HTTP ${res.code}" }
                 val md = MessageDigest.getInstance("SHA-256")
                 part.outputStream().use { out ->
-                    res.body!!.byteStream().use { input ->
+                    checkNotNull(res.body) { "empty body" }.byteStream().use { input ->
                         val buf = ByteArray(1 shl 16)
                         while (true) {
                             val n = input.read(buf)

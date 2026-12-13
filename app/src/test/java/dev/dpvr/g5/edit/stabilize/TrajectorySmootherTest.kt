@@ -91,7 +91,7 @@ class TrajectorySmootherTest {
         }
         val times = SyntheticVideo.frameTimes(frames)
 
-        for (preset in TrajectorySmoother.Preset.values()) {
+        for (preset in TrajectorySmoother.Preset.entries) {
             val track = TrajectorySmoother.buildTrack(motions, times, width, height, preset)
             assertEquals(frames, track.frameTransforms.size)
 

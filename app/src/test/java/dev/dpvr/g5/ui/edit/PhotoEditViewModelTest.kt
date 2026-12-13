@@ -2,7 +2,6 @@ package dev.dpvr.g5.ui.edit
 
 import androidx.lifecycle.SavedStateHandle
 import dev.dpvr.g5.edit.CropRect
-import dev.dpvr.g5.edit.EditHistory
 import dev.dpvr.g5.edit.FilterPreset
 import dev.dpvr.g5.edit.PhotoEditParams
 import org.junit.Assert.assertEquals
@@ -97,7 +96,7 @@ class PhotoEditViewModelTest {
         val vm = newVm()
         for (step in 1..25) vm.commitParams(params(step))
 
-        repeat(EditHistory.MAX_STEPS) { vm.undo() }
+        repeat(PhotoEditViewModel.MAX_UNDO_STEPS) { vm.undo() }
         assertEquals(params(5), vm.params)
         assertFalse(vm.canUndo)
     }

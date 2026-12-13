@@ -42,7 +42,6 @@ data class VideoEditRequest(
 ) {
     /** 値域外・NaN を設計の範囲へ丸めた複製。 */
     fun sanitized(): VideoEditRequest = copy(
-        stabilize = stabilize,
         trimStartMs = trimStartMs.coerceAtLeast(0L),
         trimEndMs = trimEndMs.coerceIn(0L, MAX_END_MS),
         levelDegrees = levelDegrees.finite().coerceIn(-MAX_LEVEL_DEG, MAX_LEVEL_DEG),
@@ -107,9 +106,6 @@ data class VideoEditRequest(
         return trimEndMs <= 0L
     }
 
-    /** 補正だけ（トリム・回転なし）のフル尺リクエストか。 */
-    fun fullLength(): Boolean = trimStartMs <= 0L && trimEndMs <= 0L
-
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
@@ -146,11 +142,7 @@ object VideoAlignment {
     const val BLOCK = 16
 
     /** [value] 以下で最大の 16 の倍数（最低 [BLOCK]）。 */
-    fun align(value: Int): Int {
-        if (value <= 0) return BLOCK
-        val aligned = (value / BLOCK) * BLOCK
-        return if (aligned >= BLOCK) aligned else BLOCK
-    }
+    fun align(value: Int): Int = ((value / BLOCK) * BLOCK).coerceAtLeast(BLOCK)
 
     fun alignedSize(width: Int, height: Int): Pair<Int, Int> = align(width) to align(height)
 

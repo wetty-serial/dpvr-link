@@ -17,11 +17,7 @@ internal object SyntheticVideo {
     const val HEIGHT = 252
 
     /** 画像座標（Y 下向き）での見かけの動き。内容が `R(θ)(p - c) + c + d` へ移る。 */
-    data class Pose(val dxPx: Float, val dyPx: Float, val rotDeg: Float) {
-        companion object {
-            val IDENTITY = Pose(0f, 0f, 0f)
-        }
-    }
+    data class Pose(val dxPx: Float, val dyPx: Float, val rotDeg: Float)
 
     /** チェッカー（14px 升）＋複数周波数の正弦で勾配を全画面に散らしたテクスチャ。 */
     fun texture(width: Int = WIDTH, height: Int = HEIGHT): FloatArray {

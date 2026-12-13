@@ -38,8 +38,6 @@ object VideoMotionEstimator {
         /** 表示向きの解像度 [px]（`StabilizeNdcMatrix` の入力サイズ・16px 整列の基準）。 */
         val width: Int,
         val height: Int,
-        /** 解析に使ったフレーム数（= [StabilizationTrack.frameTransforms] の数）。 */
-        val frameCount: Int,
         val track: StabilizationTrack,
     )
 
@@ -153,9 +151,7 @@ object VideoMotionEstimator {
             extractor.selectTrack(trackIndex)
             val trackW = trackFormat.intOr(MediaFormat.KEY_WIDTH, 0)
             val trackH = trackFormat.intOr(MediaFormat.KEY_HEIGHT, 0)
-            if (trackW <= 0 || trackH <= 0) {
-                throw IllegalStateException("invalid video size: ${trackW}x$trackH (${file.name})")
-            }
+            check(trackW > 0 && trackH > 0) { "invalid video size: ${trackW}x$trackH (${file.name})" }
             // 回転メタデータ（"rotation-degrees"）があれば、解析は符号化向き・補正は表示向きで行う。
             val rotation = trackFormat.intOr("rotation-degrees", 0)
             if (startUs > 0L) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
@@ -251,9 +247,7 @@ object VideoMotionEstimator {
                                     val (aw, ah) = analysisSize(planeW, planeH)
                                     analysisW = aw
                                     analysisH = ah
-                                    val need = aw * ah
-                                    var buf = scratch
-                                    if (buf == null || buf.size < need) buf = FloatArray(need)
+                                    val buf = ensureBuffer(scratch, aw * ah)
                                     gray = buf
                                     downscaleY(plane.buffer, plane.rowStride, plane.pixelStride, planeW, planeH, buf, cropLeft, cropTop)
                                 } finally {
@@ -269,9 +263,7 @@ object VideoMotionEstimator {
                                         analysisW = aw
                                         analysisH = ah
                                     }
-                                    val need = analysisW * analysisH
-                                    var buf = scratch
-                                    if (buf == null || buf.size < need) buf = FloatArray(need)
+                                    val buf = ensureBuffer(scratch, analysisW * analysisH)
                                     gray = buf
                                     val bufferFormat = runCatching { decoder.outputFormat }.getOrNull() ?: outFormat
                                     val rowStride = bufferFormat.intOr("stride", decodedW)
@@ -331,13 +323,16 @@ object VideoMotionEstimator {
                 height = displayH,
                 preset = preset,
             )
-            return Analysis(width = displayW, height = displayH, frameCount = pts.size, track = track)
+            return Analysis(width = displayW, height = displayH, track = track)
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor.release() }
         }
     }
+
+    private fun ensureBuffer(scratch: FloatArray?, need: Int): FloatArray =
+        if (scratch != null && scratch.size >= need) scratch else FloatArray(need)
 
     /** `MediaFormat` の隠しキー（`stride` 等の文字列）を安全に読む。 */
     private fun MediaFormat.intOr(key: String, default: Int): Int =

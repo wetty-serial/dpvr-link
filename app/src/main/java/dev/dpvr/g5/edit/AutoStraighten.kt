@@ -42,7 +42,8 @@ object AutoStraighten {
     /** JPG を 1 枚処理する。補正したら true。IO スレッドから呼ぶ。 */
     fun process(ctx: Context, file: File): Boolean {
         if (!file.isFile) return false
-        if (file.extension.lowercase(Locale.US) !in setOf("jpg", "jpeg")) return false
+        val ext = file.extension
+        if (!ext.equals("jpg", ignoreCase = true) && !ext.equals("jpeg", ignoreCase = true)) return false
         if (file.name.startsWith("LIVE_", ignoreCase = true)) return false
         val srcExif = runCatching { ExifInterface(file.absolutePath) }.getOrNull() ?: return false
         // 書き換えても一覧の並び（更新日時順）が動かないよう元の日時へ戻す
@@ -91,10 +92,7 @@ object AutoStraighten {
                 // 同名の古い原本があっても別の写真（グラスは番号を振り直す）。別名で残す
                 val backup = MediaLibrary.uniqueName(originalDir, file.name)
                 file.copyTo(backup, overwrite = false)
-                if (!replace(tmp, file)) {
-                    tmp.delete()
-                    return false
-                }
+                if (!replace(tmp, file)) return false
                 file.setLastModified(mtime)
             } finally {
                 tmp.delete()
@@ -144,7 +142,7 @@ object AutoStraighten {
         for (i in 0 until BIN_COUNT) {
             var s = 0.0
             for (j in -2..2) {
-                val k = ((i + j) % BIN_COUNT + BIN_COUNT) % BIN_COUNT
+                val k = (i + j + BIN_COUNT) % BIN_COUNT
                 s += hist[k] * kernel[j + 2]
             }
             smooth[i] = s / 9.0
@@ -214,23 +212,17 @@ object AutoStraighten {
         dst.saveAttributes()
     }
 
-    private fun replace(tmp: File, target: File): Boolean {
-        val atomic = runCatching {
+    private fun replace(tmp: File, target: File): Boolean =
+        runCatching {
             Files.move(
                 tmp.toPath(),
                 target.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE,
             )
+        }.isSuccess || runCatching {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }.isSuccess
-        if (!atomic) {
-            val moved = runCatching {
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }.isSuccess
-            if (!moved) return false
-        }
-        return true
-    }
 
     /** 保存する EXIF（画像データのオフセット類は除く）。 */
     private val COPY_TAGS by lazy { listOf(
@@ -271,8 +263,6 @@ object AutoStraighten {
         ExifInterface.TAG_SCENE_TYPE,
         ExifInterface.TAG_SENSING_METHOD,
         ExifInterface.TAG_COLOR_SPACE,
-        ExifInterface.TAG_PIXEL_X_DIMENSION,
-        ExifInterface.TAG_PIXEL_Y_DIMENSION,
         ExifInterface.TAG_MAKER_NOTE,
         ExifInterface.TAG_LENS_MAKE,
         ExifInterface.TAG_LENS_MODEL,

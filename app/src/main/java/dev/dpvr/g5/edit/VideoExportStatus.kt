@@ -50,7 +50,7 @@ object VideoExportStatus {
         )
     }
 
-    internal fun publish(workId: String?, phase: VideoExportPhase, percent: Int, outputName: String? = null) {
+    internal fun publish(workId: String?, phase: VideoExportPhase, percent: Int) {
         updateFor(workId) {
             // 終端状態に到達した後の遅延進捗は無視する
             if (it.isFinished) {
@@ -59,7 +59,6 @@ object VideoExportStatus {
                 it.copy(
                     phase = phase,
                     percent = percent.coerceIn(0, 100),
-                    outputName = outputName ?: it.outputName,
                 )
             }
         }

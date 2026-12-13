@@ -8,7 +8,6 @@ import kotlin.math.roundToInt
  * 輝度は `Y = 0.299R + 0.587G + 0.114B`（0..255）。
  */
 data class PhotoAnalysis(
-    val p2: Float,
     val p5: Float,
     val p50: Float,
     val p95: Float,
@@ -67,7 +66,6 @@ object PhotoAnalyzer {
         }
 
         return PhotoAnalysis(
-            p2 = percentile(hist, n, 2f),
             p5 = percentile(hist, n, 5f),
             p50 = percentile(hist, n, 50f),
             p95 = percentile(hist, n, 95f),

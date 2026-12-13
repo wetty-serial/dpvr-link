@@ -16,7 +16,6 @@ class AutoEnhanceTest {
         avgB: Float = 128f,
         sigma: Float = 5f,
     ) = PhotoAnalysis(
-        p2 = p5 - 5f,
         p5 = p5,
         p50 = p50,
         p95 = p95,

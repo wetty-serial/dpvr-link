@@ -35,6 +35,8 @@ object CpuPhotoProcessor {
     private const val USM_GAIN = 1.5f
     private const val DENOISE_SPATIAL_SIGMA = 1.5f
 
+    private val SPATIAL_TABLE = spatialTable()
+
     /** 1 回に処理する出力行数。ピークメモリを 1/3 以下に抑える。 */
     internal const val STRIP_ROWS = 256
 
@@ -68,7 +70,7 @@ object CpuPhotoProcessor {
         val r = FloatArray(maxOutRows * width)
         val g = FloatArray(maxOutRows * width)
         val b = FloatArray(maxOutRows * width)
-        val spatial = spatialTable()
+        val spatial = SPATIAL_TABLE
         val rangeY = if (denoise) rangeTable(0.04f + 0.08f * strength) else FloatArray(0)
         val rangeC = if (denoise) rangeTable(0.12f + 0.20f * strength) else FloatArray(0)
 
@@ -255,9 +257,22 @@ object CpuPhotoProcessor {
         private val highlights = p.highlights.coerceIn(-1f, 1f)
         private val contrast = p.contrast.coerceIn(-1f, 1f)
         private val saturation = (1f + p.saturation.coerceIn(-1f, 1f)).coerceIn(0f, 1.8f)
-        private val filter = p.filter
         private val filterStrength = p.filterStrength.coerceIn(0f, 1f)
-        private val px = FloatArray(3)
+        private val applyFilterActive = p.filter != FilterPreset.NONE && filterStrength > 0f
+        private val filterRGain: Float
+        private val filterGGain: Float
+        private val filterBGain: Float
+        private val filterSat: Float
+        private val filterAmt: Float
+
+        init {
+            val spec = filterSpec(p.filter)
+            filterRGain = 1f + (spec.rGain - 1f) * filterStrength
+            filterGGain = 1f + (spec.gGain - 1f) * filterStrength
+            filterBGain = 1f + (spec.bGain - 1f) * filterStrength
+            filterSat = 1f + (spec.saturation - 1f) * filterStrength
+            filterAmt = (spec.contrast * filterStrength).coerceAtMost(0.9f)
+        }
 
         fun apply(r: FloatArray, g: FloatArray, b: FloatArray, i: Int) {
             var rv = r[i] * rGain * exposure
@@ -285,41 +300,22 @@ object CpuPhotoProcessor {
             gv = tone + (gv - tone) * saturation
             bv = tone + (bv - tone) * saturation
 
-            if (filter != FilterPreset.NONE && filterStrength > 0f) {
-                px[0] = rv
-                px[1] = gv
-                px[2] = bv
-                applyFilter(px, filter, filterStrength)
-                rv = px[0]
-                gv = px[1]
-                bv = px[2]
+            if (applyFilterActive) {
+                val flum = (0.299f * rv + 0.587f * gv + 0.114f * bv).coerceIn(0f, 1f)
+                rv = applyFilterChannel(rv, filterRGain, flum)
+                gv = applyFilterChannel(gv, filterGGain, flum)
+                bv = applyFilterChannel(bv, filterBGain, flum)
             }
 
             r[i] = rv.coerceIn(0f, 1f)
             g[i] = gv.coerceIn(0f, 1f)
             b[i] = bv.coerceIn(0f, 1f)
         }
-    }
 
-    /** 3×3 色変換 + S 字トーンカーブの簡易プリセット。 */
-    private fun applyFilter(px: FloatArray, filter: FilterPreset, strength: Float) {
-        val spec = filterSpec(filter)
-        val rGain = 1f + (spec.rGain - 1f) * strength
-        val gGain = 1f + (spec.gGain - 1f) * strength
-        val bGain = 1f + (spec.bGain - 1f) * strength
-        val sat = 1f + (spec.saturation - 1f) * strength
-        val amt = spec.contrast * strength
-        val lum = (0.299f * px[0] + 0.587f * px[1] + 0.114f * px[2]).coerceIn(0f, 1f)
-        for (c in 0..2) {
-            val gain = when (c) {
-                0 -> rGain
-                1 -> gGain
-                else -> bGain
-            }
-            var v = (px[c] * gain).coerceIn(0f, 1f)
-            v = lum + (v - lum) * sat
-            if (amt > 0f) v += (smoothStep(v.coerceIn(0f, 1f)) - v) * amt.coerceAtMost(0.9f)
-            px[c] = v.coerceIn(0f, 1f)
+        private fun applyFilterChannel(v0: Float, gain: Float, lum: Float): Float {
+            var v = lum + ((v0 * gain).coerceIn(0f, 1f) - lum) * filterSat
+            if (filterAmt > 0f) v += (smoothStep(v.coerceIn(0f, 1f)) - v) * filterAmt
+            return v.coerceIn(0f, 1f)
         }
     }
 

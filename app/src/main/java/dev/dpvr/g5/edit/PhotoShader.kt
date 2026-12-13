@@ -21,10 +21,10 @@ import android.graphics.RuntimeShader
 object PhotoShader {
 
     /** 入力画像を受ける uniform 名。`RenderEffect.createRuntimeShaderEffect` の第 2 引数と一致させる。 */
-    const val INPUT_SHADER = "inputShader"
+    private const val INPUT_SHADER = "inputShader"
 
-    /** ① YCbCr 5×5 エッジ保持バイラテラル（[CpuPhotoProcessor.denoise] と同一式）。 */
-    const val DENOISE_SHADER = """
+    /** ① YCbCr 5×5 エッジ保持バイラテラル（[CpuPhotoProcessor] と同一式）。 */
+    private const val DENOISE_SHADER = """
 uniform shader inputShader;
 uniform float2 imageSize;
 uniform float strength;
@@ -87,8 +87,8 @@ half4 main(float2 coord) {
 }
 """
 
-    /** ② WB・露出・トーン・彩度・フィルタ + ③ 閾値付き USM（[CpuPhotoProcessor.toneCurve] / `unsharpMask` と同一式）。 */
-    const val TONE_SHARPEN_SHADER = """
+    /** ② WB・露出・トーン・彩度・フィルタ + ③ 閾値付き USM（[CpuPhotoProcessor] と同一式）。 */
+    private const val TONE_SHARPEN_SHADER = """
 uniform shader inputShader;
 uniform float2 imageSize;
 uniform float brightness;

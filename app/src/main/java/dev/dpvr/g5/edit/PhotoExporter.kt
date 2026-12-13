@@ -166,25 +166,28 @@ object PhotoExporter {
         var buffer: HardwareBuffer? = null
         var wrapped: Bitmap? = null
         try {
-            node = RenderNode("photo_export").apply {
+            val renderNode = RenderNode("photo_export").apply {
                 setPosition(0, 0, w, h)
                 setRenderEffect(effect)
                 beginRecording().drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
                 endRecording()
             }
+            node = renderNode
 
-            reader = ImageReader.newInstance(
+            val imageReader = ImageReader.newInstance(
                 w,
                 h,
                 PixelFormat.RGBA_8888,
                 1,
                 HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
             )
-            renderer = HardwareRenderer().apply {
-                setContentRoot(node!!)
-                setSurface(reader!!.surface)
+            reader = imageReader
+            val hwRenderer = HardwareRenderer().apply {
+                setContentRoot(renderNode)
+                setSurface(imageReader.surface)
             }
-            val sync = renderer!!.createRenderRequest()
+            renderer = hwRenderer
+            val sync = hwRenderer.createRenderRequest()
                 .apply { setWaitForPresent(true) }
                 .syncAndDraw()
             if (sync != HardwareRenderer.SYNC_OK) {
@@ -192,10 +195,13 @@ object PhotoExporter {
                 return null
             }
 
-            image = reader!!.acquireNextImage() ?: return null
-            buffer = image!!.hardwareBuffer ?: return null
-            wrapped = Bitmap.wrapHardwareBuffer(buffer!!, ColorSpace.get(ColorSpace.Named.SRGB)) ?: return null
-            return wrapped!!.copy(Bitmap.Config.ARGB_8888, false)
+            val acquired = imageReader.acquireNextImage() ?: return null
+            image = acquired
+            val hwBuffer = acquired.hardwareBuffer ?: return null
+            buffer = hwBuffer
+            val wrappedBmp = Bitmap.wrapHardwareBuffer(hwBuffer, ColorSpace.get(ColorSpace.Named.SRGB)) ?: return null
+            wrapped = wrappedBmp
+            return wrappedBmp.copy(Bitmap.Config.ARGB_8888, false)
         } catch (t: Throwable) {
             G5Log.i("PHOTO export GpuFailed: ${t.javaClass.simpleName}: ${t.message}")
             return null
@@ -225,7 +231,6 @@ object PhotoExporter {
         val options = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
-            inDither = true
         }
         val bitmap = BitmapFactory.decodeFile(source.absolutePath, options) ?: return@runCatching null
         val decodedEdge = max(bitmap.width, bitmap.height)
@@ -289,9 +294,6 @@ object PhotoExporter {
         ExifInterface.TAG_MAKE,
         ExifInterface.TAG_MODEL,
         ExifInterface.TAG_IMAGE_DESCRIPTION,
-    )
-
-    private val GPS_TAGS = listOf(
         ExifInterface.TAG_GPS_LATITUDE,
         ExifInterface.TAG_GPS_LATITUDE_REF,
         ExifInterface.TAG_GPS_LONGITUDE,
@@ -308,7 +310,7 @@ object PhotoExporter {
         runCatching {
             val from = ExifInterface(source.absolutePath)
             val to = ExifInterface(target.absolutePath)
-            (COPIED_TAGS + GPS_TAGS).forEach { tag ->
+            COPIED_TAGS.forEach { tag ->
                 from.getAttribute(tag)?.let { to.setAttribute(tag, it) }
             }
             to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
